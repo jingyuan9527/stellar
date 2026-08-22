@@ -11,7 +11,7 @@ import com.stellar.system.entity.SysFile;
 import com.stellar.ai.mapper.AiTaskMapper;
 import com.stellar.ai.vo.AiImageTaskVO;
 import com.stellar.ai.vo.AiResolvedConfig;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.system.service.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

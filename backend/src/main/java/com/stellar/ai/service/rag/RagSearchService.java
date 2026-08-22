@@ -4,7 +4,6 @@ import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.service.AiEmbeddingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -38,50 +37,7 @@ public class RagSearchService {
     private final Judger judger;
     private final QueryRouter router;
     private final AiEmbeddingService embeddingService;
-
-    /** 最终注入条数（system 片段数），package-private 供单测设置 */
-    @Value("${stellar.rag.top-k:4}")
-    int topK;
-
-    /** 重排前每源召回池大小（供重排挑选，> topK） */
-    @Value("${stellar.rag.pool-size:12}")
-    int poolSize;
-
-    /** 融合后全局分数阈值：低于该 RRF 分的命中丢弃（默认 0=不过滤） */
-    @Value("${stellar.rag.score-threshold:0.0}")
-    double scoreThreshold;
-
-    /** 是否启用 LLM 查询改写（关掉则拿原查询检索；loop 依赖改写，关掉自动退化为单轮） */
-    @Value("${stellar.rag.rewrite-enabled:true}")
-    boolean rewriteEnabled;
-
-    /** 是否启用 LLM 重排（关掉则按融合分数顺序取 top-k） */
-    @Value("${stellar.rag.rerank-enabled:true}")
-    boolean rerankEnabled;
-
-    /** 备忘笔记源总开关 */
-    @Value("${stellar.rag.memos-enabled:true}")
-    boolean memosEnabled;
-
-    /** 迭代检索开关（期3 loop；判定器每轮一次 LLM） */
-    @Value("${stellar.rag.loop-enabled:true}")
-    boolean loopEnabled;
-
-    /** loop 轮数上限 */
-    @Value("${stellar.rag.loop-max-rounds:3}")
-    int loopMaxRounds;
-
-    /** 路由器开关（启发式：短查询判简单问题，不进 loop，省判定 LLM） */
-    @Value("${stellar.rag.router-enabled:true}")
-    boolean routerEnabled;
-
-    /** 混合检索开关：BM25 关键词通道与稠密向量经 RRF 融合（P4，默认开，可用配置关闭） */
-    @Value("${stellar.rag.hybrid-enabled:true}")
-    boolean hybridEnabled;
-
-    /** 相关性闸门开关：短查询无触发词判闲聊，跳过整个管线（P1 成本优化） */
-    @Value("${stellar.rag.retrieval-gate-enabled:true}")
-    boolean retrievalGateEnabled;
+    private final RagProperties props;
 
     /** RRF 常数（1/(k+rank)：k 越大，排位之间的分数差越小） */
     private static final int RRF_K = 60;
@@ -122,9 +78,10 @@ public class RagSearchService {
 
     private RetrievalResult search(String query, Long kbId, boolean useMemos, Long modelId,
                                    List<Map<String, String>> history, boolean applyGate) {
-        boolean memosOn = useMemos && memosEnabled;
+        boolean memosOn = useMemos && props.isMemosEnabled();
         // 相关性闸门：闲聊类短查询（无触发词）直接跳过整个管线，省 embedding + LLM 调用
-        if (applyGate && retrievalGateEnabled && routerEnabled && !router.needsRetrieval(query)) {
+        if (applyGate && props.isRetrievalGateEnabled() && props.isRouterEnabled()
+                && !router.needsRetrieval(query)) {
             log.info("[RAG管线] 相关性闸门：闲聊类查询跳过检索 query={}", truncateLog(query));
             return new RetrievalResult(query, List.of(), Map.of("kb", 0, "memos", 0), 0);
         }
@@ -135,8 +92,9 @@ public class RagSearchService {
             return new RetrievalResult(query, List.of(), Map.of("kb", 0, "memos", 0), 1);
         }
         // loop 可用性：需开着 loop、路由器放行、且改写开启（无改写每轮查同一词没有意义）
-        boolean loopUsable = loopEnabled && rewriteEnabled && (!routerEnabled || router.needsLoop(query));
-        int maxRounds = loopUsable ? Math.max(1, loopMaxRounds) : 1;
+        boolean loopUsable = props.isLoopEnabled() && props.isRewriteEnabled()
+                && (!props.isRouterEnabled() || router.needsLoop(query));
+        int maxRounds = loopUsable ? Math.max(1, props.getLoopMaxRounds()) : 1;
 
         long start = System.currentTimeMillis();
         List<RagHit> accumulated = new ArrayList<>();
@@ -158,15 +116,15 @@ public class RagSearchService {
             //     让后几轮新召回的命中凭融合分与旧轮竞争 poolSize 名额，而不是被 append 到队尾
             //     永远挤不进 LlmReranker 的候选上限。（注意用 previous 而非累计：累计已含本轮，
             //     与 fresh 重融合会双重计分，把新轮命中错误顶到最前）
-            List<RagHit> pool = truncateTo(refuseAccumulated(previous, fused.hits()), poolSize);
+            List<RagHit> pool = truncateTo(refuseAccumulated(previous, fused.hits()), props.getPoolSize());
             // 4. 重排（对重融合后的重排池）
-            List<RagHit> reranked = rerankEnabled
-                    ? reranker.rerank(currentQuery, pool, Math.max(topK, pool.size()), modelId)
+            List<RagHit> reranked = props.isRerankEnabled()
+                    ? reranker.rerank(currentQuery, pool, Math.max(props.getTopK(), pool.size()), modelId)
                     : pool;
             boolean lastRound = round >= maxRounds;
             // 5. 判定"资料够不够"（仅非末轮；末轮直接生成）
             if (!lastRound) {
-                List<RagHit> evidence = truncateTo(reranked, topK);
+                List<RagHit> evidence = truncateTo(reranked, props.getTopK());
                 Judgement judgement = judgeWithFallback(query, evidence, modelId);
                 if (judgement.sufficient()) {
                     log.info("[RAG管线] loop 第{}轮判定足够，结束迭代 耗时={}ms", round,
@@ -179,7 +137,7 @@ public class RagSearchService {
                 continue;
             }
             // 6. 末轮：取 top-k 注入
-            List<RagHit> top = truncateTo(reranked, topK);
+            List<RagHit> top = truncateTo(reranked, props.getTopK());
             log.info("[RAG管线] 检索完成 rounds={} top={} 总耗时={}ms 末轮耗时={}ms",
                     round, top.size(), System.currentTimeMillis() - start,
                     System.currentTimeMillis() - roundStart);
@@ -187,7 +145,7 @@ public class RagSearchService {
                     Map.of("kb", kbCount, "memos", memosCount), round);
         }
         // 理论不可达（末轮必 return）；防御兜底取累计 top-k
-        List<RagHit> top = truncateTo(accumulated, topK);
+        List<RagHit> top = truncateTo(accumulated, props.getTopK());
         return new RetrievalResult(currentQuery, top, Map.of("kb", kbCount, "memos", memosCount), maxRounds);
     }
 
@@ -196,20 +154,20 @@ public class RagSearchService {
      * 与线上检索路径共用 retrieveAndFuse，保证跑分与线上召回一致性。
      */
     public RetrievalResult searchTopK(String query, Long kbId, boolean useMemos, int k) {
-        boolean memosOn = useMemos && memosEnabled;
+        boolean memosOn = useMemos && props.isMemosEnabled();
         AiKnowledgeBase kb = resolveKb(kbId);
         if (kb == null && !memosOn) {
             return new RetrievalResult(query, List.of(), Map.of("kb", 0, "memos", 0), 1);
         }
         FusedResult fused = retrieveAndFuse(query, kb, memosOn);
-        List<RagHit> top = truncateTo(fused.hits(), k > 0 ? k : topK);
+        List<RagHit> top = truncateTo(fused.hits(), k > 0 ? k : props.getTopK());
         return new RetrievalResult(query, top, Map.of("kb", fused.kbCount(), "memos", fused.memosCount()), 1);
     }
 
     // ===== 内部 =====
 
     private String safeRewrite(String query, String gap, Long modelId, List<Map<String, String>> history) {
-        if (!rewriteEnabled) {
+        if (!props.isRewriteEnabled()) {
             return query;
         }
         try {
@@ -247,21 +205,21 @@ public class RagSearchService {
         float[] kbVec = kb == null ? null
                 : (kbNeedsDefaultVec ? sharedVec : safeEmbed(query, kb.getEmbeddingModelId()));
 
-        List<RagHit> kbHits = kbRetriever.retrieve(kb, kbVec, poolSize);
-        List<RagHit> memosHits = memosOn ? externalRetriever.retrieve(sharedVec, poolSize) : List.of();
+        List<RagHit> kbHits = kbRetriever.retrieve(kb, kbVec, props.getPoolSize());
+        List<RagHit> memosHits = memosOn ? externalRetriever.retrieve(sharedVec, props.getPoolSize()) : List.of();
         List<List<RagHit>> lists = new ArrayList<>();
         lists.add(kbHits);
         lists.add(memosHits);
         int kbKwCount = 0, memosKwCount = 0;
-        if (hybridEnabled) {
-            List<RagHit> kbKw = kbRetriever.retrieveKeyword(kb, query, poolSize);
-            List<RagHit> memosKw = memosOn ? externalRetriever.retrieveKeyword(query, poolSize) : List.of();
+        if (props.isHybridEnabled()) {
+            List<RagHit> kbKw = kbRetriever.retrieveKeyword(kb, query, props.getPoolSize());
+            List<RagHit> memosKw = memosOn ? externalRetriever.retrieveKeyword(query, props.getPoolSize()) : List.of();
             kbKwCount = kbKw.size();
             memosKwCount = memosKw.size();
             lists.add(kbKw);
             lists.add(memosKw);
         }
-        List<RagHit> fused = thresholdFilter(rrfFuse(lists), scoreThreshold);
+        List<RagHit> fused = thresholdFilter(rrfFuse(lists), props.getScoreThreshold());
         return new FusedResult(fused, kbHits.size() + kbKwCount, memosHits.size() + memosKwCount);
     }
 

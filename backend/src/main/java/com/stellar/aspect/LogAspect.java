@@ -4,7 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.annotation.Log;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.system.entity.SysLog;
 import com.stellar.enums.OperationType;
 import com.stellar.system.service.SysLogService;

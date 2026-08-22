@@ -1,11 +1,10 @@
 package com.stellar.dashboard;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.stellar.ai.service.AiTaskService;
 import com.stellar.ai.service.SysAiUsageService;
 import com.stellar.common.FileConstants;
 import com.stellar.system.entity.SysFile;
-import com.stellar.system.mapper.SysFileMapper;
+import com.stellar.system.service.FileService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -24,7 +23,7 @@ public class DashboardService {
 
     private final SysAiUsageService aiUsageService;
     private final AiTaskService aiTaskService;
-    private final SysFileMapper fileMapper;
+    private final FileService fileService;
 
     public DashboardStatsVO stats() {
         DashboardStatsVO vo = new DashboardStatsVO();
@@ -92,9 +91,7 @@ public class DashboardService {
     }
 
     private DashboardStatsVO.FileStat buildFileStat() {
-        List<SysFile> files = fileMapper.selectList(
-                new LambdaQueryWrapper<SysFile>()
-                        .select(SysFile::getExt, SysFile::getSize, SysFile::getCreateTime));
+        List<SysFile> files = fileService.listStatFields();
         LocalDateTime todayStart = LocalDate.now().atStartOfDay();
         long total = files.size();
         long todayUpload = 0;

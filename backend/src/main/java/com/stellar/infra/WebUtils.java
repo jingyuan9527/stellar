@@ -1,4 +1,4 @@
-package com.stellar.interceptor;
+package com.stellar.infra;
 
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.extern.slf4j.Slf4j;

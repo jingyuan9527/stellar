@@ -17,7 +17,7 @@ import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.ai.vo.AiVideoHistoryVO;
 import com.stellar.ai.vo.AiVideoStatusVO;
 import com.stellar.ai.vo.AiVideoTaskVO;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;

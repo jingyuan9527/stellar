@@ -26,7 +26,7 @@ class LlmRerankerTest {
     @BeforeEach
     void setUp() {
         aiChatService = mock(AiChatService.class);
-        reranker = new LlmReranker(aiChatService);
+        reranker = new LlmReranker(aiChatService, new RagProperties());
     }
 
     private List<RagHit> hits(int n) {

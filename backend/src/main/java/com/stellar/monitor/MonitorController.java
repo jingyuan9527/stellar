@@ -1,6 +1,8 @@
 package com.stellar.monitor;
 
+import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.enums.OperationType;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpHeaders;
@@ -30,6 +32,7 @@ public class MonitorController {
      * 监控概览实时快照。
      */
     @GetMapping("/overview")
+    @Log(title = "系统监控", type = OperationType.QUERY)
     public Result<MonitorOverviewVO> overview() {
         return Result.success(monitorService.overview());
     }
@@ -38,6 +41,7 @@ public class MonitorController {
      * 导出 Markdown 监控报告（可直接粘贴给 AI 分析 JVM 调优）。
      */
     @GetMapping("/export")
+    @Log(title = "系统监控", type = OperationType.EXPORT)
     public ResponseEntity<byte[]> export() {
         String content = monitorService.exportMarkdown();
         String filename = "stellar-monitor-"

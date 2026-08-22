@@ -3,7 +3,6 @@ package com.stellar.ai.service.rag;
 import com.stellar.ai.service.AiChatService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -15,7 +14,7 @@ import java.util.Set;
 /**
  * LLM 重排（默认实现）：把候选（截断文本 + 编号）交给 TEXT 模型选 topK，
  * 解析返回编号顺序精排。失败/解析失败时按原顺序截断返回（降级不中断）。
- * <p>候选上限 {@link #maxCandidates} 控制单次重排的 token 开销。
+ * <p>候选上限 maxCandidates 控制单次重排的 token 开销。
  */
 @Slf4j
 @Service
@@ -23,10 +22,8 @@ import java.util.Set;
 public class LlmReranker implements Reranker {
 
     private final AiChatService aiChatService;
+    private final RagProperties props;
 
-    /** 单次重排候选上限（超出截断，防 prompt 过长；默认 12，应与 stellar.rag.pool-size 联动） */
-    @Value("${stellar.rag.rerank-max-candidates:12}")
-    private int maxCandidates = 12;
     /** 单条候选注入的文本上限 */
     private static final int SNIPPET_LEN = 200;
 
@@ -40,6 +37,7 @@ public class LlmReranker implements Reranker {
         if (candidates == null || candidates.isEmpty() || topK <= 0) {
             return candidates == null ? List.of() : candidates;
         }
+        int maxCandidates = props.getRerankMaxCandidates();
         List<RagHit> capped = candidates.size() > maxCandidates
                 ? candidates.subList(0, maxCandidates) : new ArrayList<>(candidates);
 

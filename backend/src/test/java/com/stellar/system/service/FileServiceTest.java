@@ -1,6 +1,8 @@
 package com.stellar.system.service;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.common.BusinessException;
 import com.stellar.common.FileConstants;
@@ -10,6 +12,8 @@ import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysFileMapper;
 import com.stellar.system.mapper.SysUserMapper;
 import com.stellar.system.vo.SysFileVO;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -38,6 +42,13 @@ class FileServiceTest {
     private SysUserMapper sysUserMapper;
 
     private FileService fileService;
+
+    @BeforeAll
+    static void registerTableInfo() {
+        // LambdaQueryWrapper 需在构建时解析实体列，须先注册 SysFile 元数据
+        // （Spring 启动时由 MyBatis-Plus 自动做，纯 Mockito 下手工补）
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), SysFile.class);
+    }
 
     @BeforeEach
     void setUp() {

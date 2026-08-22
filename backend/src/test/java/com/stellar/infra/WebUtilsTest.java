@@ -1,4 +1,4 @@
-package com.stellar.interceptor;
+package com.stellar.infra;
 
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.AfterEach;

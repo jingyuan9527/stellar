@@ -2,7 +2,6 @@ package com.stellar.ai.service.rag;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -22,21 +21,16 @@ import java.util.List;
 @RequiredArgsConstructor
 public class HeuristicRouter implements QueryRouter {
 
-    /** 查询长度阈值：<= 该长度的查询视为简单问题（不进 loop）；也是闸门的"短查询"判定线 */
-    @Value("${stellar.rag.router-simple-length:12}")
-    private int simpleLength;
-
-    /** 检索触发词：短查询命中任一触发词仍判定"需要检索"（如"多少钱""找一下笔记"） */
-    @Value("${stellar.rag.retrieval-trigger-words:}")
-    private List<String> triggerWords = List.of();
+    private final RagProperties props;
 
     @Override
     public boolean needsLoop(String query) {
         if (!StringUtils.hasText(query)) {
             return false;
         }
-        boolean loop = query.trim().length() > simpleLength;
-        log.debug("[RAG管线] 路由判定 len={} simpleLength={} -> needsLoop={}", query.trim().length(), simpleLength, loop);
+        boolean loop = query.trim().length() > props.getRouterSimpleLength();
+        log.debug("[RAG管线] 路由判定 len={} simpleLength={} -> needsLoop={}",
+                query.trim().length(), props.getRouterSimpleLength(), loop);
         return loop;
     }
 
@@ -46,10 +40,10 @@ public class HeuristicRouter implements QueryRouter {
             return false;
         }
         String q = query.trim();
-        if (q.length() > simpleLength) {
+        if (q.length() > props.getRouterSimpleLength()) {
             return true;
         }
-        for (String w : triggerWords) {
+        for (String w : props.getRetrievalTriggerWords()) {
             if (q.contains(w)) {
                 return true;
             }

@@ -1,14 +1,9 @@
 package com.stellar.dashboard;
 
-import com.baomidou.mybatisplus.core.conditions.Wrapper;
-import com.baomidou.mybatisplus.core.MybatisConfiguration;
-import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.stellar.ai.service.SysAiUsageService;
 import com.stellar.ai.vo.AiUsageStatsVO;
 import com.stellar.system.entity.SysFile;
-import com.stellar.system.mapper.SysFileMapper;
-import org.apache.ibatis.builder.MapperBuilderAssistant;
-import org.junit.jupiter.api.BeforeAll;
+import com.stellar.system.service.FileService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -26,9 +21,7 @@ import static org.mockito.Mockito.*;
 /**
  * {@link DashboardService} 单测：各模块统计聚合 + 异常分支吞掉独立降级。
  * <p>任务/TTS 统计走 {@link AiTaskService} 聚合方法（taskStatTotals/taskStatRecent/ttsStat），
- * 文件统计仍走 selectList。聚合 SQL 本身由 DB 层保证，此处验证聚合结果正确映射到 VO。
- * <p>LambdaQueryWrapper.select() 需在构建时解析实体列，须先经 TableInfoHelper 注册 SysFile 元数据
- * （Spring 启动时由 MyBatis-Plus 自动做，纯 Mockito 下手工补）。
+ * 文件统计走 {@link FileService#listStatFields()}。聚合 SQL 本身由 DB 层保证，此处验证聚合结果正确映射到 VO。
  */
 @ExtendWith(MockitoExtension.class)
 class DashboardServiceTest {
@@ -38,12 +31,7 @@ class DashboardServiceTest {
     @Mock
     AiTaskService aiTaskService;
     @Mock
-    SysFileMapper fileMapper;
-
-    @BeforeAll
-    static void registerTableInfo() {
-        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), SysFile.class);
-    }
+    FileService fileService;
 
     private Map<String, Object> taskTotals(long total, long success, long durationSum, long durationCount) {
         return Map.of("total", total, "success", success, "duration_sum", durationSum, "duration_count", durationCount);
@@ -62,12 +50,12 @@ class DashboardServiceTest {
         lenient().when(aiTaskService.taskStatTotals(anyString(), anyString())).thenReturn(taskTotals(0, 0, 0, 0));
         lenient().when(aiTaskService.taskStatRecent(anyString(), any(), any(), any())).thenReturn(taskRecent(0, 0, 0));
         lenient().when(aiTaskService.ttsStat(any())).thenReturn(ttsStat(0, 0, 0));
-        lenient().when(fileMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        lenient().when(fileService.listStatFields()).thenReturn(List.of());
     }
 
     @Test
     void stats_正常聚合所有模块() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileMapper);
+        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
         when(aiTaskService.taskStatTotals("text", "success")).thenReturn(taskTotals(2, 1, 100, 1));
@@ -98,7 +86,7 @@ class DashboardServiceTest {
 
     @Test
     void buildTaskStat_本周与上周边界() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileMapper);
+        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
         when(aiTaskService.taskStatTotals("text", "success")).thenReturn(taskTotals(4, 4, 0, 0));
@@ -112,7 +100,7 @@ class DashboardServiceTest {
 
     @Test
     void stats_文件按类型分组() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileMapper);
+        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
 
@@ -126,7 +114,7 @@ class DashboardServiceTest {
         SysFile unknown = new SysFile();
         unknown.setExt("txt");
         unknown.setSize(50L);
-        when(fileMapper.selectList(any(Wrapper.class))).thenReturn(List.of(png, mp3, unknown));
+        when(fileService.listStatFields()).thenReturn(List.of(png, mp3, unknown));
 
         DashboardStatsVO vo = service.stats();
 
@@ -139,11 +127,11 @@ class DashboardServiceTest {
 
     @Test
     void stats_单模块异常_独立降级其余继续() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileMapper);
+        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenThrow(new RuntimeException("usage down"));
         when(aiTaskService.taskStatTotals(anyString(), anyString())).thenThrow(new RuntimeException("task down"));
         when(aiTaskService.ttsStat(any())).thenThrow(new RuntimeException("task down"));
-        when(fileMapper.selectList(any(Wrapper.class))).thenReturn(List.of());
+        when(fileService.listStatFields()).thenReturn(List.of());
 
         DashboardStatsVO vo = service.stats();
 
@@ -157,7 +145,7 @@ class DashboardServiceTest {
 
     @Test
     void buildTaskStat_无终态_成功率0() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileMapper);
+        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
         // 全部为 generating：SQL 聚合排除后 total=0

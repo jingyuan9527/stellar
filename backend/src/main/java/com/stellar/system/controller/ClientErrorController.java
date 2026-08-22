@@ -4,7 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.stellar.common.Result;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.common.annotation.RateLimit;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.system.dto.ClientErrorReportDTO;
 import com.stellar.system.entity.SysLog;
 import com.stellar.system.service.SysLogService;

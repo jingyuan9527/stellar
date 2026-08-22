@@ -1,7 +1,6 @@
 package com.stellar.infra;
 
 import cn.dev33.satoken.stp.StpUtil;
-import com.stellar.interceptor.WebUtils;
 import jakarta.servlet.http.HttpServletRequest;
 
 public final class SubjectUtils {

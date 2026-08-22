@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
 import com.stellar.ai.dto.ChatRequest;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.ai.vo.AiChatResult;
 import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.ai.vo.ToolResult;
@@ -167,6 +167,8 @@ public class AiChatService {
                         }
                     });
         } catch (Exception e) {
+            // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
+            log.error("构建 AI 流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
             throw new BusinessException("构建 AI 请求失败: " + e.getMessage());
         }
 
@@ -358,6 +360,8 @@ public class AiChatService {
                         }
                     });
         } catch (Exception e) {
+            // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
+            log.error("构建 AI 多轮流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
             throw new BusinessException("构建 AI 请求失败: " + e.getMessage());
         }
         return emitter;
@@ -656,6 +660,9 @@ public class AiChatService {
                     });
         } catch (Exception e) {
             log.error("构建第二次流式请求失败: {}", e.getMessage(), e);
+            // 与 onFailure 路径对齐：构建失败也要收尾回调，避免助手消息漏落库
+            safeOnComplete(onComplete, new AiChatResult(null,
+                    toolResult.attachmentType(), toolResult.attachmentFileId()));
             sendError(emitter, e.getMessage());
         }
     }

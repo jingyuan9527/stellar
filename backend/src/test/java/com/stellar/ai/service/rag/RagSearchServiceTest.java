@@ -36,6 +36,7 @@ class RagSearchServiceTest {
     private Judger judger;
     private QueryRouter router;
     private AiEmbeddingService embeddingService;
+    private RagProperties props;
     private RagSearchService service;
 
     @BeforeEach
@@ -47,20 +48,21 @@ class RagSearchServiceTest {
         judger = mock(Judger.class);
         router = mock(QueryRouter.class);
         embeddingService = mock(AiEmbeddingService.class);
+        props = new RagProperties();
         service = new RagSearchService(kbRetriever, externalRetriever, queryRewriter, reranker, judger, router,
-                embeddingService);
-        service.topK = 3;
-        service.poolSize = 5;
-        service.scoreThreshold = 0.0;
-        service.rewriteEnabled = true;
-        service.rerankEnabled = false;
-        service.memosEnabled = true;
-        service.loopEnabled = true;
-        service.loopMaxRounds = 3;
-        service.routerEnabled = true;
+                embeddingService, props);
+        props.setTopK(3);
+        props.setPoolSize(5);
+        props.setScoreThreshold(0.0);
+        props.setRewriteEnabled(true);
+        props.setRerankEnabled(false);
+        props.setMemosEnabled(true);
+        props.setLoopEnabled(true);
+        props.setLoopMaxRounds(3);
+        props.setRouterEnabled(true);
         // 默认：闸门/混合检索关闭（默认行为不变），loop 放行
-        service.retrievalGateEnabled = false;
-        service.hybridEnabled = false;
+        props.setRetrievalGateEnabled(false);
+        props.setHybridEnabled(false);
         when(router.needsLoop(any())).thenReturn(true);
         when(embeddingService.embed(any(), any())).thenReturn(new float[]{1f, 0f, 0f});
     }
@@ -78,7 +80,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_仅备忘源_不改写不重排_RRF截断topK() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("改:q");
         when(externalRetriever.retrieve(any(), eqK(5)))
                 .thenReturn(List.of(hit("memos", "1", "a", 0.9), hit("memos", "2", "b", 0.8),
@@ -95,7 +97,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_RRF跨源融合_按rank排序不依赖单源cos分() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(externalRetriever.retrieve(any(), eqK(5)))
@@ -113,8 +115,8 @@ class RagSearchServiceTest {
 
     @Test
     void search_阈值过滤_低分丢弃() {
-        service.loopEnabled = false;
-        service.scoreThreshold = 0.03; // RRF: rank1=1/61≈0.016，都低于阈值
+        props.setLoopEnabled(false);
+        props.setScoreThreshold(0.03); // RRF: rank1=1/61≈0.016，都低于阈值
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -127,7 +129,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_无任何源_短路跳过改写检索() {
-        service.memosEnabled = false;
+        props.setMemosEnabled(false);
         RetrievalResult r = service.search("q", null, true, null);
         assertEquals(0, r.hits().size());
         verify(queryRewriter, never()).rewrite(any(), any(), any(), any());
@@ -137,7 +139,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_改写抛异常_降级原查询继续() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite(any(), any(), any(), any())).thenThrow(new RuntimeException("boom"));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
 
@@ -151,7 +153,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_kb用默认模型_与memos共享一次向量化() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -166,7 +168,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_kb绑定专属模型_各自向量化() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, 99L));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -182,8 +184,8 @@ class RagSearchServiceTest {
 
     @Test
     void search_仅KB无memos_只向量化KB所需() {
-        service.loopEnabled = false;
-        service.memosEnabled = false;
+        props.setLoopEnabled(false);
+        props.setMemosEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(kbRetriever.retrieve(any(), any(), eqK(5))).thenReturn(List.of(hit("kb", "b", "nb", 0.8)));
@@ -198,7 +200,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_闸门判闲聊_跳过整个管线() {
-        service.retrievalGateEnabled = true;
+        props.setRetrievalGateEnabled(true);
         when(router.needsRetrieval("hi")).thenReturn(false);
 
         RetrievalResult r = service.search("hi", 7L, true, null);
@@ -212,8 +214,8 @@ class RagSearchServiceTest {
 
     @Test
     void search_闸门放行_正常检索() {
-        service.retrievalGateEnabled = true;
-        service.loopEnabled = false;
+        props.setRetrievalGateEnabled(true);
+        props.setLoopEnabled(false);
         when(router.needsRetrieval("q")).thenReturn(true);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -225,8 +227,8 @@ class RagSearchServiceTest {
 
     @Test
     void searchFull_绕过闸门_评估短用例不被闲聊跳过() {
-        service.retrievalGateEnabled = true;
-        service.loopEnabled = false;
+        props.setRetrievalGateEnabled(true);
+        props.setLoopEnabled(false);
         when(router.needsRetrieval("q")).thenReturn(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -242,8 +244,8 @@ class RagSearchServiceTest {
 
     @Test
     void search_hybrid开启_关键词通道参与RRF融合() {
-        service.hybridEnabled = true;
-        service.loopEnabled = false;
+        props.setHybridEnabled(true);
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -263,8 +265,8 @@ class RagSearchServiceTest {
 
     @Test
     void search_hybrid关闭_不调关键词通道() {
-        service.hybridEnabled = false;
-        service.loopEnabled = false;
+        props.setHybridEnabled(false);
+        props.setLoopEnabled(false);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q");
         when(kbRetriever.getKbContext(7L)).thenReturn(kb(7L, null));
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
@@ -310,8 +312,8 @@ class RagSearchServiceTest {
 
     @Test
     void loop_第二轮新召回_经跨轮重融合进入判定与最终结果() {
-        service.poolSize = 5;
-        service.topK = 3;
+        props.setPoolSize(5);
+        props.setTopK(3);
         when(queryRewriter.rewrite("q", null, null, null)).thenReturn("q1");
         when(queryRewriter.rewrite("q", "缺B", null, null)).thenReturn("q2");
         when(externalRetriever.retrieve(any(), eqK(5)))
@@ -332,7 +334,7 @@ class RagSearchServiceTest {
 
     @Test
     void loop_始终不足_到轮数上限兜底返回() {
-        service.loopMaxRounds = 2;
+        props.setLoopMaxRounds(2);
         when(queryRewriter.rewrite(any(), any(), any(), any())).thenReturn("q");
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
         when(judger.judge(any(), any(), any())).thenReturn(new Judgement(false, "一直缺"));
@@ -358,7 +360,7 @@ class RagSearchServiceTest {
 
     @Test
     void loop_判定抛异常_保守放行不卡死() {
-        service.loopMaxRounds = 2;
+        props.setLoopMaxRounds(2);
         when(queryRewriter.rewrite(any(), any(), any(), any())).thenReturn("q");
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
         when(judger.judge(any(), any(), any())).thenThrow(new RuntimeException("judger down"));
@@ -371,8 +373,8 @@ class RagSearchServiceTest {
 
     @Test
     void loop_改写关停_退化为单轮() {
-        service.rewriteEnabled = false;
-        service.loopMaxRounds = 3;
+        props.setRewriteEnabled(false);
+        props.setLoopMaxRounds(3);
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));
 
         RetrievalResult r = service.search("qq", null, true, null);
@@ -383,7 +385,7 @@ class RagSearchServiceTest {
 
     @Test
     void search_历史透传_改写器收到会话上下文() {
-        service.loopEnabled = false;
+        props.setLoopEnabled(false);
         List<Map<String, String>> history = List.of(Map.of("role", "user", "content", "上次说的图床方案"));
         when(queryRewriter.rewrite("q", null, null, history)).thenReturn("改:q");
         when(externalRetriever.retrieve(any(), eqK(5))).thenReturn(List.of(hit("memos", "1", "a", 0.9)));

@@ -40,6 +40,15 @@ public class FileService {
     private final SysUserMapper sysUserMapper;
 
     /**
+     * 仪表盘文件统计专用：仅取 ext/size/createTime 三列（不含 data 二进制与全字段），
+     * 供 dashboard 模块经 service 层取数，避免跨模块直插 system 的 mapper。
+     */
+    public List<SysFile> listStatFields() {
+        return fileMapper.selectList(new LambdaQueryWrapper<SysFile>()
+                .select(SysFile::getExt, SysFile::getSize, SysFile::getCreateTime));
+    }
+
+    /**
      * 上传文件（图片/音频），二进制存库，返回相对 URL 如 /file/123。
      *
      * @param isPublic 游客可见（头像/海螺预设等落地页素材传 true；默认私有仅本人可读）

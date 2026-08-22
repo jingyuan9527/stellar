@@ -3,7 +3,7 @@ package com.stellar.ai.controller;
 import cn.dev33.satoken.stp.StpUtil;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.infra.SseEmitterManager;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;

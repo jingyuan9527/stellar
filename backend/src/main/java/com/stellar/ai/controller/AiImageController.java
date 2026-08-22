@@ -11,7 +11,7 @@ import com.stellar.ai.dto.AiImageHistoryQueryDTO;
 import com.stellar.enums.OperationType;
 import com.stellar.ai.service.AiImageService;
 import com.stellar.ai.vo.AiImageTaskVO;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

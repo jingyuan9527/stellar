@@ -1,6 +1,5 @@
 package com.stellar.infra;
 
-import com.stellar.interceptor.WebUtils;
 import cn.dev33.satoken.stp.StpUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;

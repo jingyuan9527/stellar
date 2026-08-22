@@ -133,7 +133,17 @@ public class WebPageFetchTool {
             return (title.isEmpty() ? "" : "网页标题：" + title + "\n") + "网页内容：\n" + text;
         } catch (Exception e) {
             log.warn("[AI工具] fetch_url 抓取失败 url={}: {}", url, e.getMessage());
-            return "抓取失败：" + e.getMessage() + "。无法获取该网页内容，请基于已有信息继续完成任务。";
+            // 回传 LLM 的错误做脱敏：异常消息可能含内网 IP（如"连接 10.0.0.1 被拒绝"），
+            // 会随标签结果落库展示，屏蔽 IPv4 防内网拓扑外泄；完整信息已在服务端日志
+            return "抓取失败：" + maskIps(e.getMessage()) + "。无法获取该网页内容，请基于已有信息继续完成任务。";
         }
+    }
+
+    /** 屏蔽文本中的 IPv4 字面量，防止异常消息把内网地址回传给 LLM/前端 */
+    static String maskIps(String text) {
+        if (text == null || text.isEmpty()) {
+            return "";
+        }
+        return text.replaceAll("(?:(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1?\\d?\\d)", "[IP]");
     }
 }

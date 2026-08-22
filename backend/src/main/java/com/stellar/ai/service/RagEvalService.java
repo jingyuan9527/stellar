@@ -15,6 +15,7 @@ import com.stellar.ai.mapper.RagEvalResultMapper;
 import com.stellar.ai.mapper.RagFeedbackMapper;
 import com.stellar.ai.mapper.AiChatMessageMapper;
 import com.stellar.ai.service.rag.RagHit;
+import com.stellar.ai.service.rag.RagProperties;
 import com.stellar.ai.service.rag.RagSearchService;
 import com.stellar.ai.service.rag.RetrievalResult;
 import com.stellar.ai.vo.RagEvalRunVO;
@@ -23,7 +24,6 @@ import com.stellar.ai.vo.RagEvalRunVO.RagEvalHitVO;
 import com.stellar.ai.vo.RagFeedbackVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -55,10 +55,7 @@ public class RagEvalService {
     private final AiChatMessageMapper messageMapper;
     private final RagSearchService ragSearchService;
     private final ObjectMapper objectMapper;
-
-    /** 跑分 top-k（与线上注入量一致的 recall@k） */
-    @Value("${stellar.rag.top-k:4}")
-    private int topK;
+    private final RagProperties props;
 
     private static final DateTimeFormatter RUN_TS = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
 
@@ -139,7 +136,7 @@ public class RagEvalService {
             // full 走 searchFull：完整管线但不吃相关性闸门（评估用例都是显式检索意图，短 query 不该被跳过）
             RetrievalResult rr = full
                     ? ragSearchService.searchFull(c.getQuery(), c.getKbId(), true, null)
-                    : ragSearchService.searchTopK(c.getQuery(), c.getKbId(), true, topK);
+                    : ragSearchService.searchTopK(c.getQuery(), c.getKbId(), true, props.getTopK());
             Set<String> topKeys = new HashSet<>();
             List<RagEvalHitVO> hitVOs = new ArrayList<>(rr.hits().size());
             for (RagHit h : rr.hits()) {

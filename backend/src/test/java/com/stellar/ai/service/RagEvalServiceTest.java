@@ -12,13 +12,13 @@ import com.stellar.ai.mapper.RagEvalCaseMapper;
 import com.stellar.ai.mapper.RagEvalResultMapper;
 import com.stellar.ai.mapper.RagFeedbackMapper;
 import com.stellar.ai.service.rag.RagHit;
+import com.stellar.ai.service.rag.RagProperties;
 import com.stellar.ai.service.rag.RagSearchService;
 import com.stellar.ai.service.rag.RetrievalResult;
 import com.stellar.ai.vo.RagEvalRunVO;
 import com.stellar.ai.vo.RagFeedbackVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -62,8 +62,7 @@ class RagEvalServiceTest {
         messageMapper = mock(AiChatMessageMapper.class);
         ragSearchService = mock(RagSearchService.class);
         service = new RagEvalService(caseMapper, resultMapper, feedbackMapper,
-                messageMapper, ragSearchService, new ObjectMapper());
-        ReflectionTestUtils.setField(service, "topK", 4);
+                messageMapper, ragSearchService, new ObjectMapper(), new RagProperties());
     }
 
     private RagEvalCase caseRow(Long id, String query, String expectedSrcs) {

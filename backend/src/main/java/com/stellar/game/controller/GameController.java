@@ -8,7 +8,7 @@ import com.stellar.game.dto.GameScoreSubmitDTO;
 import com.stellar.enums.OperationType;
 import com.stellar.game.service.GameScoreService;
 import com.stellar.game.vo.GameScoreVO;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;

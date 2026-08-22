@@ -18,7 +18,7 @@ import com.stellar.ai.service.rag.RagSearchService;
 import com.stellar.ai.service.rag.RetrievalResult;
 import com.stellar.ai.vo.AiChatResult;
 import com.stellar.ai.vo.RagSource;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.system.service.UserService;
 import jakarta.annotation.Resource;
 import lombok.RequiredArgsConstructor;

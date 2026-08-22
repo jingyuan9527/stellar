@@ -4,7 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.SecurityConstants;
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import com.stellar.system.dto.LoginRequest;
 import com.stellar.system.dto.LoginResult;
 import com.stellar.system.entity.SysUser;

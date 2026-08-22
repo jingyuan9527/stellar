@@ -1,6 +1,6 @@
 package com.stellar.config;
 
-import com.stellar.interceptor.WebUtils;
+import com.stellar.infra.WebUtils;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 

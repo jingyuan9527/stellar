@@ -25,7 +25,7 @@ class SubjectUtilsTest {
     /** 测试间恢复 WebUtils 默认可信代理，避免静态状态串扰 */
     private static final class WebUtilsHolder {
         static void restore() {
-            com.stellar.interceptor.WebUtils.configureTrustedProxies("127.0.0.1,::1,0:0:0:0:0:0:0:1");
+            com.stellar.infra.WebUtils.configureTrustedProxies("127.0.0.1,::1,0:0:0:0:0:0:0:1");
         }
     }
 
