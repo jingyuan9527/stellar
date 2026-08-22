@@ -1,6 +1,6 @@
 package com.stellar.system.controller;
 
-import com.alibaba.excel.EasyExcel;
+import cn.idev.excel.FastExcel;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
@@ -55,7 +55,7 @@ public class SysLogController {
             response.setCharacterEncoding(StandardCharsets.UTF_8.name());
             response.setHeader("Content-Disposition",
                     "attachment;filename=" + fileName + ".xlsx");
-            EasyExcel.write(response.getOutputStream(), SysLogExportVO.class)
+            FastExcel.write(response.getOutputStream(), SysLogExportVO.class)
                     .sheet("操作日志")
                     .doWrite(exportList);
         } catch (Exception e) {

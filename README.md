@@ -23,7 +23,7 @@ Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与
 | 层 | 技术 |
 | --- | --- |
 | 前端 | Vue 3 · Vite · TypeScript · Pinia · UnoCSS · Naive UI |
-| 后端 | Spring Boot 3.3 · Java 21 · Maven · MyBatis-Plus · Sa-Token |
+| 后端 | Spring Boot 3.5 · Java 21 · Maven · MyBatis-Plus · Sa-Token |
 | 数据库 | PostgreSQL |
 | 缓存/会话 | Redis（Sa-Token 持久化 + IP 限流 + Spring Cache） |
 | 部署 | Docker · Docker Compose · Nginx |

@@ -1,10 +1,13 @@
 package com.stellar.ai.service;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.ai.entity.AiChatMessage;
 import com.stellar.ai.entity.AiChatSession;
+import com.stellar.ai.entity.RagFeedback;
 import com.stellar.ai.mapper.AiChatMessageMapper;
 import com.stellar.ai.mapper.AiChatSessionMapper;
 import com.stellar.ai.mapper.AiPersonaMapper;
@@ -23,6 +26,7 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import jakarta.servlet.http.HttpServletRequest;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
@@ -72,6 +76,10 @@ class AiChatSessionServiceTest {
                 memoryService, aiChatService, aiChatToolService, ragSearchService, ragFeedbackMapper);
         // 异步编排线程池注入同步 executor：测试里异步变同步，可确定性断言
         ReflectionTestUtils.setField(service, "ragExecutor", (Executor) Runnable::run);
+        // MP 3.5.9+ 不再懒初始化 lambda 缓存，Mock mapper 场景需手动注册表信息
+        MapperBuilderAssistant assistant = new MapperBuilderAssistant(new MybatisConfiguration(), "");
+        TableInfoHelper.initTableInfo(assistant, AiChatMessage.class);
+        TableInfoHelper.initTableInfo(assistant, RagFeedback.class);
     }
 
     private AiChatSession accountSession(Long id, String subjectId) {

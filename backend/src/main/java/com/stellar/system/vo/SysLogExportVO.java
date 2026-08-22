@@ -1,7 +1,7 @@
 package com.stellar.system.vo;
 
-import com.alibaba.excel.annotation.ExcelProperty;
-import com.alibaba.excel.annotation.write.style.ColumnWidth;
+import cn.idev.excel.annotation.ExcelProperty;
+import cn.idev.excel.annotation.write.style.ColumnWidth;
 import com.stellar.system.entity.SysLog;
 import lombok.Data;
 

@@ -1,6 +1,8 @@
 package com.stellar.ai.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.stellar.ai.dto.AiModelDTO;
 import com.stellar.ai.entity.SysAiModel;
 import com.stellar.ai.entity.SysAiProvider;
@@ -9,6 +11,7 @@ import com.stellar.ai.mapper.SysAiProviderMapper;
 import com.stellar.ai.vo.AiModelVO;
 import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.common.BusinessException;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -39,6 +42,8 @@ class AiModelServiceTest {
     @BeforeEach
     void setup() {
         service = new AiModelService(modelMapper, providerMapper);
+        // MP 3.5.9+ 不再懒初始化 lambda 缓存，Mock mapper 场景需手动注册表信息
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), SysAiProvider.class);
     }
 
     private SysAiModel model(Long id, Long pid, String name, String type, Integer enabled, Integer isDefault) {

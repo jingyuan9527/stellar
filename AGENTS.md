@@ -15,7 +15,7 @@ Stellar 是个人知识/实验沉淀池，游客免登录浏览落地页/关于�
 
 ## Repo
 
-`frontend/` Vue3+Vite+TS+Pinia+UnoCSS+NaiveUI (pnpm) · `backend/` SpringBoot 3.3 Java21 Maven MyBatis-Plus PG + Sa-Token + Redis
+`frontend/` Vue3+Vite+TS+Pinia+UnoCSS+NaiveUI (pnpm) · `backend/` SpringBoot 3.5 Java21 Maven MyBatis-Plus PG + Sa-Token + Redis
 
 ## 高频约定
 
