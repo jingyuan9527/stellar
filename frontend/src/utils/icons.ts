@@ -54,6 +54,7 @@ import {
   ArrowUpOutline,
   ArrowDownOutline,
   OpenOutline,
+  EllipsisHorizontalOutline,
 } from '@vicons/ionicons5'
 
 export const iconMap: Record<string, Component> = {
@@ -111,4 +112,5 @@ export const iconMap: Record<string, Component> = {
   arrowUp: ArrowUpOutline,
   arrowDown: ArrowDownOutline,
   open: OpenOutline,
+  ellipsis: EllipsisHorizontalOutline,
 }

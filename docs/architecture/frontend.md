@@ -1,11 +1,15 @@
 # Frontend
 
+> UI/编码规范详见 [`guide/frontend-standards.md`](../guide/frontend-standards.md)（Token、三态、表单校验、响应式双断点、复用抽象）。本页只记架构事实。
+
 - Dev proxy：Vite `/api` → `:8080`，axios `baseURL=/api`
-- Messages：组件外 `window.$message/$dialog`（`utils/discrete.ts`），组件内 `useMessage()`；错误统一 axios 拦截器处理
+- Messages：组件外 `window.$message/$dialog`（`utils/discrete.ts`），组件内 `useMessage()`；错误统一 axios 拦截器处理（页面仍需 StateError 三态占位）
+- 主题：`store/theme.ts` 单一来源；NaiveUI 覆盖统一 `utils/themeOverrides.ts`（App.vue 与 discrete 共用）；默认主色 `#6366f1`
 - 全局错误兜底：`utils/clientError.ts` + `components/ErrorBoundary.vue` → `POST /system/client-error` 落 `sys_log`
-- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys)` 按 `requiresAuth` + `/public/menu-config` 过滤；守卫 `loadPublicConfig` 后放行
+- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys)` 按 `requiresAuth` + `/public/menu-config` 过滤；守卫 `loadPublicConfig` 后放行；游客顶栏导航同样由 meta 驱动（`PublicHeader.vue`）
 - Icons：`meta.icon` 字符串 → `utils/icons.ts` `@vicons/ionicons5`
-- Mobile：`<768px` 抽屉（`useBreakpoint.ts`）
+- Mobile：768/1024 双断点（`useBreakpoint.ts`）；游客态移动端为汉堡 + Drawer
+- 富文本：`v-html` 前必过 `utils/sanitize.ts` 白名单净化
 
 ## 页面模式
 

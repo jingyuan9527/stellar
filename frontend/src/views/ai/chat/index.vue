@@ -639,7 +639,7 @@ onMounted(() => {
   padding: 8px 10px;
   border-radius: var(--r-sm);
   cursor: pointer;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   gap: 8px;
   animation: list-in 0.3s ease both;
 }
@@ -658,7 +658,7 @@ onMounted(() => {
 }
 .session-del {
   color: var(--n-text-color-3, var(--c-text-3));
-  font-size: 16px;
+  font-size: var(--fs-xl);
   line-height: 1;
   padding: 2px 6px;
   border-radius: 4px;
@@ -690,13 +690,13 @@ onMounted(() => {
   gap: 6px;
 }
 .field-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   white-space: nowrap;
 }
 .header-hint {
   margin-left: auto;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -717,7 +717,7 @@ onMounted(() => {
 }
 .mobile-hint {
   margin: 0;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 .message-list {
@@ -745,7 +745,7 @@ onMounted(() => {
   align-self: flex-start;
 }
 .msg-role {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin-bottom: 4px;
 }
@@ -755,7 +755,7 @@ onMounted(() => {
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.6;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .msg-image {
   max-width: 100%;
@@ -794,7 +794,7 @@ onMounted(() => {
 }
 .error-detail {
   display: block;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 .msg-text {
@@ -804,7 +804,7 @@ onMounted(() => {
   margin-top: 10px;
   padding-top: 8px;
   border-top: 1px dashed var(--n-border-color, rgba(128, 128, 128, 0.25));
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .refs-label {
   color: var(--c-text-3);

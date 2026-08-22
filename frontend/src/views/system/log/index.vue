@@ -11,6 +11,7 @@ import type { SysLog, SysLogQuery } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -29,6 +30,7 @@ const query = reactive<SysLogQuery>({
 const timeRange = ref<[number, number] | null>(null)
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<SysLog[]>([])
 const total = ref(0)
 
@@ -76,12 +78,7 @@ const allColumns: DataTableColumns<SysLog> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'requestMethod', 'ip', 'duration'])
-const columns = computed<DataTableColumns<SysLog>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'requestMethod', 'ip', 'duration']), isMobile)
 
 const pagination = reactive({
   page: 1,
@@ -122,8 +119,10 @@ async function loadData() {
     tableData.value = res.records
     total.value = res.total
     pagination.itemCount = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -225,7 +224,9 @@ onMounted(loadData)
       <div class="table-header">
         <span class="total-text">共 <b>{{ total }}</b> 条</span>
       </div>
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -234,7 +235,11 @@ onMounted(loadData)
         remote
         striped
         size="small"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无操作日志" description="系统操作产生日志后将在此展示" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NDrawer v-model:show="detailShow" :width="drawerWidth" placement="right">
@@ -285,13 +290,13 @@ onMounted(loadData)
 }
 
 .total-text {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--n-text-color-3, var(--c-text-3));
 }
 
 .total-text b {
   color: var(--c-brand);
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 
 .filter-card :deep(.n-form) {
@@ -307,7 +312,7 @@ onMounted(loadData)
   overflow: auto;
   white-space: pre-wrap;
   word-break: break-all;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   background: var(--c-fill-2);
   padding: 8px;
   border-radius: 4px;

@@ -69,7 +69,7 @@ function update(patch: Partial<typeof s.value>) {
 }
 
 .label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   opacity: 0.8;
 }

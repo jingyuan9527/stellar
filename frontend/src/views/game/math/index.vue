@@ -582,7 +582,7 @@ onBeforeUnmount(() => {
 }
 
 .title {
-  font-size: 32px;
+  font-size: var(--fs-5xl);
   font-weight: 800;
   margin: 0;
 }
@@ -590,13 +590,13 @@ onBeforeUnmount(() => {
 .rules {
   color: var(--c-text-2);
   line-height: 1.9;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 .rules p { margin: 0; }
 
 .tip {
   color: var(--c-warning);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   margin: 0;
 }
 
@@ -626,7 +626,7 @@ onBeforeUnmount(() => {
   align-items: center;
   padding: 8px 12px;
   border-radius: var(--r-md);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   background: var(--c-fill-2);
   animation: list-in 0.3s ease both;
 }
@@ -646,7 +646,7 @@ onBeforeUnmount(() => {
 .rank-score { color: var(--c-brand); font-weight: 600; }
 .rank-time { color: var(--c-text-3); }
 .rank-acc { color: var(--c-text-3); }
-.rank-date { color: var(--c-text-3); font-size: 12px; }
+.rank-date { color: var(--c-text-3); font-size: var(--fs-xs); }
 
 /* 游戏中 */
 .game-header {
@@ -654,7 +654,7 @@ onBeforeUnmount(() => {
   justify-content: space-between;
   align-items: center;
   margin-bottom: 16px;
-  font-size: 16px;
+  font-size: var(--fs-xl);
   font-weight: 600;
 }
 .score { color: var(--c-brand); }
@@ -663,7 +663,7 @@ onBeforeUnmount(() => {
 .progress-label {
   display: flex;
   justify-content: space-between;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin-bottom: 4px;
 }
@@ -690,7 +690,7 @@ onBeforeUnmount(() => {
   letter-spacing: 2px;
 }
 .latest-question.placeholder {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   font-weight: 400;
   color: var(--c-text-3);
 }
@@ -702,8 +702,8 @@ onBeforeUnmount(() => {
   background: var(--c-brand-bg);
   text-align: center;
 }
-.answer-hint { font-size: 16px; font-weight: 600; margin: 0 0 4px; }
-.answer-sub { font-size: 12px; color: var(--c-text-3); margin: 0 0 12px; }
+.answer-hint { font-size: var(--fs-xl); font-weight: 600; margin: 0 0 4px; }
+.answer-sub { font-size: var(--fs-xs); color: var(--c-text-3); margin: 0 0 12px; }
 .answer-form {
   display: flex;
   gap: 8px;
@@ -716,14 +716,14 @@ onBeforeUnmount(() => {
   text-align: center;
   padding: 24px;
   color: var(--c-text-3);
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .feedback {
   margin-top: 16px;
   padding: 10px 16px;
   border-radius: var(--r-md);
-  font-size: 14px;
+  font-size: var(--fs-md);
   text-align: center;
 }
 .feedback.success { background: var(--c-success-bg); color: var(--c-success); }
@@ -741,7 +741,7 @@ onBeforeUnmount(() => {
 /* 结果 */
 .result-title {
   text-align: center;
-  font-size: 28px;
+  font-size: var(--fs-5xl);
   font-weight: 800;
   margin: 0 0 20px;
 }
@@ -753,7 +753,7 @@ onBeforeUnmount(() => {
   justify-content: center;
   margin-bottom: 20px;
 }
-.submit-label { font-size: 14px; }
+.submit-label { font-size: var(--fs-md); }
 .submitted-tag { text-align: center; margin-bottom: 20px; }
 
 .stats-grid {
@@ -768,35 +768,35 @@ onBeforeUnmount(() => {
   border-radius: var(--r-lg);
   background: var(--c-fill-2);
 }
-.stat-label { display: block; font-size: 12px; color: var(--c-text-3); margin-bottom: 4px; }
-.stat-value { font-size: 24px; font-weight: 800; }
+.stat-label { display: block; font-size: var(--fs-xs); color: var(--c-text-3); margin-bottom: 4px; }
+.stat-value { font-size: var(--fs-4xl); font-weight: 800; }
 .stat-value.score { color: var(--c-brand); }
 .stat-value.accuracy { color: var(--c-info); }
 .stat-value.time { color: var(--c-warning); }
 
 .details { margin-bottom: 20px; }
-.details-title { font-size: 16px; font-weight: 700; margin: 0 0 12px; }
+.details-title { font-size: var(--fs-xl); font-weight: 700; margin: 0 0 12px; }
 .detail-item {
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 6px 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   border-bottom: 1px solid var(--c-border);
 }
 .detail-q { flex: 1; }
 .detail-a { font-weight: 600; }
-.detail-correct { color: var(--c-text-3); font-size: 12px; }
-.detail-icon { font-size: 16px; }
+.detail-correct { color: var(--c-text-3); font-size: var(--fs-xs); }
+.detail-icon { font-size: var(--fs-xl); }
 
 @media (max-width: 768px) {
-  .title { font-size: 24px; }
-  .latest-question { font-size: 28px; padding: 20px 0; }
+  .title { font-size: var(--fs-4xl); }
+  .latest-question { font-size: var(--fs-5xl); padding: 20px 0; }
   .stats-grid { grid-template-columns: 1fr; }
   .answer-form { flex-direction: column; }
   .rank-item {
     grid-template-columns: 32px minmax(0, 1fr) auto auto;
-    font-size: 12px;
+    font-size: var(--fs-xs);
     gap: 8px;
     padding: 6px 8px;
   }

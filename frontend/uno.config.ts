@@ -1,14 +1,8 @@
-import { defineConfig, presetUno, presetAttributify, presetIcons } from 'unocss'
+import { defineConfig, presetUno } from 'unocss'
 
+// 方案①精简：仅保留 presetUno + shortcuts；Attributify/Icons 全项目零使用，删除以减构建负担
 export default defineConfig({
-  presets: [
-    presetUno(),
-    presetAttributify(),
-    presetIcons({
-      scale: 1.2,
-      warn: true,
-    }),
-  ],
+  presets: [presetUno()],
   theme: {
     colors: {
       primary: 'var(--c-brand)',

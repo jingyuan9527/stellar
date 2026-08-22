@@ -6,7 +6,7 @@ import {
   NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem, NIcon, NSelect,
   NAlert, NDropdown, NModal, NPagination, NCheckbox, NPopconfirm, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns, SelectOption, DropdownOption } from 'naive-ui'
+import type { DataTableColumns, SelectOption, DropdownOption, FormInst } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import {
   getMemosConfig, saveMemosConfig, pullMemos, tagMemos, pushMemosTags,
@@ -26,9 +26,11 @@ import { useIsMobile } from '@/composables/useBreakpoint'
 const message = useMessage()
 const isMobile = useIsMobile()
 const drawerWidth = computed(() => (isMobile.value ? '100%' : 660))
-// 撑满视口：header 56px + 多标签页 40px + 内容区上下 padding（桌面 16×2 / 移动 12×2）
+// 撑满视口：基于布局令牌 --content-height（header 56 + 多标签 40），再扣除内容区上下 padding（桌面 16×2 / 移动 12×2）
 // 不用 height:100% 链（NLayout 滚动容器高度链不可靠），直接按视口计算，表格内部滚动
-const pageHeight = computed(() => (isMobile.value ? 'calc(100vh - 120px)' : 'calc(100vh - 128px)'))
+const pageHeight = computed(() =>
+  isMobile.value ? 'calc(var(--content-height) - 24px)' : 'calc(var(--content-height) - 32px)',
+)
 
 // 详情原文 Markdown 渲染（html=false 防 XSS，linkify 自动识别裸链接）
 const markdown = new MarkdownIt({ html: false, linkify: true })
@@ -654,6 +656,7 @@ const current = ref<MemosNote | null>(null)
 // 本地编辑正文：仅更新本地备份，远端也有变更时下次同步转冲突裁决
 const editing = ref(false)
 const editContent = ref('')
+const editFormRef = ref<FormInst | null>(null)
 const savingContent = ref(false)
 
 function viewDetail(row: MemosNote) {
@@ -669,8 +672,10 @@ function startEdit() {
 }
 
 async function saveEdit() {
-  if (!current.value || !editContent.value.trim()) {
-    message.warning('正文不能为空')
+  if (!current.value) return
+  try {
+    await editFormRef.value?.validate()
+  } catch {
     return
   }
   savingContent.value = true
@@ -1031,8 +1036,12 @@ onMounted(() => {
                   编辑
                 </NButton>
               </template>
-              <NInput v-if="editing" v-model:value="editContent" type="textarea" :autosize="{ minRows: 8, maxRows: 20 }"
-                placeholder="编辑正文（Markdown）" />
+              <NForm v-if="editing" ref="editFormRef" :model="{ content: editContent }" :rules="{ content: [{ required: true, whitespace: true, message: '正文不能为空', trigger: ['blur', 'input'] }] }">
+                <NFormItem path="content" :show-label="false">
+                  <NInput v-model:value="editContent" type="textarea" :autosize="{ minRows: 8, maxRows: 20 }"
+                    placeholder="编辑正文（Markdown）" />
+                </NFormItem>
+              </NForm>
               <template v-else>
                 <div v-if="current.content" class="markdown-body" v-html="renderMarkdown(current.content)"></div>
                 <span v-else style="color:var(--c-text-3)">-</span>
@@ -1071,7 +1080,7 @@ onMounted(() => {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .sync-summary-time,
@@ -1089,12 +1098,12 @@ onMounted(() => {
 }
 
 .sync-empty {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 
 .sync-log-count {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -1104,7 +1113,7 @@ onMounted(() => {
 
 .muted {
   color: var(--c-text-3);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 
 .table-card {
@@ -1188,7 +1197,7 @@ onMounted(() => {
 .card-content {
   flex: 1;
   min-width: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   cursor: pointer;
   word-break: break-word;
@@ -1222,7 +1231,7 @@ onMounted(() => {
 }
 
 .card-time {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin-left: auto;
 }
@@ -1272,7 +1281,7 @@ onMounted(() => {
 /* ===== 冲突裁决弹窗 ===== */
 
 .conflict-batch-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-2);
 }
 
@@ -1292,7 +1301,7 @@ onMounted(() => {
 }
 
 .conflict-content {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
   word-break: break-word;
   display: -webkit-box;
@@ -1309,7 +1318,7 @@ onMounted(() => {
 }
 
 .conflict-time {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -1319,12 +1328,12 @@ onMounted(() => {
 }
 
 .conflict-unresolved {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-warning);
 }
 
 .tag-model-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-2);
   white-space: nowrap;
   width: 60px;
@@ -1332,7 +1341,7 @@ onMounted(() => {
 }
 
 .rag-status-time {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 .content-cell {
@@ -1358,7 +1367,7 @@ onMounted(() => {
   text-decoration: line-through;
 }
 .markdown-body {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.8;
   word-break: break-word;
 }
@@ -1381,7 +1390,7 @@ onMounted(() => {
   background: var(--c-fill-2);
   padding: 1px 5px;
   border-radius: var(--r-xs);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .markdown-body :deep(pre) {
   background: var(--c-fill-2);

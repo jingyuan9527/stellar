@@ -4,12 +4,13 @@ import {
   NCard, NFormItem, NInput, NButton, NUpload, NImage, NSpace,
   NDataTable, NModal, NPopconfirm, NIcon, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns, UploadCustomRequestOptions } from 'naive-ui'
+import type { DataTableColumns, UploadCustomRequestOptions, FormInst, FormRules } from 'naive-ui'
 import { getProfile, updateProfile, getProfileProjects, createProfileProject, updateProfileProject, deleteProfileProject } from '@/api/profile'
 import { useRouter } from 'vue-router'
 import { uploadFile } from '@/api/file'
 import type { Profile, ProfileProject } from '@/types/api'
 import { iconMap } from '@/utils/icons'
+import { sanitizeHtml } from '@/utils/sanitize'
 
 const router = useRouter()
 const message = useMessage()
@@ -23,6 +24,9 @@ function openAboutPreview() {
 }
 
 const aboutPreview = computed(() => Boolean(form.value.about))
+
+// 预览与公开页同走 sanitize，保证「所见即所渲染」且无 XSS
+const safeAboutPreview = computed(() => (form.value.about ? sanitizeHtml(form.value.about) : ''))
 
 async function load() {
   try {
@@ -63,13 +67,16 @@ async function customUpload({ file, onFinish, onError }: UploadCustomRequestOpti
 // ============== 项目展示管理 ==============
 const projects = ref<ProfileProject[]>([])
 const projectLoading = ref(false)
+const projectError = ref(false)
 
 async function loadProjects() {
   projectLoading.value = true
   try {
     projects.value = await getProfileProjects()
+    projectError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    projectError.value = true
   } finally {
     projectLoading.value = false
   }
@@ -111,6 +118,10 @@ const projectColumns: DataTableColumns<ProfileProject> = [
 ]
 
 const showProjectModal = ref(false)
+const projectFormRef = ref<FormInst | null>(null)
+const projectFormRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入项目名', trigger: ['blur', 'input'] }],
+}
 const projectSaving = ref(false)
 const projectForm = reactive<{ id: number | null; name: string; siteUrl: string; sourceUrl: string; description: string }>({
   id: null, name: '', siteUrl: '', sourceUrl: '', description: '',
@@ -136,8 +147,9 @@ function openEditProject(row: ProfileProject) {
 }
 
 async function handleSaveProject() {
-  if (!projectForm.name.trim()) {
-    message.warning('项目名不能为空')
+  try {
+    await projectFormRef.value?.validate()
+  } catch {
     return
   }
   projectSaving.value = true
@@ -229,7 +241,7 @@ onMounted(() => {
             />
             <div v-if="aboutPreview" class="about-preview">
               <div class="about-preview-label">预览</div>
-              <div class="about-preview-body" v-html="form.about"></div>
+              <div class="about-preview-body" v-html="safeAboutPreview"></div>
             </div>
           </div>
         </NFormItem>
@@ -252,28 +264,34 @@ onMounted(() => {
       <template #header-extra>
         <NButton size="small" type="primary" @click="openCreateProject">新增项目</NButton>
       </template>
+      <StateError v-if="projectError" @retry="loadProjects" />
       <NDataTable
+        v-else
         :columns="projectColumns"
         :data="projects"
         :loading="projectLoading"
         :row-key="(row: ProfileProject) => row.id"
         :scroll-x="760"
         size="small"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无项目" description="点击右上角「新增项目」展示你的作品" show-action action-text="新增项目" @action="openCreateProject" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NModal v-model:show="showProjectModal" preset="card" :title="isEditProject ? '编辑项目' : '新增项目'" style="width: var(--modal-md); max-width: 90vw">
-      <NSpace vertical :size="16">
-        <NFormItem label="项目名" required>
+      <NForm ref="projectFormRef" :model="projectForm" :rules="projectFormRules" label-placement="left" label-width="80">
+        <NFormItem label="项目名" path="name">
           <NInput v-model:value="projectForm.name" placeholder="如：数学游戏" :maxlength="100" />
         </NFormItem>
-        <NFormItem label="线上地址">
+        <NFormItem label="线上地址" path="siteUrl">
           <NInput v-model:value="projectForm.siteUrl" placeholder="https://example.com" :maxlength="500" />
         </NFormItem>
-        <NFormItem label="源码地址">
+        <NFormItem label="源码地址" path="sourceUrl">
           <NInput v-model:value="projectForm.sourceUrl" placeholder="https://github.com/xxx/xxx" :maxlength="500" />
         </NFormItem>
-        <NFormItem label="简介">
+        <NFormItem label="简介" path="description">
           <NInput
             v-model:value="projectForm.description"
             type="textarea"
@@ -282,11 +300,13 @@ onMounted(() => {
             :maxlength="500"
           />
         </NFormItem>
+      </NForm>
+      <template #footer>
         <NSpace justify="end">
           <NButton @click="showProjectModal = false">取消</NButton>
           <NButton type="primary" :loading="projectSaving" @click="handleSaveProject">保存</NButton>
         </NSpace>
-      </NSpace>
+      </template>
     </NModal>
   </div>
 </template>
@@ -307,7 +327,7 @@ onMounted(() => {
 }
 
 .card-tip {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 
@@ -325,14 +345,14 @@ onMounted(() => {
 }
 
 .about-preview-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin-bottom: 8px;
 }
 
 .about-preview-body {
   line-height: 1.8;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .about-preview-body :deep(p) {

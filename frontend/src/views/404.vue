@@ -94,7 +94,7 @@ const router = useRouter()
 
 .nf-tagline {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 

@@ -12,7 +12,7 @@ interface ThemeState {
 function loadState(): ThemeState {
   const defaults: ThemeState = {
     darkMode: false,
-    primaryColor: '#18a058',
+    primaryColor: '#6366f1',
     siderCollapsed: false,
   }
   try {

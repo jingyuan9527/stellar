@@ -2,9 +2,9 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NCard, NSpace, NInput, NSelect, NButton, NDataTable, NTag, NSwitch,
-  NModal, NFormItem, NPopconfirm, NAlert, useMessage,
+  NModal, NForm, NFormItem, NPopconfirm, NAlert, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import {
   getAiProviderList, createAiProvider, updateAiProvider, deleteAiProvider,
   toggleAiProviderEnabled, previewAiProviderModels, saveAiProviderModels,
@@ -14,6 +14,7 @@ import {
 } from '@/api/ai'
 import type { AiProvider, AiModel } from '@/types/api'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -36,6 +37,7 @@ function typeLabel(t: string): string {
 // ===== 供应商 =====
 const providers = ref<AiProvider[]>([])
 const providerLoading = ref(false)
+const providerError = ref(false)
 const selectedProviderId = ref<number | null>(null)
 
 const selectedProvider = ref<AiProvider | null>(null)
@@ -44,6 +46,7 @@ async function loadProviders() {
   providerLoading.value = true
   try {
     providers.value = await getAiProviderList()
+    providerError.value = false
     if (selectedProviderId.value === null && providers.value.length > 0) {
       selectedProviderId.value = providers.value[0].id
       selectedProvider.value = providers.value[0]
@@ -54,7 +57,8 @@ async function loadProviders() {
       loadModels(selectedProvider.value.id)
     }
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    providerError.value = true
   } finally {
     providerLoading.value = false
   }
@@ -195,15 +199,18 @@ const allProviderColumns: DataTableColumns<AiProvider> = [
   },
 ]
 
-const mobileHiddenProviderKeys = new Set(['id', 'apiKey'])
-const providerColumns = computed<DataTableColumns<AiProvider>>(() =>
-  isMobile.value
-    ? allProviderColumns.filter((c) => !mobileHiddenProviderKeys.has((c as { key?: string }).key ?? ''))
-    : allProviderColumns,
-)
+const providerColumns = useResponsiveColumns(allProviderColumns, new Set(['id', 'apiKey']), isMobile)
 
 // 供应商编辑
 const providerEditShow = ref(false)
+const providerFormRef = ref<FormInst | null>(null)
+const providerRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入供应商名称', trigger: ['blur', 'input'] }],
+  endpoint: [
+    { required: true, whitespace: true, message: '请输入接口地址', trigger: ['blur', 'input'] },
+    { validator: (_r, v: string) => /^https?:\/\//.test(v || ''), message: '接口地址需以 http(s):// 开头', trigger: ['blur', 'input'] },
+  ],
+}
 const providerEditing = ref<{ id: number | null; name: string; endpoint: string; apiKey: string } | null>(null)
 
 function startAddProvider() {
@@ -218,8 +225,9 @@ function startEditProvider(row: AiProvider) {
 
 async function handleSaveProvider() {
   if (!providerEditing.value) return
-  if (!providerEditing.value.name.trim() || !providerEditing.value.endpoint.trim()) {
-    message.warning('名称和接口地址不能为空')
+  try {
+    await providerFormRef.value?.validate()
+  } catch {
     return
   }
   try {
@@ -248,13 +256,16 @@ async function handleSaveProvider() {
 // ===== 模型 =====
 const models = ref<AiModel[]>([])
 const modelLoading = ref(false)
+const modelError = ref(false)
 
 async function loadModels(providerId: number) {
   modelLoading.value = true
   try {
     models.value = await getAiModelList(providerId)
+    modelError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    modelError.value = true
   } finally {
     modelLoading.value = false
   }
@@ -368,11 +379,7 @@ const allModelColumns: DataTableColumns<AiModel> = [
 ]
 
 const mobileHiddenModelKeys = new Set(['id', 'sortOrder'])
-const modelColumns = computed<DataTableColumns<AiModel>>(() =>
-  isMobile.value
-    ? allModelColumns.filter((c) => !mobileHiddenModelKeys.has((c as { key?: string }).key ?? ''))
-    : allModelColumns,
-)
+const modelColumns = useResponsiveColumns(allModelColumns, mobileHiddenModelKeys, isMobile)
 
 const fetchModelColumns: DataTableColumns<{ model: string }> = [
   { type: 'selection' },
@@ -384,6 +391,10 @@ const fetchModelColumns: DataTableColumns<{ model: string }> = [
 
 // 模型编辑
 const modelEditShow = ref(false)
+const modelFormRef = ref<FormInst | null>(null)
+const modelRules: FormRules = {
+  model: [{ required: true, whitespace: true, message: '请输入模型名', trigger: ['blur', 'input'] }],
+}
 const modelEditing = ref<{ id: number | null; providerId: number | null; model: string; modelType: string; isDefault: number } | null>(null)
 
 function startAddModel() {
@@ -402,8 +413,9 @@ function startEditModel(row: AiModel) {
 
 async function handleSaveModel() {
   if (!modelEditing.value) return
-  if (!modelEditing.value.model.trim()) {
-    message.warning('模型名不能为空')
+  try {
+    await modelFormRef.value?.validate()
+  } catch {
     return
   }
   try {
@@ -445,14 +457,20 @@ onMounted(loadProviders)
           配置 OpenAI 兼容的 LLM 供应商（接口地址 + API Key），每个供应商下可挂多个模型并标注类型。
           API Key 存于数据库，返回前端时脱敏。
         </NAlert>
+        <StateError v-if="providerError" @retry="loadProviders" />
         <NDataTable
+          v-else
           :columns="providerColumns"
           :data="providers"
           :loading="providerLoading"
           :row-key="(row: AiProvider) => row.id"
           :bordered="false"
           :scroll-x="700"
-        />
+        >
+          <template #empty>
+            <BrandEmpty size="small" title="暂无供应商" description="点击右上角「新增供应商」接入 OpenAI 兼容接口" show-action action-text="新增供应商" @action="startAddProvider" />
+          </template>
+        </NDataTable>
       </NSpace>
     </NCard>
 
@@ -481,7 +499,9 @@ onMounted(loadProviders)
           </NPopconfirm>
         </NSpace>
       </NSpace>
+      <StateError v-if="modelError" @retry="() => selectedProviderId && loadModels(selectedProviderId)" />
       <NDataTable
+        v-else
         :columns="modelColumns"
         :data="models"
         :loading="modelLoading"
@@ -490,7 +510,11 @@ onMounted(loadProviders)
         @update:checked-row-keys="(keys: (string | number)[]) => checkedModelIds = keys.map(Number)"
         :bordered="false"
         :scroll-x="640"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="该供应商暂无模型" description="可手动新增，或通过「拉取模型」从远端接口获取" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NModal
@@ -500,14 +524,14 @@ onMounted(loadProviders)
       :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
       :mask-closable="false"
     >
-      <NSpace v-if="providerEditing" vertical :size="16">
-        <NFormItem label="名称">
+      <NForm v-if="providerEditing" ref="providerFormRef" :model="providerEditing" :rules="providerRules" label-placement="left" label-width="80">
+        <NFormItem label="名称" path="name">
           <NInput v-model:value="providerEditing.name" placeholder="如 OpenAI / 通义千问" />
         </NFormItem>
-        <NFormItem label="接口地址">
+        <NFormItem label="接口地址" path="endpoint">
           <NInput v-model:value="providerEditing.endpoint" placeholder="https://api.openai.com" />
         </NFormItem>
-        <NFormItem label="API Key">
+        <NFormItem label="API Key" path="apiKey">
           <NInput
             v-model:value="providerEditing.apiKey"
             type="password"
@@ -515,7 +539,7 @@ onMounted(loadProviders)
             placeholder="留空则不修改"
           />
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #action>
         <NSpace justify="end">
           <NButton @click="providerEditShow = false">取消</NButton>
@@ -531,17 +555,17 @@ onMounted(loadProviders)
       :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
       :mask-closable="false"
     >
-      <NSpace v-if="modelEditing" vertical :size="16">
-        <NFormItem label="模型名">
+      <NForm v-if="modelEditing" ref="modelFormRef" :model="modelEditing" :rules="modelRules" label-placement="left" label-width="110">
+        <NFormItem label="模型名" path="model">
           <NInput v-model:value="modelEditing.model" placeholder="如 gpt-4o-mini" />
         </NFormItem>
-        <NFormItem label="类型">
+        <NFormItem label="类型" path="modelType">
           <NSelect v-model:value="modelEditing.modelType" :options="modelTypeOptions" />
         </NFormItem>
-        <NFormItem label="设为该类型默认">
+        <NFormItem label="设为该类型默认" path="isDefault">
           <NSwitch v-model:value="modelEditing.isDefault" :checked-value="1" :unchecked-value="0" />
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #action>
         <NSpace justify="end">
           <NButton @click="modelEditShow = false">取消</NButton>

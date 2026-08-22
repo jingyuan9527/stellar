@@ -4,7 +4,7 @@
 
 :root {
   /* 主题色默认值，App.vue 运行时覆盖；此处仅防 FOUC */
-  --primary-color: #18a058;
+  --primary-color: #6366f1;
 
   /* 品牌色（跟随主题色切换）+ 辅助信息色 */
   --c-brand: var(--primary-color);
@@ -43,6 +43,22 @@
   --sp-5: 24px;
   --sp-6: 32px;
 
+  /* 字号阶梯：全站唯一字号来源，禁止裸 px 字号 */
+  --fs-xs: 12px;
+  --fs-sm: 13px;
+  --fs-md: 14px;
+  --fs-lg: 15px;
+  --fs-xl: 16px;
+  --fs-2xl: 18px;
+  --fs-3xl: 20px;
+  --fs-4xl: 24px;
+  --fs-5xl: 32px;
+
+  /* 行高：紧凑/适中/常规，配合字号阶梯使用 */
+  --lh-tight: 1.25;
+  --lh-snug: 1.5;
+  --lh-normal: 1.75;
+
   /* 卡片内层级语义（标题/元信息尺度统一，随深浅主题自适应） */
   --card-pad: 18px;
   --card-title-size: 15px;
@@ -68,10 +84,24 @@
   /* 滚动条 */
   --c-scrollbar: rgba(128, 128, 128, 0.35);
 
-  /* 字体栈：sans 覆盖中英文混排，mono 用于代码/数值 */
+  /* 字体栈：sans 覆盖中英文混排，mono 用于代码/数值（JetBrains Mono 本地安装则优先） */
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
     'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', sans-serif;
-  --mono-font: 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo, 'Courier New', monospace;
+  --mono-font: 'JetBrains Mono', 'SF Mono', SFMono-Regular, Consolas, 'Liberation Mono', Menlo,
+    'Courier New', monospace;
+
+  /* 代码语法高亮语义色板（浅色；JSON 树等代码视图引用，暗色在下方覆盖）
+     命名对齐 GitHub 语法高亮语义：key 键名 / string 字符串 / number 数值 / boolean 布尔 / null 空值 / punct 标点 */
+  --code-key: #8250df;
+  --code-array-key: #6e7781;
+  --code-string: #1a7f37;
+  --code-number: #b35900;
+  --code-boolean: #cf222e;
+  --code-null: #6e7781;
+  --code-other: #0550ae;
+  --code-punct: #57606a;
+  --code-row-hover: rgba(9, 105, 218, 0.12);
+  --code-accent: #0969da;
 }
 
 [data-theme='dark'] {
@@ -92,4 +122,16 @@
   --sh-card: 0 2px 12px rgba(0, 0, 0, 0.3);
 
   --c-scrollbar: rgba(255, 255, 255, 0.15);
+
+  /* 暗色代码语法高亮（提亮保对比） */
+  --code-key: #79c0ff;
+  --code-array-key: #8b949e;
+  --code-string: #7ee787;
+  --code-number: #ffa657;
+  --code-boolean: #d2a8ff;
+  --code-null: #8b949e;
+  --code-other: #79c0ff;
+  --code-punct: #8b949e;
+  --code-row-hover: rgba(121, 192, 255, 0.12);
+  --code-accent: #2f81f7;
 }

@@ -2,9 +2,9 @@
 import { h, ref, computed, reactive, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter } from 'vue-router'
 import {
-  NSpace, NButton, NInput, NSelect, NTag, NDataTable, NPopconfirm, NEmpty, NAlert, useMessage,
+  NSpace, NButton, NInput, NSelect, NTag, NDataTable, NPopconfirm, NEmpty, NAlert, NForm, NFormItem, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import AiGeneratorLayout from '../components/AiGeneratorLayout.vue'
 import CopyResultDetail from '../components/CopyResultDetail.vue'
 import { useCoverStore } from '@/views/tools/cover/store/cover'
@@ -51,6 +51,11 @@ const modelOptions = computed(() =>
 const configured = ref(false)
 
 // ===== 生成 =====
+const genFormRef = ref<FormInst | null>(null)
+const genRules: FormRules = {
+  topic: [{ required: true, whitespace: true, message: '请输入文案主题', trigger: ['blur', 'input'] }],
+  templateId: [{ required: true, type: 'number', message: '请选择模板', trigger: ['blur', 'change'] }],
+}
 const topic = ref('')
 const streaming = ref(false)
 const abortRef = ref<AbortController | null>(null)
@@ -58,6 +63,7 @@ const abortRef = ref<AbortController | null>(null)
 // ===== 历史（后端流式结束自动落库，登录按账号、游客按 IP）=====
 const history = ref<AiChatRecord[]>([])
 const historyLoading = ref(false)
+const historyError = ref(false)
 
 // 历史详情抽屉：点历史「查看」或生成完成后自动弹
 const drawerOpen = ref(false)
@@ -171,8 +177,10 @@ async function loadHistory() {
     const res = await getChatRecordPage({ pageNum: pagination.page, pageSize: pagination.pageSize })
     history.value = res.records
     pagination.itemCount = res.total
+    historyError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    historyError.value = true
   } finally {
     historyLoading.value = false
   }
@@ -184,19 +192,17 @@ async function refreshHistory() {
 }
 
 async function generate() {
-  if (!topic.value.trim()) {
-    message.warning('请输入文案主题')
-    return
-  }
-  const tpl = templates.value.find((t) => t.id === templateId.value)
-  if (!tpl) {
-    message.warning('请选择模板')
+  try {
+    await genFormRef.value?.validate()
+  } catch {
     return
   }
   if (!configured.value) {
     message.warning('请先在 AI创作 → AI管理 → AI 配置 中完成配置')
     return
   }
+  const tpl = templates.value.find((t) => t.id === templateId.value)
+  if (!tpl) return
   streaming.value = true
   const ac = new AbortController()
   abortRef.value = ac
@@ -290,57 +296,63 @@ onMounted(() => {
       v-model:drawer-open="drawerOpen"
     >
       <template #aside>
-        <NSpace vertical :size="16">
-          <NAlert v-if="!configured" type="warning" :bordered="false">
-            AI 接口未配置，请前往 AI创作 → AI管理 → AI 配置 完成设置。
-          </NAlert>
+        <NForm ref="genFormRef" :model="{ topic: topic, templateId: templateId }" :rules="genRules">
+          <NSpace vertical :size="16">
+            <NAlert v-if="!configured" type="warning" :bordered="false">
+              AI 接口未配置，请前往 AI创作 → AI管理 → AI 配置 完成设置。
+            </NAlert>
 
-          <div>
-            <div class="field-label">文案主题</div>
-            <NInput
-              v-model:value="topic"
-              type="textarea"
-              :autosize="{ minRows: 2, maxRows: 4 }"
-              placeholder="输入要创作的主题，如：周末露营穿搭分享"
-            />
-          </div>
+            <NFormItem path="topic" :show-label="false">
+              <div class="field-wrap">
+                <div class="field-label">文案主题</div>
+                <NInput
+                  v-model:value="topic"
+                  type="textarea"
+                  :autosize="{ minRows: 2, maxRows: 4 }"
+                  placeholder="输入要创作的主题，如：周末露营穿搭分享"
+                />
+              </div>
+            </NFormItem>
 
-          <div>
-            <div class="field-label">提示词模板</div>
-            <NSelect
-              v-model:value="templateId"
-              :options="templateOptions"
-              placeholder="选择模板"
-            />
-          </div>
+            <NFormItem path="templateId" :show-label="false">
+              <div class="field-wrap">
+                <div class="field-label">提示词模板</div>
+                <NSelect
+                  v-model:value="templateId"
+                  :options="templateOptions"
+                  placeholder="选择模板"
+                />
+              </div>
+            </NFormItem>
 
-          <div v-if="authStore.isLogin && modelOptions.length > 0">
-            <div class="field-label">模型</div>
-            <NSelect
-              v-model:value="selectedModelId"
-              :options="modelOptions"
-              placeholder="留空则用自带 AI 或默认模型"
-              clearable
-            />
-          </div>
+            <div v-if="authStore.isLogin && modelOptions.length > 0">
+              <div class="field-label">模型</div>
+              <NSelect
+                v-model:value="selectedModelId"
+                :options="modelOptions"
+                placeholder="留空则用自带 AI 或默认模型"
+                clearable
+              />
+            </div>
 
-          <NSpace>
-            <NButton
-              type="primary"
-              :loading="streaming"
-              :disabled="!configured"
-              @click="generate"
-            >
-              {{ configured ? '生成文案' : '未配置 API' }}
-            </NButton>
-            <NButton v-if="streaming" type="error" @click="stop">停止</NButton>
-            <NButton @click="uiStore.openModal('api')">自己的 AI</NButton>
+            <NSpace>
+              <NButton
+                type="primary"
+                :loading="streaming"
+                :disabled="!configured"
+                @click="generate"
+              >
+                {{ configured ? '生成文案' : '未配置 API' }}
+              </NButton>
+              <NButton v-if="streaming" type="error" @click="stop">停止</NButton>
+              <NButton @click="uiStore.openModal('api')">自己的 AI</NButton>
+            </NSpace>
+
+            <NAlert v-if="!authStore.isLogin" type="info" :bordered="false">
+              游客每日 5 次（受 IP 限流）。历史按 IP 记录，同网络下他人可见。
+            </NAlert>
           </NSpace>
-
-          <NAlert v-if="!authStore.isLogin" type="info" :bordered="false">
-            游客每日 5 次（受 IP 限流）。历史按 IP 记录，同网络下他人可见。
-          </NAlert>
-        </NSpace>
+        </NForm>
       </template>
 
       <template #history-extra>
@@ -353,7 +365,9 @@ onMounted(() => {
       </template>
 
       <template #history>
+        <StateError v-if="historyError" @retry="loadHistory" />
         <NDataTable
+          v-else
           :columns="columns"
           :data="history"
           :loading="historyLoading"
@@ -363,7 +377,11 @@ onMounted(() => {
           remote
           striped
           size="small"
-        />
+        >
+          <template #empty>
+            <BrandEmpty size="small" title="还没有生成记录" description="在左侧输入主题生成第一条文案吧" />
+          </template>
+        </NDataTable>
       </template>
 
       <template #drawer>
@@ -390,8 +408,12 @@ onMounted(() => {
   gap: 16px;
 }
 
+.field-wrap {
+  width: 100%;
+}
+
 .field-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   margin-bottom: 6px;
   color: var(--c-text-3);

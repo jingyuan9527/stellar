@@ -4,9 +4,20 @@ import { NCard, NButton, NImage, NSpace, NTag, NGrid, NGridItem, NIcon } from 'n
 import { getPublicProfile, getPublicProfileProjects } from '@/api/profile'
 import type { Profile, ProfileProject } from '@/types/api'
 import { iconMap } from '@/utils/icons'
+import { sanitizeHtml } from '@/utils/sanitize'
+import { useProfileLinks } from '@/composables/useProfileLinks'
+import HeroSection from '@/components/HeroSection.vue'
+import PageHeader from '@/components/PageHeader.vue'
+import SkeletonList from '@/components/SkeletonList.vue'
+import StateError from '@/components/StateError.vue'
 
 const profile = ref<Profile | null>(null)
 const projects = ref<ProfileProject[]>([])
+const loading = ref(true)
+const loadError = ref(false)
+
+// 社交链接统一由 useProfileLinks 解析，Hero 与联系方式区共享，禁止两份解析
+const linkItems = useProfileLinks(profile)
 
 const skills = computed(() =>
   profile.value?.skills
@@ -14,27 +25,8 @@ const skills = computed(() =>
     : [],
 )
 
-interface LinkItem { key: string; label: string; href: string }
-const linkItems = computed<LinkItem[]>(() => {
-  if (!profile.value?.links) return []
-  let obj: Record<string, string> = {}
-  try {
-    obj = JSON.parse(profile.value.links)
-  } catch {
-    return []
-  }
-  const labelMap: Record<string, string> = {
-    github: 'GitHub', email: '邮箱', site: '个人站点',
-    wechat: '微信', weibo: '微博', x: 'X', twitter: 'Twitter',
-  }
-  return Object.entries(obj)
-    .filter(([, v]) => v)
-    .map(([k, v]) => ({
-      key: k,
-      label: labelMap[k] || k,
-      href: k === 'email' ? `mailto:${v}` : v,
-    }))
-})
+// 富文本经白名单 sanitize 后再注入，防存储型 XSS
+const safeAbout = computed(() => (profile.value?.about ? sanitizeHtml(profile.value.about) : ''))
 
 // 项目卡片主题色：brand/info 两色交替（跟随主题色），用于卡片左侧色条 + hover 边框
 function projectAccent(idx: number): string {
@@ -42,150 +34,142 @@ function projectAccent(idx: number): string {
 }
 
 async function load() {
+  loading.value = true
+  loadError.value = false
   try {
-    profile.value = await getPublicProfile()
+    const [p, list] = await Promise.all([getPublicProfile(), getPublicProfileProjects()])
+    profile.value = p
+    projects.value = list
   } catch {
-    // 错误已由拦截器提示
+    // 静默失败已废除：页面级展示错误占位并提供重试入口
+    loadError.value = true
+  } finally {
+    loading.value = false
   }
 }
 
-async function loadProjects() {
-  try {
-    projects.value = await getPublicProfileProjects()
-  } catch {
-    // 错误已由拦截器提示
-  }
-}
-
-onMounted(() => {
-  load()
-  loadProjects()
-})
+onMounted(load)
 </script>
 
 <template>
   <div class="about-page">
-    <!-- Hero -->
-    <NCard class="hero-card" :bordered="false">
-      <div class="hero-glow hero-glow-a" />
-      <div class="hero-glow hero-glow-b" />
-      <div class="hero">
-        <div class="hero-avatar">
-          <NImage
-            v-if="profile?.avatar"
-            :src="profile.avatar"
-            width="120"
-            height="120"
-            object-fit="cover"
-            round
-            preview-disabled
-          />
-          <div v-else class="avatar-placeholder">{{ (profile?.nickname || 'S').slice(0, 1) }}</div>
-        </div>
-        <div class="hero-text">
-          <h1 class="hero-name">{{ profile?.nickname || 'Stellar' }}</h1>
-          <p v-if="profile?.title" class="hero-title">{{ profile.title }}</p>
-          <p v-if="profile?.bio" class="hero-bio">{{ profile.bio }}</p>
-          <NSpace v-if="linkItems.length" :size="8" class="hero-links">
-            <NButton
-              v-for="l in linkItems"
-              :key="l.key"
-              size="small"
-              secondary
-              tag="a"
-              :href="l.href"
-              :target="l.key === 'email' ? undefined : '_blank'"
-            >{{ l.label }}</NButton>
-          </NSpace>
-        </div>
-      </div>
-    </NCard>
+    <!-- 加载态 -->
+    <div v-if="loading" class="about-loading">
+      <SkeletonList :rows="3" height="120px" />
+    </div>
 
-    <!-- 关于我 -->
-    <section v-if="profile?.about" class="section">
-      <h2 class="section-title">关于我</h2>
-      <NCard :bordered="false">
-        <div class="about-content" v-html="profile.about"></div>
-      </NCard>
-    </section>
+    <!-- 错误态 -->
+    <StateError v-else-if="loadError" @retry="load" />
 
-    <!-- 技能 -->
-    <section v-if="skills.length" class="section">
-      <h2 class="section-title">技能栈</h2>
-      <NCard :bordered="false">
-        <NSpace :size="8">
-          <NTag
-            v-for="t in skills"
-            :key="t"
-            size="medium"
-            :bordered="false"
-          >{{ t }}</NTag>
-        </NSpace>
-      </NCard>
-    </section>
-
-    <!-- 项目展示 -->
-    <section v-if="projects.length" class="section">
-      <h2 class="section-title">项目展示</h2>
-      <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-        <NGridItem
-          v-for="(p, idx) in projects"
-          :key="p.id"
-          span="2 m:1"
-        >
-          <NCard :bordered="false" class="project-card" :style="{ '--project-accent': projectAccent(idx), animationDelay: idx * 40 + 'ms' }">
-            <div class="project-body">
-              <div class="project-head">
-                <h3 class="project-name">{{ p.name }}</h3>
-                <p v-if="p.description" class="project-desc">{{ p.description }}</p>
+    <template v-else>
+      <!-- Hero：光斑复用 HeroSection，主体为头像横排布局 -->
+      <NCard class="hero-card" :bordered="false">
+        <HeroSection size="inner" :title="profile?.nickname || 'Stellar'">
+          <template #body>
+            <div class="hero">
+              <div class="hero-avatar">
+                <NImage
+                  v-if="profile?.avatar"
+                  :src="profile.avatar"
+                  width="120"
+                  height="120"
+                  object-fit="cover"
+                  round
+                  preview-disabled
+                />
+                <div v-else class="avatar-placeholder">{{ (profile?.nickname || 'S').slice(0, 1) }}</div>
               </div>
-              <NSpace v-if="p.siteUrl || p.sourceUrl" :size="8" class="project-actions">
-                <NButton
-                  v-if="p.siteUrl"
-                  size="small"
-                  type="primary"
-                  tag="a"
-                  :href="p.siteUrl"
-                  target="_blank"
-                >访问线上</NButton>
-                <NButton
-                  v-if="p.sourceUrl"
-                  size="small"
-                  secondary
-                  tag="a"
-                  :href="p.sourceUrl"
-                  target="_blank"
-                >查看源码</NButton>
-              </NSpace>
+              <div class="hero-text">
+                <p v-if="profile?.title" class="hero-title">{{ profile.title }}</p>
+                <p v-if="profile?.bio" class="hero-bio">{{ profile.bio }}</p>
+                <NSpace v-if="linkItems.length" :size="8" class="hero-links">
+                  <NButton
+                    v-for="l in linkItems"
+                    :key="l.key"
+                    size="small"
+                    secondary
+                    tag="a"
+                    :href="l.href"
+                    :target="l.key === 'email' ? undefined : '_blank'"
+                  >{{ l.label }}</NButton>
+                </NSpace>
+              </div>
             </div>
-          </NCard>
-        </NGridItem>
-      </NGrid>
-    </section>
-
-    <!-- 联系方式 -->
-    <section v-if="profile?.location || linkItems.length" class="section">
-      <h2 class="section-title">联系方式</h2>
-      <NCard :bordered="false">
-        <div class="contact">
-          <p v-if="profile?.location" class="contact-item">
-            <NIcon size="15" class="contact-ico"><component :is="iconMap.location" /></NIcon>
-            所在地：{{ profile.location }}
-          </p>
-          <NSpace v-if="linkItems.length" :size="8">
-            <NButton
-              v-for="l in linkItems"
-              :key="l.key"
-              size="small"
-              secondary
-              tag="a"
-              :href="l.href"
-              :target="l.key === 'email' ? undefined : '_blank'"
-            >{{ l.label }}</NButton>
-          </NSpace>
-        </div>
+          </template>
+        </HeroSection>
       </NCard>
-    </section>
+
+      <!-- 关于我 -->
+      <section v-if="safeAbout" class="section">
+        <PageHeader title="关于我" />
+        <NCard :bordered="false">
+          <!-- 已经过 sanitizeHtml 白名单净化 -->
+          <div class="about-content" v-html="safeAbout"></div>
+        </NCard>
+      </section>
+
+      <!-- 技能 -->
+      <section v-if="skills.length" class="section">
+        <PageHeader title="技能栈" />
+        <NCard :bordered="false">
+          <NSpace :size="8">
+            <NTag v-for="t in skills" :key="t" size="medium" :bordered="false">{{ t }}</NTag>
+          </NSpace>
+        </NCard>
+      </section>
+
+      <!-- 项目展示 -->
+      <section v-if="projects.length" class="section">
+        <PageHeader title="项目展示" />
+        <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
+          <NGridItem v-for="(p, idx) in projects" :key="p.id" span="2 m:1">
+            <NCard :bordered="false" class="project-card" :style="{ '--project-accent': projectAccent(idx), animationDelay: idx * 40 + 'ms' }">
+              <div class="project-body">
+                <div class="project-head">
+                  <h3 class="project-name">{{ p.name }}</h3>
+                  <p v-if="p.description" class="project-desc">{{ p.description }}</p>
+                </div>
+                <NSpace v-if="p.siteUrl || p.sourceUrl" :size="8" class="project-actions">
+                  <NButton v-if="p.siteUrl" size="small" type="primary" tag="a" :href="p.siteUrl" target="_blank">访问线上</NButton>
+                  <NButton v-if="p.sourceUrl" size="small" secondary tag="a" :href="p.sourceUrl" target="_blank">查看源码</NButton>
+                </NSpace>
+              </div>
+            </NCard>
+          </NGridItem>
+        </NGrid>
+      </section>
+
+      <!-- 联系方式：与 Hero 共用同一份 linkItems -->
+      <section v-if="profile?.location || linkItems.length" class="section">
+        <PageHeader title="联系方式" />
+        <NCard :bordered="false">
+          <div class="contact">
+            <p v-if="profile?.location" class="contact-item">
+              <NIcon size="15" class="contact-ico"><component :is="iconMap.location" /></NIcon>
+              所在地：{{ profile.location }}
+            </p>
+            <NSpace v-if="linkItems.length" :size="8">
+              <NButton
+                v-for="l in linkItems"
+                :key="l.key"
+                size="small"
+                secondary
+                tag="a"
+                :href="l.href"
+                :target="l.key === 'email' ? undefined : '_blank'"
+              >{{ l.label }}</NButton>
+            </NSpace>
+          </div>
+        </NCard>
+      </section>
+
+      <!-- 全空兜底 -->
+      <BrandEmpty
+        v-if="!safeAbout && !skills.length && !projects.length && !linkItems.length && !profile?.location"
+        title="资料暂未完善"
+        description="登录后可在「个人主页」中维护对外展示的资料"
+      />
+    </template>
   </div>
 </template>
 
@@ -193,15 +177,18 @@ onMounted(() => {
 .about-page {
   display: flex;
   flex-direction: column;
-  gap: 24px;
+  gap: var(--sp-5);
   width: 100%;
   max-width: 1200px;
   margin: 0 auto;
 }
 
+.about-loading {
+  padding: var(--sp-4) 0;
+}
+
 .hero-card {
   --n-color: transparent;
-  position: relative;
   overflow: hidden;
   border: 1px solid var(--c-border);
   background: linear-gradient(
@@ -212,35 +199,9 @@ onMounted(() => {
 }
 
 .hero {
-  position: relative;
-  z-index: 1;
   display: flex;
   align-items: center;
-  gap: 24px;
-}
-
-.hero-glow {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-  filter: blur(48px);
-  opacity: 0.5;
-}
-
-.hero-glow-a {
-  width: 320px;
-  height: 320px;
-  top: -140px;
-  right: -100px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-brand) 30%, transparent), transparent 70%);
-}
-
-.hero-glow-b {
-  width: 260px;
-  height: 260px;
-  bottom: -120px;
-  left: -80px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-info) 30%, transparent), transparent 70%);
+  gap: var(--sp-5);
 }
 
 .hero-avatar {
@@ -254,53 +215,51 @@ onMounted(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 48px;
+  font-size: var(--fs-5xl);
   font-weight: 800;
   background: var(--c-fill-2);
 }
 
-.hero-name {
-  font-size: 32px;
-  font-weight: 800;
-  margin: 0 0 4px;
+.hero-text {
+  min-width: 0;
 }
 
 .hero-title {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   color: var(--c-text-2);
-  margin: 0 0 8px;
+  margin: 0 0 var(--sp-2);
 }
 
 .hero-bio {
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--c-text-3);
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-3);
 }
 
 .section {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: var(--sp-3);
 }
 
 .about-content {
-  line-height: 1.8;
+  line-height: var(--lh-normal);
 }
 
 .about-content :deep(p) {
-  margin: 0 0 12px;
+  margin: 0 0 var(--sp-3);
 }
 
 .about-content :deep(h3) {
-  margin: 16px 0 8px;
+  margin: var(--sp-4) 0 var(--sp-2);
 }
 
 .contact-item {
   display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0 0 12px;
-  font-size: 14px;
+  margin: 0 0 var(--sp-3);
+  font-size: var(--fs-md);
 }
 
 .contact-ico {
@@ -322,15 +281,6 @@ onMounted(() => {
   box-shadow: var(--sh-card);
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .project-card {
-    transition: none;
-  }
-  .project-card:hover {
-    transform: none;
-  }
-}
-
 .project-card :deep(.n-card__content) {
   padding: 18px 20px;
 }
@@ -339,7 +289,7 @@ onMounted(() => {
   display: flex;
   flex-direction: column;
   flex: 1;
-  gap: 12px;
+  gap: var(--sp-3);
   min-height: 120px;
 }
 
@@ -348,17 +298,17 @@ onMounted(() => {
 }
 
 .project-name {
-  font-size: 18px;
+  font-size: var(--fs-2xl);
   font-weight: 700;
   margin: 0 0 6px;
-  line-height: 1.4;
+  line-height: var(--lh-snug);
 }
 
 .project-desc {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-2);
-  line-height: 1.6;
+  line-height: var(--lh-snug);
   display: -webkit-box;
   -webkit-line-clamp: 3;
   -webkit-box-orient: vertical;
@@ -369,6 +319,15 @@ onMounted(() => {
   flex-shrink: 0;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .project-card {
+    transition: none;
+  }
+  .project-card:hover {
+    transform: none;
+  }
+}
+
 @media (max-width: 768px) {
   .hero {
     flex-direction: column;
@@ -376,9 +335,6 @@ onMounted(() => {
   }
   .hero-links {
     justify-content: center;
-  }
-  .hero-name {
-    font-size: 26px;
   }
 }
 </style>

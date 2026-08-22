@@ -73,7 +73,7 @@ function formatTag(t: string) {
 
 <style scoped>
 .result-meta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
   margin-bottom: 12px;
 }
@@ -95,7 +95,7 @@ function formatTag(t: string) {
 
 .section-label {
   font-weight: 600;
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .section-text {

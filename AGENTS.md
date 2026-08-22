@@ -9,7 +9,7 @@ Stellar 是个人知识/实验沉淀池，游客免登录浏览落地页/关于�
 ## 文档入口
 
 - 索引：[`docs/README.md`](./docs/README.md)
-- 规范：[`docs/guide/docs-convention.md`](./docs/guide/docs-convention.md)（永久 vs 中间态、模板、归档）
+- 规范：[`docs/guide/docs-convention.md`](./docs/guide/docs-convention.md)（永久 vs 中间态、模板、归档） · [`docs/guide/frontend-standards.md`](./docs/guide/frontend-standards.md)（前端开发规范，frontend/ 改动必读）
 - 架构：[`docs/architecture/overview.md`](./docs/architecture/overview.md) · [`frontend.md`](./docs/architecture/frontend.md) · [`backend.md`](./docs/architecture/backend.md)
 - 指南：[`commands.md`](./docs/guide/commands.md) · [`deploy.md`](./docs/guide/deploy.md) · [`gotchas.md`](./docs/guide/gotchas.md) · [`env-secrets.md`](./docs/guide/env-secrets.md)
 

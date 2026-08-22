@@ -12,6 +12,7 @@ import LayoutTabs from './components/LayoutTabs.vue'
 import LayoutMenu from './components/LayoutMenu.vue'
 import PublicHeader from './components/PublicHeader.vue'
 import ThemeDrawer from './components/ThemeDrawer.vue'
+import AppFooter from '@/components/AppFooter.vue'
 
 const isMobile = useIsMobile()
 const themeStore = useThemeStore()
@@ -69,6 +70,7 @@ onBeforeUnmount(() => {
             <component :is="Component" :key="refreshKey" />
           </Transition>
         </RouterView>
+        <AppFooter />
         <NBackTop :right="isMobile ? 16 : 40" :bottom="isMobile ? 16 : 40" />
       </NLayoutContent>
     </NLayout>
@@ -123,8 +125,15 @@ onBeforeUnmount(() => {
   min-height: 0;
 }
 
+/* 内容区高度令牌：56px 顶栏 / +40px 多标签栏。
+   全屏工具页（json/cover）引用 --content-height，替代 calc(100vh - 魔法数字)。 */
 .public-content {
+  --content-height: calc(100vh - 56px);
   background: var(--c-bg);
+}
+
+.layout-content:not(.public-content) {
+  --content-height: calc(100vh - 96px);
 }
 
 .mobile-logo {
@@ -137,7 +146,7 @@ onBeforeUnmount(() => {
 }
 
 .mobile-logo-text {
-  font-size: 17px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: 0.5px;
 }

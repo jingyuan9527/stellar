@@ -210,7 +210,7 @@ async function handleSubmitPassword() {
 }
 
 .username {
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 /* 面包屑末项（当前页）：主文字色 + 加粗，呼应侧栏 active 语言 */

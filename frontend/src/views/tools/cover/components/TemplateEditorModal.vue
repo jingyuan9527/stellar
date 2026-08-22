@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import {
   NModal, NButton, NList, NListItem, NThing, NTag, NSpace,
-  NInput, NSelect, NPopconfirm, useMessage,
+  NInput, NSelect, NPopconfirm, NForm, NFormItem, useMessage,
 } from 'naive-ui'
+import type { FormInst, FormRules } from 'naive-ui'
 import { useUIStore } from '../store/ui'
 import { useTemplateStore } from '../store/template'
 import type { Platform, PromptTemplate } from '../types'
@@ -28,6 +29,11 @@ const platformOptions = Object.entries(PLATFORM_LABELS).map(([v, l]) => ({ value
 
 const editing = ref<{ id: string | null; name: string; platform: Platform; prompt: string } | null>(null)
 const formShow = ref(false)
+const templateFormRef = ref<FormInst | null>(null)
+const templateRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入模板名称', trigger: ['blur', 'input'] }],
+  prompt: [{ required: true, whitespace: true, message: '请输入提示词', trigger: ['blur', 'input'] }],
+}
 
 watch(show, (v) => {
   if (!v) {
@@ -46,11 +52,12 @@ function startEdit(t: PromptTemplate) {
   formShow.value = true
 }
 
-function save() {
-  if (!editing.value) return false
-  if (!editing.value.name.trim() || !editing.value.prompt.trim()) {
-    message.warning('名称和提示词不能为空')
-    return false
+async function save() {
+  if (!editing.value) return
+  try {
+    await templateFormRef.value?.validate()
+  } catch {
+    return
   }
   if (editing.value.id) {
     templateStore.updateTemplate(editing.value.id, {
@@ -68,7 +75,6 @@ function save() {
   message.success('已保存')
   formShow.value = false
   editing.value = null
-  return true
 }
 
 function handleDelete(id: string) {
@@ -136,25 +142,23 @@ function handleReset(id: string) {
     :title="editing?.id ? '编辑模板' : '新增模板'"
     :style="{ width: 'var(--modal-lg)', maxWidth: '90vw' }"
   >
-    <NSpace v-if="editing" vertical :size="16">
-      <div>
-        <div class="field-label">名称</div>
+    <NForm v-if="editing" ref="templateFormRef" :model="editing" :rules="templateRules" label-placement="top">
+      <NFormItem label="名称" path="name" :show-feedback="false">
         <NInput v-model:value="editing.name" placeholder="模板名称" />
-      </div>
-      <div>
-        <div class="field-label">平台</div>
+      </NFormItem>
+      <NFormItem label="平台" path="platform" :show-feedback="false">
         <NSelect v-model:value="editing.platform" :options="platformOptions" />
-      </div>
-      <div>
-        <div class="field-label" v-pre>提示词（用 {{topic}} 作为主题占位符）</div>
+      </NFormItem>
+      <NFormItem path="prompt">
+        <template #label><span v-pre>提示词（用 {{topic}} 作为主题占位符）</span></template>
         <NInput
           v-model:value="editing.prompt"
           type="textarea"
           :autosize="{ minRows: 8, maxRows: 16 }"
           placeholder="输入提示词"
         />
-      </div>
-    </NSpace>
+      </NFormItem>
+    </NForm>
     <template #footer>
       <NSpace justify="end">
         <NButton @click="formShow = false">取消</NButton>
@@ -171,13 +175,13 @@ function handleReset(id: string) {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
 }
 
 .field-label {
   margin-bottom: 6px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
 }
 </style>

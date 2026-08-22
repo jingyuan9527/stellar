@@ -457,7 +457,7 @@ onMounted(loadStats)
 
 .welcome-text h2 {
   margin: 0 0 8px;
-  font-size: 22px;
+  font-size: var(--fs-4xl);
 }
 
 .welcome-text p {
@@ -481,7 +481,7 @@ onMounted(loadStats)
 
 .stat-sub {
   margin-top: 8px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -491,7 +491,7 @@ onMounted(loadStats)
   gap: 2px;
   padding: 2px 8px;
   border-radius: var(--r-sm);
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   white-space: nowrap;
   margin-left: auto;
@@ -509,7 +509,7 @@ onMounted(loadStats)
 
 .trend-caption {
   margin-top: 10px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-2);
   display: flex;
   align-items: center;
@@ -557,7 +557,7 @@ onMounted(loadStats)
 }
 
 .quality-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   flex: 1;
 }
@@ -578,12 +578,12 @@ onMounted(loadStats)
 }
 
 .quality-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
 .quality-value {
-  font-size: 18px;
+  font-size: var(--fs-2xl);
   font-weight: 600;
 }
 
@@ -610,12 +610,12 @@ onMounted(loadStats)
 }
 
 .file-kpi-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
 .file-kpi-value {
-  font-size: 20px;
+  font-size: var(--fs-3xl);
   font-weight: 600;
 }
 
@@ -628,7 +628,7 @@ onMounted(loadStats)
     padding: 8px;
   }
   .file-kpi-value {
-    font-size: 16px;
+    font-size: var(--fs-xl);
   }
   .quality-grid {
     grid-template-columns: repeat(2, 1fr);
@@ -638,7 +638,7 @@ onMounted(loadStats)
     padding: 8px 10px;
   }
   .quality-value {
-    font-size: 16px;
+    font-size: var(--fs-xl);
   }
 }
 

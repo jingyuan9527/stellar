@@ -50,6 +50,7 @@ const query = reactive<SysFileQuery>({
 const timeRange = ref<[number, number] | null>(null)
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<SysFile[]>([])
 const total = ref(0)
 const checkedKeys = ref<number[]>([])
@@ -154,8 +155,10 @@ async function loadData() {
     tableData.value = res.records
     total.value = res.total
     pagination.itemCount = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -248,7 +251,9 @@ onMounted(loadData)
           确认删除选中的 {{ checkedKeys.length }} 个文件？引用方将悬空。
         </NPopconfirm>
       </div>
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -259,7 +264,11 @@ onMounted(loadData)
         remote
         striped
         size="small"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无文件" description="上传文件后将在此管理" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NDrawer v-model:show="detailShow" :width="drawerWidth" placement="right">
@@ -304,13 +313,13 @@ onMounted(loadData)
 }
 
 .total-text {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--n-text-color-3, var(--c-text-3));
 }
 
 .total-text b {
   color: var(--c-brand);
-  font-size: 15px;
+  font-size: var(--fs-lg);
 }
 
 .filter-card :deep(.n-form) {

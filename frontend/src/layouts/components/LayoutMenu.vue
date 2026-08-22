@@ -82,7 +82,7 @@ function handleSelect(key: string) {
 
 /* 分组标题（子菜单项）：沿用首页 group-title 语言 —— 12px/600 品牌色 + 左侧 3px 品牌色竖条 */
 :deep(.n-submenu > .n-menu-item-content .n-menu-item-content-header) {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--c-brand);
 }

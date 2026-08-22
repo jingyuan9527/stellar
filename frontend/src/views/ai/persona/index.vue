@@ -2,9 +2,9 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NCard, NSpace, NInput, NButton, NDataTable, NTag, NSwitch,
-  NModal, NFormItem, NPopconfirm, NInputNumber, useMessage,
+  NModal, NForm, NFormItem, NPopconfirm, NInputNumber, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import {
   listAllPersonas, createPersona, updatePersona, togglePersonaEnabled,
   deletePersona, resetPersona,
@@ -12,11 +12,13 @@ import {
 import type { AiPersona } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<AiPersona[]>([])
 
 
@@ -27,7 +29,7 @@ const allColumns: DataTableColumns<AiPersona> = [
   { title: '描述', key: 'description', ellipsis: { tooltip: true } },
   {
     title: '系统提示词', key: 'systemPrompt', ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'color: var(--c-text-3); font-size: 12px' },
+    render: (row) => h('span', { style: 'color: var(--c-text-3); font-size: var(--fs-xs)' },
       row.systemPrompt.slice(0, 80) + (row.systemPrompt.length > 80 ? '...' : '')),
   },
   {
@@ -65,19 +67,16 @@ const allColumns: DataTableColumns<AiPersona> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'systemPrompt', 'sortOrder', 'updateTime'])
-const columns = computed<DataTableColumns<AiPersona>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'systemPrompt', 'sortOrder', 'updateTime']), isMobile)
 
 async function loadData() {
   loading.value = true
   try {
     tableData.value = await listAllPersonas()
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -94,6 +93,11 @@ async function handleToggle(row: AiPersona, enabled: number) {
 
 // ===== 新增/编辑 =====
 const editShow = ref(false)
+const editFormRef = ref<FormInst | null>(null)
+const editRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入人设名称', trigger: ['blur', 'input'] }],
+  systemPrompt: [{ required: true, whitespace: true, message: '请输入系统提示词', trigger: ['blur', 'input'] }],
+}
 const editing = ref<{
   id: number | null; name: string; systemPrompt: string
   description: string; sortOrder: number; enabled: number
@@ -117,9 +121,10 @@ function startEdit(row: AiPersona) {
 
 async function handleSave() {
   if (!editing.value) return
-  if (!editing.value.name.trim() || !editing.value.systemPrompt.trim()) {
-    message.warning('名称和系统提示词不能为空')
-    return false
+  try {
+    await editFormRef.value?.validate()
+  } catch {
+    return
   }
   try {
     if (editing.value.id) {
@@ -144,8 +149,7 @@ async function handleSave() {
     editShow.value = false
     loadData()
   } catch {
-    // 错误已由拦截器提示
-    return false
+    // 接口错误已由拦截器提示，保留弹窗供修正重试
   }
 }
 
@@ -178,7 +182,9 @@ onMounted(loadData)
       <template #header-extra>
         <NButton type="primary" @click="startAdd">新增人设</NButton>
       </template>
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -186,7 +192,11 @@ onMounted(loadData)
         :pagination="false"
         :scroll-x="1200"
         :bordered="false"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无人设" description="点击右上角「新增人设」创建第一个角色" show-action action-text="新增人设" @action="startAdd" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NModal
@@ -195,11 +205,11 @@ onMounted(loadData)
       :title="editing?.id ? '编辑人设' : '新增人设'"
       :style="{ width: 'var(--modal-lg)', maxWidth: '90vw' }"
     >
-      <NSpace v-if="editing" vertical :size="16">
-        <NFormItem label="名称">
+      <NForm v-if="editing" ref="editFormRef" :model="editing" :rules="editRules" label-placement="left" label-width="90">
+        <NFormItem label="名称" path="name">
           <NInput v-model:value="editing.name" placeholder="人设名称（如 程序员）" />
         </NFormItem>
-        <NFormItem label="系统提示词">
+        <NFormItem label="系统提示词" path="systemPrompt">
           <NInput
             v-model:value="editing.systemPrompt"
             type="textarea"
@@ -207,16 +217,16 @@ onMounted(loadData)
             placeholder="注入 LLM 的 system prompt，定义人设风格与角色"
           />
         </NFormItem>
-        <NFormItem label="描述">
+        <NFormItem label="描述" path="description">
           <NInput v-model:value="editing.description" placeholder="人设说明（可选）" />
         </NFormItem>
-        <NFormItem label="排序">
+        <NFormItem label="排序" path="sortOrder">
           <NInputNumber v-model:value="editing.sortOrder" :min="0" />
         </NFormItem>
-        <NFormItem label="启用">
+        <NFormItem label="启用" path="enabled">
           <NSwitch :value="editing.enabled === 1" @update:value="(v: boolean) => editing!.enabled = v ? 1 : 0" />
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #footer>
         <NSpace justify="end">
           <NButton @click="editShow = false">取消</NButton>

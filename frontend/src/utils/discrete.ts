@@ -1,6 +1,7 @@
 import { createDiscreteApi, darkTheme, zhCN, dateZhCN } from 'naive-ui'
 import { reactive, watchEffect } from 'vue'
 import { useThemeStore } from '@/store/theme'
+import { buildThemeOverrides } from '@/utils/themeOverrides'
 
 let installed = false
 
@@ -12,14 +13,9 @@ export function setupDiscreteApi() {
   const configProviderProps = reactive<Record<string, unknown>>({})
 
   watchEffect(() => {
+    // 与 App.vue 共用同一份主题覆盖来源，避免双轨漂移
     configProviderProps.theme = themeStore.darkMode ? darkTheme : null
-    configProviderProps.themeOverrides = {
-      common: {
-        primaryColor: themeStore.primaryColor,
-        primaryColorHover: themeStore.primaryColor,
-        borderRadius: '6px',
-      },
-    }
+    configProviderProps.themeOverrides = buildThemeOverrides(themeStore.primaryColor)
     configProviderProps.locale = zhCN
     configProviderProps.dateLocale = dateZhCN
   })

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NIcon } from 'naive-ui'
+import { NButton, NTag, NIcon, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { useMenuStore } from '@/store/menu'
 import { routes } from '@/router'
@@ -9,8 +9,11 @@ import type { RouteRecordRaw } from 'vue-router'
 import { getPublicProfile } from '@/api/profile'
 import type { Profile } from '@/types/api'
 import { iconMap } from '@/utils/icons'
+import HeroSection from '@/components/HeroSection.vue'
+import BrandEmpty from '@/components/BrandEmpty.vue'
 
 const router = useRouter()
+const message = useMessage()
 const authStore = useAuthStore()
 const menuStore = useMenuStore()
 const profile = ref<Profile | null>(null)
@@ -26,6 +29,8 @@ interface ToolItem {
   title: string
   icon?: string
   description?: string
+  /** 天然公开（meta.requiresAuth===false）；false 表示仅由后台游客配置开放，游客点击需先登录 */
+  natural: boolean
 }
 
 /** 工具卡分组：从路由提取带 description 的公开叶子，按一级类目分组 */
@@ -41,14 +46,15 @@ const toolGroups = computed(() => {
       if (visibleChildren.length > 0) {
         walk(r.children!, fullPath, cat, false)
       } else if (r.meta?.description) {
-        const isPublic = r.meta?.requiresAuth === false || keys.has(fullPath)
-        if (isPublic) {
+        const natural = r.meta?.requiresAuth === false
+        if (natural || keys.has(fullPath)) {
           const g = cat || '工具'
           ;(groups[g] ??= []).push({
             key: fullPath,
             title: r.meta.title as string,
             icon: r.meta.icon as string,
             description: r.meta.description as string,
+            natural,
           })
         }
       }
@@ -65,31 +71,19 @@ const skills = computed(() =>
     : [],
 )
 
-/** 社交链接：与 about 页同一解析逻辑（links 为 {key: url} JSON） */
-interface LinkItem { key: string; label: string; href: string }
-const linkItems = computed<LinkItem[]>(() => {
-  if (!profile.value?.links) return []
-  let obj: Record<string, string> = {}
-  try {
-    obj = JSON.parse(profile.value.links)
-  } catch {
-    return []
+/** 游客点击后台配置开放的页面：提示后引导登录 */
+function openTool(tool: ToolItem) {
+  if (!authStore.isLogin && !tool.natural) {
+    message.warning('该工具需登录后使用，请先登录')
+    router.push(`/login?redirect=${encodeURIComponent(tool.key)}`)
+    return
   }
-  const labelMap: Record<string, string> = {
-    github: 'GitHub', email: '邮箱', site: '个人站点',
-    wechat: '微信', weibo: '微博', x: 'X', twitter: 'Twitter',
-  }
-  return Object.entries(obj)
-    .filter(([, v]) => v)
-    .map(([k, v]) => ({
-      key: k,
-      label: labelMap[k] || k,
-      href: k === 'email' ? `mailto:${v}` : v,
-    }))
-})
+  router.push(tool.key)
+}
 
-/** 页脚技术栈 */
-const techStack = ['Vue 3', 'Vite', 'UnoCSS', 'Naive UI', 'Spring Boot 3', 'PostgreSQL', 'Redis', 'Sa-Token']
+function scrollToTools() {
+  document.getElementById('tools')?.scrollIntoView({ behavior: 'smooth' })
+}
 
 onMounted(async () => {
   if (!authStore.isLogin) {
@@ -98,31 +92,32 @@ onMounted(async () => {
   try {
     profile.value = await getPublicProfile()
   } catch {
-    // 游客访问公开 profile，不应失败；失败则用默认
+    // 游客访问公开 profile，不应失败；失败则用默认文案
   }
 })
 </script>
 
 <template>
   <div class="home-page">
-    <!-- Hero -->
-    <section class="hero">
-      <div class="hero-glow hero-glow-a" />
-      <div class="hero-glow hero-glow-b" />
-      <div class="hero-inner">
-        <p class="hero-eyebrow">个人知识沉淀池</p>
-        <h1 class="hero-title">{{ profile?.nickname || 'Stellar' }}</h1>
-        <p class="hero-subtitle">{{ profile?.bio || '把灵感、实验与工具沉淀下来，随时取用。' }}</p>
-        <div v-if="skills.length" class="hero-skills">
-          <NTag v-for="t in skills" :key="t" size="small" round :bordered="false">{{ t }}</NTag>
-        </div>
-        <div class="hero-actions">
-          <NButton size="large" round quaternary @click="router.push('/about')">
-            关于我
-          </NButton>
-        </div>
+    <!-- Hero：主 CTA 引导进入工具区，次按钮了解我 -->
+    <HeroSection
+      :eyebrow="'个人知识沉淀池'"
+      :title="profile?.nickname || 'Stellar'"
+      :subtitle="profile?.bio || '把灵感、实验与工具沉淀下来，随时取用。'"
+    >
+      <div v-if="skills.length" class="hero-skills">
+        <NTag v-for="t in skills" :key="t" size="small" round :bordered="false">{{ t }}</NTag>
       </div>
-    </section>
+      <div class="hero-actions">
+        <NButton size="large" round type="primary" @click="scrollToTools">
+          开始使用
+          <template #icon>
+            <NIcon><component :is="iconMap.arrow" /></NIcon>
+          </template>
+        </NButton>
+        <NButton size="large" round secondary @click="router.push('/about')">了解我</NButton>
+      </div>
+    </HeroSection>
 
     <!-- 工具区 -->
     <section id="tools" class="tools">
@@ -135,8 +130,9 @@ onMounted(async () => {
               :key="c.key"
               class="tool-card"
               :style="{ animationDelay: `${(gi * 3 + ci) * 60}ms` }"
-              @click="router.push(c.key)"
+              @click="openTool(c)"
             >
+              <span v-if="!authStore.isLogin && !c.natural" class="tool-card-badge">需登录</span>
               <div class="tool-card-icon">
                 <NIcon size="22">
                   <component :is="iconMap[c.icon || 'grid']" />
@@ -153,30 +149,12 @@ onMounted(async () => {
           </div>
         </div>
       </template>
-      <p v-else class="empty-tip">暂未公开工具。登录后可在"游客访问配置"中开放。</p>
+      <BrandEmpty
+        v-else
+        title="暂未开放工具"
+        description="登录后可在「游客访问配置」中开放工具给访客"
+      />
     </section>
-
-    <!-- 页脚 -->
-    <footer class="footer">
-      <div class="footer-line">
-        <span class="footer-copyright">© {{ new Date().getFullYear() }} Stellar</span>
-        <span v-if="linkItems.length" class="footer-links">
-          <a
-            v-for="l in linkItems"
-            :key="l.key"
-            :href="l.href"
-            target="_blank"
-            rel="noopener"
-            class="footer-link"
-          >
-            {{ l.label }}
-          </a>
-        </span>
-      </div>
-      <div class="footer-stack">
-        <span v-for="t in techStack" :key="t" class="footer-chip">{{ t }}</span>
-      </div>
-    </footer>
   </div>
 </template>
 
@@ -190,95 +168,19 @@ onMounted(async () => {
   gap: 48px;
 }
 
-/* ===== Hero ===== */
-.hero {
-  position: relative;
-  overflow: hidden;
-  border-radius: var(--r-lg);
-  padding: 72px 32px 64px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--c-brand) 10%, var(--c-bg)),
-    color-mix(in srgb, var(--c-info) 10%, var(--c-bg))
-  );
-  border: 1px solid var(--c-border);
-  text-align: center;
-}
-
-.hero-glow {
-  position: absolute;
-  border-radius: 50%;
-  pointer-events: none;
-  filter: blur(48px);
-  opacity: 0.5;
-}
-
-.hero-glow-a {
-  width: 360px;
-  height: 360px;
-  top: -140px;
-  right: -100px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-brand) 30%, transparent), transparent 70%);
-}
-
-.hero-glow-b {
-  width: 300px;
-  height: 300px;
-  bottom: -120px;
-  left: -80px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-info) 30%, transparent), transparent 70%);
-}
-
-.hero-inner {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-}
-
-.hero-eyebrow {
-  margin: 0 0 12px;
-  font-size: 13px;
-  font-weight: 600;
-  letter-spacing: 2px;
-  text-transform: uppercase;
-  color: var(--c-brand);
-  animation: fadeUp 0.6s ease both;
-}
-
-.hero-title {
-  margin: 0 0 16px;
-  font-size: clamp(40px, 6vw, 56px);
-  font-weight: 800;
-  letter-spacing: 1px;
-  line-height: 1.15;
-  animation: fadeUp 0.6s ease 0.1s both;
-}
-
-.hero-subtitle {
-  margin: 0 0 20px;
-  font-size: 17px;
-  color: var(--c-text-2);
-  max-width: 520px;
-  animation: fadeUp 0.6s ease 0.2s both;
-}
-
 .hero-skills {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
+  gap: var(--sp-2);
   margin-bottom: 28px;
-  animation: fadeUp 0.6s ease 0.3s both;
 }
 
 .hero-actions {
   display: flex;
-  gap: 12px;
+  gap: var(--sp-3);
   flex-wrap: wrap;
   justify-content: center;
-  animation: fadeUp 0.6s ease 0.4s both;
 }
 
 /* ===== 工具区 ===== */
@@ -291,14 +193,14 @@ onMounted(async () => {
 .tool-group {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--sp-4);
 }
 
 .group-title {
   margin: 0;
-  font-size: 20px;
+  font-size: var(--fs-3xl);
   font-weight: 700;
-  padding-left: 12px;
+  padding-left: var(--sp-3);
   border-left: 4px solid var(--c-brand);
 }
 
@@ -309,22 +211,36 @@ onMounted(async () => {
 }
 
 .tool-card {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 14px;
-  padding: 18px;
+  padding: var(--sp-5);
   border-radius: var(--r-md);
   background: var(--c-fill);
   border: 1px solid var(--c-border);
   cursor: pointer;
   transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
-  animation: fadeUp 0.5s ease both;
+  animation: list-in 0.5s ease both;
 }
 
 .tool-card:hover {
   transform: translateY(-3px);
   box-shadow: var(--sh-card);
   border-color: var(--c-brand);
+}
+
+/* 后台配置开放的工具在游客视角标注登录门槛 */
+.tool-card-badge {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  font-size: var(--fs-xs);
+  line-height: 1;
+  padding: 4px 8px;
+  border-radius: var(--r-xs);
+  background: var(--c-warning-bg);
+  color: var(--c-warning);
 }
 
 .tool-card-icon {
@@ -345,17 +261,20 @@ onMounted(async () => {
 }
 
 .tool-card-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   margin-bottom: 2px;
 }
 
+/* 描述两行截断，保留信息量不削字 */
 .tool-card-desc {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
+  line-height: var(--lh-snug);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .tool-card-arrow {
@@ -369,103 +288,16 @@ onMounted(async () => {
   color: var(--c-brand);
 }
 
-.empty-tip {
-  font-size: 13px;
-  color: var(--c-text-3);
-}
-
-/* ===== 页脚 ===== */
-.footer {
-  display: flex;
-  flex-direction: column;
-  gap: 14px;
-  padding-top: 28px;
-  border-top: 1px solid var(--c-border);
-}
-
-.footer-line {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px;
-}
-
-.footer-copyright {
-  font-size: 13px;
-  color: var(--c-text-2);
-}
-
-.footer-links {
-  display: flex;
-  gap: 16px;
-}
-
-.footer-link {
-  font-size: 13px;
-  color: var(--c-text-2);
-  transition: color 0.2s;
-}
-
-.footer-link:hover {
-  color: var(--c-info);
-}
-
-.footer-stack {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.footer-chip {
-  font-size: 11px;
-  padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--c-fill-2);
-  color: var(--c-text-3);
-}
-
-/* ===== 入场动画 ===== */
-@keyframes fadeUp {
-  from {
-    opacity: 0;
-    transform: translateY(14px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-/* 移动端 */
 @media (max-width: 768px) {
   .home-page {
     gap: 32px;
   }
-  .hero {
-    padding: 48px 20px 44px;
-  }
-  .hero-title {
-    font-size: clamp(30px, 8vw, 40px);
-  }
-  .cards-grid {
-    grid-template-columns: 1fr;
-  }
-  .footer-line {
-    flex-direction: column;
-    align-items: flex-start;
-  }
 }
 
-/* 减弱动效偏好 */
 @media (prefers-reduced-motion: reduce) {
-  .hero-eyebrow,
-  .hero-title,
-  .hero-subtitle,
-  .hero-skills,
-  .hero-actions,
   .tool-card {
     animation: none;
+    transition: none;
   }
   .tool-card,
   .tool-card-arrow {

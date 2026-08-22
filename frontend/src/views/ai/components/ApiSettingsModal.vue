@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue'
 import {
   NModal, NForm, NFormItem, NInput, NAutoComplete, NButton, NSpace, useMessage,
 } from 'naive-ui'
+import type { FormInst, FormRules } from 'naive-ui'
 import { useUIStore } from '../store/ui'
 import { useApiConfigStore } from '../store/apiConfig'
 import { fetchModels, testConnection } from '../lib/llm'
@@ -20,6 +21,14 @@ const formData = ref({ endpoint: '', apiKey: '', model: '' })
 const modelOptions = ref<string[]>([])
 const fetching = ref(false)
 const testing = ref(false)
+
+// 拉取/测试/保存均要求三项齐全：无端点与密钥的模型配置无法调用，统一字段级校验
+const formRef = ref<FormInst | null>(null)
+const formRules: FormRules = {
+  endpoint: [{ required: true, whitespace: true, message: '请输入接口地址', trigger: ['blur', 'input'] }],
+  apiKey: [{ required: true, whitespace: true, message: '请输入 API Key', trigger: ['blur', 'input'] }],
+  model: [{ required: true, whitespace: true, message: '请输入或拉取模型', trigger: ['blur', 'input'] }],
+}
 
 watch(show, (v) => {
   if (v) {
@@ -53,8 +62,9 @@ async function handleFetchModels() {
 }
 
 async function handleTest() {
-  if (!formData.value.endpoint || !formData.value.apiKey || !formData.value.model) {
-    message.warning('请先填写接口地址、API Key 和模型名称')
+  try {
+    await formRef.value?.validate()
+  } catch {
     return
   }
   testing.value = true
@@ -68,9 +78,10 @@ async function handleTest() {
   }
 }
 
-function handleSave() {
-  if (!formData.value.model?.trim()) {
-    message.warning('请输入或拉取模型')
+async function handleSave() {
+  try {
+    await formRef.value?.validate()
+  } catch {
     return
   }
   apiStore.update(formData.value)
@@ -86,14 +97,14 @@ function handleSave() {
     title="API 设置"
     :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
   >
-    <NForm label-placement="top">
-      <NFormItem label="接口地址">
+    <NForm ref="formRef" :model="formData" :rules="formRules" label-placement="top">
+      <NFormItem label="接口地址" path="endpoint">
         <NInput
           v-model:value="formData.endpoint"
           placeholder="https://api.openai.com"
         />
       </NFormItem>
-      <NFormItem label="API Key">
+      <NFormItem label="API Key" path="apiKey">
         <NInput
           v-model:value="formData.apiKey"
           type="password"
@@ -101,7 +112,7 @@ function handleSave() {
           placeholder="sk-..."
         />
       </NFormItem>
-      <NFormItem label="模型名称" required>
+      <NFormItem label="模型名称" path="model">
         <div style="display: flex; gap: 8px; width: 100%">
           <NAutoComplete
             v-model:value="formData.model"
@@ -129,7 +140,7 @@ function handleSave() {
 <style scoped>
 .hint {
   color: var(--n-text-color-3, var(--c-text-3));
-  font-size: 12px;
+  font-size: var(--fs-xs);
   margin: 12px 0 0;
 }
 </style>

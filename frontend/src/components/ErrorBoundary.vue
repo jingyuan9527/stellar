@@ -70,16 +70,16 @@ function reload() {
 }
 .error-box h3 {
   margin: 0 0 8px;
-  font-size: 16px;
+  font-size: var(--fs-xl);
 }
 .error-message {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   opacity: 0.8;
   word-break: break-all;
   margin: 0 0 8px;
 }
 .error-tip {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
   margin: 0 0 16px;
 }

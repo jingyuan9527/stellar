@@ -14,6 +14,7 @@
 | `guide/gotchas.md` | 踩坑（JDK21 agent / auto-import dts / local profile / Redis db / Layout 高度） |
 | `guide/env-secrets.md` | 环境变量、Secrets 约定 |
 | `guide/docs-convention.md` | AI 落笔规范（永久 vs 中间态、模板、归档） |
+| `guide/frontend-standards.md` | 前端开发规范（Token/三态/表单/响应式/复用抽象） |
 | `architecture/overview.md` | 定位、Repo shape、导航结构 |
 | `architecture/frontend.md` | 前端约定（代理、消息、菜单、页面模式） |
 | `architecture/backend.md` | 后端约定（Auth/Redis/日志/AI/限流/模块） |

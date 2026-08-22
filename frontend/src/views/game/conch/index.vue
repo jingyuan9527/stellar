@@ -174,13 +174,13 @@ onBeforeUnmount(() => {
 }
 
 .answer-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
   margin-bottom: 8px;
 }
 
 .answer-text {
-  font-size: 30px;
+  font-size: var(--fs-5xl);
   font-weight: 700;
   color: var(--c-brand);
   line-height: 1.4;
@@ -190,7 +190,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--c-text-3);
 }
 
@@ -223,7 +223,7 @@ onBeforeUnmount(() => {
     font-size: 72px;
   }
   .answer-text {
-    font-size: 22px;
+    font-size: var(--fs-4xl);
   }
   .conch-stage {
     min-height: 200px;

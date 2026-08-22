@@ -108,7 +108,7 @@ function handleAction(key: string) {
   height: 28px;
   padding: 0 10px;
   border-radius: var(--r-xs);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-2);
   white-space: nowrap;
   cursor: pointer;

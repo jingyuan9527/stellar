@@ -232,7 +232,7 @@ const prettyText = computed(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - 128px);
+  height: var(--content-height);
   min-height: 400px;
 }
 
@@ -250,10 +250,10 @@ const prettyText = computed(() => {
 }
 
 .mono {
-  font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace;
+  font-family: var(--mono-font);
 }
 .mono.err {
-  color: #e88080;
+  color: var(--c-error);
 }
 
 .split {
@@ -269,7 +269,7 @@ const prettyText = computed(() => {
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--c-border);
-  border-radius: 8px;
+  border-radius: var(--r-md);
   overflow: hidden;
   background-color: var(--c-fill-2);
 }
@@ -277,7 +277,7 @@ const prettyText = computed(() => {
 .pane-title {
   flex-shrink: 0;
   padding: 6px 12px;
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   background-color: var(--c-fill-2);
   border-bottom: 1px solid var(--c-border);
@@ -290,8 +290,8 @@ const prettyText = computed(() => {
   border: none;
   outline: none;
   padding: 12px;
-  font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  font-size: 13px;
+  font-family: var(--mono-font);
+  font-size: var(--fs-sm);
   line-height: 1.7;
   background: transparent;
   color: var(--n-text-color, inherit);
@@ -316,8 +316,8 @@ const prettyText = computed(() => {
   margin: 0;
   padding: 12px;
   overflow: auto;
-  font-family: 'JetBrains Mono', Consolas, 'Courier New', monospace;
-  font-size: 13px;
+  font-family: var(--mono-font);
+  font-size: var(--fs-sm);
   line-height: 1.7;
   white-space: pre;
   color: var(--n-text-color, inherit);
@@ -329,7 +329,7 @@ const prettyText = computed(() => {
   align-items: center;
   justify-content: center;
   color: var(--c-text-3);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   padding: 24px;
   text-align: center;
 }

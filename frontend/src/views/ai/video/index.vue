@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { h, computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
-  NSpace, NInput, NSelect, NButton, NEmpty, NAlert, NDataTable, NTag, NPopconfirm,
+  NSpace, NInput, NSelect, NButton, NEmpty, NAlert, NDataTable, NTag, NPopconfirm, NForm, NFormItem,
   useMessage,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import AiGeneratorLayout from '../components/AiGeneratorLayout.vue'
 import { createAiVideo, deleteAiVideo, getAiVideoPage, getAiModelsByType } from '@/api/ai'
 import { useAiNotifyStore, type AiNotifyMessage } from '@/store/aiNotify'
@@ -26,12 +26,20 @@ const duration = ref('5')
 const creating = ref(false)
 const generating = ref(false)
 
+// 生成参数校验：字段级错误反馈替代 message.warning 手搓
+const genFormRef = ref<FormInst | null>(null)
+const genRules: FormRules = {
+  modelId: [{ required: true, type: 'number', message: '请选择视频模型', trigger: ['blur', 'change'] }],
+  prompt: [{ required: true, whitespace: true, message: '请输入提示词', trigger: ['blur', 'input'] }],
+}
+
 // 本次生成任务的历史行 id（SSE 断线兜底轮询用，成功/失败后复位）
 const pendingVideoId = ref<number | null>(null)
 
 // 历史
 const history = ref<AiVideoHistory[]>([])
 const historyLoading = ref(false)
+const historyError = ref(false)
 
 // 历史详情抽屉：点历史「查看」/生成完成自动弹
 const drawerOpen = ref(false)
@@ -159,8 +167,10 @@ async function loadHistory() {
     if (disposed) return
     history.value = res.records
     pagination.itemCount = res.total
+    historyError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    if (!disposed) historyError.value = true
   } finally {
     if (!disposed) historyLoading.value = false
   }
@@ -172,14 +182,12 @@ async function refreshHistory() {
 }
 
 async function handleCreate() {
-  if (!modelId.value) {
-    message.warning('请选择视频模型')
+  try {
+    await genFormRef.value?.validate()
+  } catch {
     return
   }
-  if (!prompt.value.trim()) {
-    message.warning('请输入提示词')
-    return
-  }
+  if (!modelId.value) return
   creating.value = true
   try {
     const sz = sizeMap[ratio.value]
@@ -287,61 +295,69 @@ onBeforeUnmount(() => {
       v-model:drawer-open="drawerOpen"
     >
       <template #aside>
-        <NSpace vertical :size="16">
-          <NAlert v-if="models.length === 0" type="warning" :bordered="false">
-            暂无可用的视频模型，请联系管理员在 AI创作 → AI管理 → AI 配置 中添加 VIDEO 类型模型。
-          </NAlert>
+        <NForm ref="genFormRef" :model="{ modelId: modelId, prompt: prompt }" :rules="genRules">
+          <NSpace vertical :size="16">
+            <NAlert v-if="models.length === 0" type="warning" :bordered="false">
+              暂无可用的视频模型，请联系管理员在 AI创作 → AI管理 → AI 配置 中添加 VIDEO 类型模型。
+            </NAlert>
 
-          <div>
-            <div class="field-label">模型</div>
-            <NSelect
-              v-model:value="modelId"
-              :options="modelOptions"
-              placeholder="选择视频模型"
-              :disabled="models.length === 0"
-            />
-          </div>
+            <NFormItem path="modelId" :show-label="false">
+              <div class="field-wrap">
+                <div class="field-label">模型</div>
+                <NSelect
+                  v-model:value="modelId"
+                  :options="modelOptions"
+                  placeholder="选择视频模型"
+                  :disabled="models.length === 0"
+                />
+              </div>
+            </NFormItem>
 
-          <div>
-            <div class="field-label">提示词</div>
-            <NInput
-              v-model:value="prompt"
-              type="textarea"
-              :autosize="{ minRows: 3, maxRows: 6 }"
-              placeholder="描述要生成的视频，如：一只猫在海滩上散步，夕阳金色光线，电影级写实"
-            />
-          </div>
+            <NFormItem path="prompt" :show-label="false">
+              <div class="field-wrap">
+                <div class="field-label">提示词</div>
+                <NInput
+                  v-model:value="prompt"
+                  type="textarea"
+                  :autosize="{ minRows: 3, maxRows: 6 }"
+                  placeholder="描述要生成的视频，如：一只猫在海滩上散步，夕阳金色光线，电影级写实"
+                />
+              </div>
+            </NFormItem>
 
-          <NSpace>
-            <div class="size-field">
-              <div class="field-label">画面比例</div>
-              <NSelect v-model:value="ratio" :options="ratioOptions" class="size-select" />
-            </div>
-            <div class="size-field">
-              <div class="field-label">时长</div>
-              <NSelect v-model:value="duration" :options="durationOptions" class="size-select" />
-            </div>
+            <NSpace>
+              <div class="size-field">
+                <div class="field-label">画面比例</div>
+                <NSelect v-model:value="ratio" :options="ratioOptions" class="size-select" />
+              </div>
+              <div class="size-field">
+                <div class="field-label">时长</div>
+                <NSelect v-model:value="duration" :options="durationOptions" class="size-select" />
+              </div>
+            </NSpace>
+
+            <NSpace>
+              <NButton
+                type="primary"
+                :loading="creating || generating"
+                :disabled="models.length === 0 || generating"
+                @click="handleCreate"
+              >
+                生成视频
+              </NButton>
+            </NSpace>
+
+            <NAlert type="info" :bordered="false">
+              视频生成为异步任务，创建后后台自动生成，通常 1-5 分钟。每日限 3 次。
+            </NAlert>
           </NSpace>
-
-          <NSpace>
-            <NButton
-              type="primary"
-              :loading="creating || generating"
-              :disabled="models.length === 0 || !prompt.trim() || generating"
-              @click="handleCreate"
-            >
-              生成视频
-            </NButton>
-          </NSpace>
-
-          <NAlert type="info" :bordered="false">
-            视频生成为异步任务，创建后后台自动生成，通常 1-5 分钟。每日限 3 次。
-          </NAlert>
-        </NSpace>
+        </NForm>
       </template>
 
       <template #history>
+        <StateError v-if="historyError" @retry="loadHistory" />
         <NDataTable
+          v-else
           :columns="columns"
           :data="history"
           :loading="historyLoading"
@@ -350,7 +366,11 @@ onBeforeUnmount(() => {
           remote
           striped
           size="small"
-        />
+        >
+          <template #empty>
+            <BrandEmpty size="small" title="还没有生成记录" description="在左侧输入提示词生成第一个视频吧" />
+          </template>
+        </NDataTable>
       </template>
 
       <template #drawer>
@@ -378,15 +398,19 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
+.field-wrap {
+  width: 100%;
+}
+
 .field-label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   margin-bottom: 6px;
   opacity: 0.8;
 }
 
 .result-meta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
 }
 
@@ -403,7 +427,7 @@ onBeforeUnmount(() => {
 }
 
 .drawer-prompt {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   opacity: 0.8;
   line-height: 1.6;
   word-break: break-word;

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { NCard, NForm, NFormItem, NInput, NButton, NIcon, useMessage } from 'naive-ui'
+import { NCard, NForm, NFormItem, NInput, NButton, NCheckbox, NIcon, useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { iconMap } from '@/utils/icons'
@@ -13,6 +13,8 @@ const authStore = useAuthStore()
 
 const formRef = ref<FormInst | null>(null)
 const loading = ref(false)
+// 「记住我 / 找回密码」为 UI 占位，后端暂无对应能力，交互不接通
+const rememberMe = ref(false)
 
 const form = reactive({
   username: '',
@@ -84,10 +86,13 @@ async function handleLogin(e: Event) {
             @keyup.enter="handleLogin"
           >
             <template #prefix>
-              <NIcon><component :is="iconMap.settings" /></NIcon>
+              <NIcon><component :is="iconMap.lock" /></NIcon>
             </template>
           </NInput>
         </NFormItem>
+        <div class="login-extra">
+          <NCheckbox v-model:checked="rememberMe">记住我</NCheckbox>
+        </div>
         <NButton
           type="primary"
           block
@@ -149,8 +154,13 @@ async function handleLogin(e: Event) {
   z-index: 1;
   width: 380px;
   max-width: 90vw;
-  border-radius: 12px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.18);
+}
+
+.login-extra {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--sp-4);
 }
 
 .login-header {
@@ -162,13 +172,13 @@ async function handleLogin(e: Event) {
 
 .login-title {
   margin: 12px 0 4px;
-  font-size: 24px;
+  font-size: var(--fs-4xl);
   font-weight: 700;
 }
 
 .login-subtitle {
   margin: 0;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 </style>

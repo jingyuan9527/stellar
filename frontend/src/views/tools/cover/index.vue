@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: calc(100vh - 128px);
+  height: var(--content-height);
   min-height: 400px;
 }
 
@@ -147,16 +147,16 @@ onBeforeUnmount(() => {
 .preview-pane {
   display: flex;
   flex-direction: column;
-  border-radius: 8px;
+  border-radius: var(--r-md);
   padding: 16px;
   min-height: 0;
   overflow: hidden;
-  background-color: rgba(128, 128, 128, 0.04);
+  background-color: var(--c-fill-2);
   background-image:
-    linear-gradient(rgba(128, 128, 128, 0.06) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(128, 128, 128, 0.06) 1px, transparent 1px);
+    linear-gradient(var(--c-border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--c-border) 1px, transparent 1px);
   background-size: 24px 24px;
-  border: 1px solid rgba(128, 128, 128, 0.12);
+  border: 1px solid var(--c-border);
 }
 
 .zoom-toolbar {

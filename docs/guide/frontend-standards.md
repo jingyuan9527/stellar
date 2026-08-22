@@ -1,0 +1,100 @@
+# 前端开发规范（Frontend Standards）
+
+> 适用范围：`frontend/`（Vue3 + Vite + TS + Pinia + UnoCSS + NaiveUI）。
+> 来源：`work/ui-refactor-spec.md`（2026-08-22 UI 重构）落地后沉淀，为**永久规范**。冲突时以 [`RULES.md`](../../RULES.md) 为准。
+> 违反本规范的 PR 视为不合格 PR。
+
+## 一、设计 Token（唯一真相源）
+
+所有颜色 / 字号 / 间距 / 圆角 / 阴影必须引用 `src/styles/tokens.css` 的 CSS 变量。
+
+| 类别 | 变量 | 说明 |
+|---|---|---|
+| 字号 | `--fs-xs/sm/md/lg/xl/2xl/3xl/4xl/5xl` | 12→32px 阶梯，禁止裸 px 字号 |
+| 行高 | `--lh-tight/snug/normal` | 1.25 / 1.5 / 1.75 |
+| 间距 | `--sp-1…6` | 4→32px |
+| 圆角 | `--r-xs/sm/md/lg/xl` | 4→16px |
+| 阴影 | `--sh-card` 等 | 禁止自造 box-shadow |
+| 文字 | `--c-text-1/2/3` | 主/次/弱三级 |
+| 背景 | `--c-bg / --c-fill / --c-fill-2 / --c-border` | 页面底/卡片底/次级填充/边框 |
+| 语义色 | `--c-success/warning/error/info(-bg)` | 暗色自动提亮 |
+| 品牌 | `--c-brand(-bg)` | 跟随主题色（store/theme.ts） |
+| 代码高亮 | `--code-key/string/number/boolean/null/punct/accent/row-hover` | JSON 树等代码视图专用 |
+
+- 新增颜色先定义语义变量，再在 `themeOverrides` 中引用，不得双轨并行。
+- 布局高度用 `--content-height`（BasicLayout 按 游客态 `100vh-56px` / 登录态 `100vh-96px` 定义），禁止 `calc(100vh - 魔法数字)`。
+- 例外：NaiveUI 组件变量回退值（如 `var(--n-border-color, rgba(...))`）不算违规。
+
+## 二、主题与组件
+
+- NaiveUI 全局外观统一由 **`src/utils/themeOverrides.ts` 的 `buildThemeOverrides()`** 生成；`App.vue` 与 `utils/discrete.ts` 共用此单一来源，禁止另写一份覆盖。
+- 默认主色 `#6366f1`（靛紫），绿色保留为 success 语义；`primaryColorHover/Pressed` 必须与主色区分。
+- 主题状态唯一来源 `store/theme.ts`（localStorage key `stellar-theme`），禁止页面私自读写 `dataset.theme` 或 `--primary-color`。
+
+## 三、三态必现（加载 / 空 / 错误）
+
+所有异步列表 / 表格 / 详情视图必须实现三态：
+
+- **加载**：表格用内置 `:loading`，卡片流用 `SkeletonList`。
+- **空**：`NDataTable` 必须配 `#empty` slot 用 `BrandEmpty`（含引导文案与可选动作按钮）。
+- **错误**：页面级 `loadError ref` + `<StateError @retry="loadXxx" />`，提供重试入口。
+
+禁止静默 `catch { // 错误已由拦截器提示 }` 后空白——拦截器 toast 只做即时反馈，页面仍需占位与重试。样板见 `ai/knowledge`、`system/log`、`ai/memory`。
+
+## 四、表单校验
+
+- 一律 `NForm :model :rules` + `NFormItem path`，字段下方红字反馈；提交前 `await formRef.value?.validate()`，catch 即阻断。
+- 校验后接 API 的入参若 TS 无法收窄（如 `id: number | null`），validate 通过后补显式守卫。
+- 禁止 `message.warning('xx不能为空')` 手搓校验与无效 `return false`。
+- 「请先选择供应商」等**流程前置条件**（非字段校验）允许保留 message 提示。
+
+## 五、路由驱动与导航
+
+- 导航项 / 工具卡 / 菜单均由 `router meta` 生成：公开页标 `requiresAuth: false`，隐藏页标 `hidden: true`，工具卡需 `description`。
+- 游客顶栏 `PublicHeader.vue` 从路由收集公开叶子并按一级类目分组；高亮用前缀最长匹配。
+- 禁止在组件中硬编码路由清单或导航数组。
+
+## 六、响应式
+
+- 双断点体系：`≤768px` 移动（`useIsMobile`）、`769–1024px` 平板（`useIsTablet`）、`≥1025px` 桌面。
+- 移动端列裁剪统一用 `useResponsiveColumns(allColumns, hiddenKeys, isMobile)`，禁止再写 computed filter 三段拷贝。
+- 新页面必须适配移动端（铁律 4）；游客态与登录态导航可达性对等（游客有汉堡 Drawer）。
+
+## 七、复用抽象（≥2 次必须抽取）
+
+| 抽象 | 位置 | 用途 |
+|---|---|---|
+| `useProfileLinks()` | `composables/` | 社交链接解析（home/about/footer 共用） |
+| `useResponsiveColumns()` | `composables/` | 表格移动端列裁剪 |
+| `HeroSection.vue` | `components/` | 双光斑 Hero（home 全尺寸 / about inner+`#body` 插槽） |
+| `AppFooter.vue` | `components/` | 全站页脚（挂载于 BasicLayout 游客分支，页面内禁写 footer） |
+| `PageHeader.vue` | `components/` | 区块标题（品牌色条） |
+| `sanitizeHtml()` | `utils/sanitize.ts` | v-html 白名单净化 |
+| `buildThemeOverrides()` | `utils/themeOverrides.ts` | NaiveUI 主题覆盖唯一来源 |
+| `BrandEmpty / SkeletonList / StateError` | `components/` | 三态组件 |
+
+## 八、安全底线
+
+- 任何外部内容进 `v-html` 前必须过 `sanitizeHtml()`（含管理端实时预览）。
+- 外链统一 `target="_blank" rel="noopener"`。
+- Secrets 不入前端代码与提交。
+
+## 九、图标与其他
+
+- 图标一律经 `utils/icons.ts` 的 `iconMap` 引用，新增图标先进 iconMap；禁止错用语义（如齿轮当密码锁）。
+- UnoCSS 仅保留 `presetUno + shortcuts`（方案①精简），不使用 Attributify/Icons preset。
+- 组件 PascalCase、组合式函数 `useXxx.ts`、CSS class kebab-case；TS 严格模式禁止 `any`。
+- 无障碍：交互对比度 ≥ WCAG AA 4.5:1、可键盘操作、焦点环可见、保留 `prefers-reduced-motion` 降级。
+
+## 十、验收命令
+
+```bash
+pnpm typecheck   # vue-tsc -b --noEmit
+pnpm build       # 含 typecheck
+```
+
+grep 自检（应归零或仅剩 token 定义处）：
+- `font-size: 1[0-9]px` / `2[0-9]px`（裸字号）
+- `rgba(128, 128, 128`
+- `JetBrains Mono`（散落硬编码）
+- `calc(100vh - <数字>px)`（布局魔法数字）

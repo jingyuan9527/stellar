@@ -596,7 +596,7 @@ onBeforeUnmount(() => {
   padding: 8px 12px;
   background: var(--c-fill-2);
   border-radius: var(--r-md);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .jvm-arg-name {
@@ -607,7 +607,7 @@ onBeforeUnmount(() => {
 
 .jvm-arg-value {
   font-family: var(--mono-font, Consolas, monospace);
-  font-size: 13px;
+  font-size: var(--fs-sm);
   word-break: break-all;
 }
 
@@ -635,7 +635,7 @@ onBeforeUnmount(() => {
   padding: 8px 14px;
   background: var(--c-fill-2);
   border-radius: var(--r-md);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .health-name {
@@ -671,12 +671,12 @@ onBeforeUnmount(() => {
 }
 
 .sub-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
 .sub-value {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
 }
 
@@ -696,12 +696,12 @@ onBeforeUnmount(() => {
 }
 
 .kv-label {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
 .kv-value {
-  font-size: 18px;
+  font-size: var(--fs-2xl);
   font-weight: 600;
 }
 
@@ -725,7 +725,7 @@ onBeforeUnmount(() => {
   gap: 8px;
   padding: 8px 10px;
   border-radius: var(--r-sm);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .gc-row:nth-child(even) {
@@ -733,7 +733,7 @@ onBeforeUnmount(() => {
 }
 
 .gc-head {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -743,7 +743,7 @@ onBeforeUnmount(() => {
 
 .muted {
   color: var(--c-text-3);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .center {
@@ -755,12 +755,12 @@ onBeforeUnmount(() => {
 }
 
 .fd-value {
-  font-size: 28px;
+  font-size: var(--fs-5xl);
   font-weight: 600;
 }
 
 .fd-max {
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--c-text-3);
   font-weight: 400;
 }
@@ -780,7 +780,7 @@ onBeforeUnmount(() => {
     padding: 8px 10px;
   }
   .kv-value {
-    font-size: 15px;
+    font-size: var(--fs-lg);
   }
   .sub-stats {
     gap: 6px;

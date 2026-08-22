@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
-  NCard, NSpace, NButton, NDataTable, NModal, NFormItem,
+  NCard, NSpace, NButton, NDataTable, NModal, NForm, NFormItem,
   NInput, NSelect, NPopconfirm, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import {
   pageAllMemories, updateMemory, deleteMemory, summarizeSession,
   createMemory, pageAllChatSessions,
@@ -13,12 +13,14 @@ import { getUserList } from '@/api/user'
 import { formatTime } from '@/utils/format'
 import type { AiMemory, AiChatSessionAdmin, SysUser } from '@/types/api'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
 
 // ===== 记忆列表 =====
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<AiMemory[]>([])
 const pagination = reactive({
   page: 1,
@@ -36,7 +38,7 @@ const allColumns: DataTableColumns<AiMemory> = [
   { title: 'ID', key: 'id', width: 70 },
   {
     title: '内容', key: 'content', ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'font-size: 13px' }, row.content),
+    render: (row) => h('span', { style: 'font-size: var(--fs-sm)' }, row.content),
   },
   { title: '用户', key: 'username', width: 120, render: (row) => row.username || row.userId },
   {
@@ -58,12 +60,7 @@ const allColumns: DataTableColumns<AiMemory> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'sourceSessionId'])
-const columns = computed<DataTableColumns<AiMemory>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'sourceSessionId']), isMobile)
 
 async function loadData() {
   loading.value = true
@@ -71,8 +68,10 @@ async function loadData() {
     const res = await pageAllMemories({ pageNum: pagination.page, pageSize: pagination.pageSize })
     tableData.value = res.records
     pagination.itemCount = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -80,6 +79,10 @@ async function loadData() {
 
 // ===== 编辑 =====
 const editShow = ref(false)
+const editFormRef = ref<FormInst | null>(null)
+const editRules: FormRules = {
+  content: [{ required: true, whitespace: true, message: '请输入记忆内容', trigger: ['blur', 'input'] }],
+}
 const editing = ref<{ id: number; content: string } | null>(null)
 
 function startEdit(row: AiMemory) {
@@ -89,9 +92,10 @@ function startEdit(row: AiMemory) {
 
 async function handleSave() {
   if (!editing.value) return
-  if (!editing.value.content.trim()) {
-    message.warning('内容不能为空')
-    return false
+  try {
+    await editFormRef.value?.validate()
+  } catch {
+    return
   }
   try {
     await updateMemory(editing.value.id, editing.value.content)
@@ -99,8 +103,7 @@ async function handleSave() {
     editShow.value = false
     loadData()
   } catch {
-    // 错误已由拦截器提示
-    return false
+    // 接口错误已由拦截器提示，保留弹窗供修正重试
   }
 }
 
@@ -116,10 +119,16 @@ async function handleDelete(id: number) {
 
 // ===== 新增记忆 =====
 const addShow = ref(false)
+const addFormRef = ref<FormInst | null>(null)
 const users = ref<SysUser[]>([])
 const addUser = ref<number | null>(null)
 const addContent = ref('')
 const adding = ref(false)
+
+const addRules: FormRules = {
+  userId: [{ required: true, type: 'number', message: '请选择用户', trigger: ['blur', 'change'] }],
+  content: [{ required: true, whitespace: true, message: '请输入记忆内容', trigger: ['blur', 'input'] }],
+}
 
 const userOptions = () => users.value.map((u) => ({
   value: u.id,
@@ -142,23 +151,19 @@ function startAdd() {
 }
 
 async function handleAdd() {
-  if (!addUser.value) {
-    message.warning('请选择用户')
-    return false
-  }
-  if (!addContent.value.trim()) {
-    message.warning('内容不能为空')
-    return false
+  try {
+    await addFormRef.value?.validate()
+  } catch {
+    return
   }
   adding.value = true
   try {
-    await createMemory({ userId: addUser.value, content: addContent.value })
+    await createMemory({ userId: addUser.value!, content: addContent.value })
     message.success('已新增')
     addShow.value = false
     loadData()
   } catch {
-    // 错误已由拦截器提示
-    return false
+    // 接口错误已由拦截器提示，保留弹窗供修正重试
   } finally {
     adding.value = false
   }
@@ -243,7 +248,9 @@ onMounted(() => {
       <p class="hint">
         定时任务每日 3 点自动整理近 7 天会话为记忆。此处可手动新增/编辑/删除记忆，或选择会话整理为记忆。
       </p>
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -252,7 +259,11 @@ onMounted(() => {
         :scroll-x="900"
         remote
         :bordered="false"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无长期记忆" description="可手动新增，或选择会话由 LLM 整理生成" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NModal
@@ -261,14 +272,15 @@ onMounted(() => {
       title="编辑记忆"
       :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
     >
-      <NFormItem label="内容">
-        <NInput
-          v-if="editing"
-          v-model:value="editing.content"
-          type="textarea"
-          :autosize="{ minRows: 4, maxRows: 10 }"
-        />
-      </NFormItem>
+      <NForm v-if="editing" ref="editFormRef" :model="editing" :rules="editRules" label-placement="left" label-width="60">
+        <NFormItem label="内容" path="content">
+          <NInput
+            v-model:value="editing.content"
+            type="textarea"
+            :autosize="{ minRows: 4, maxRows: 10 }"
+          />
+        </NFormItem>
+      </NForm>
       <template #footer>
         <NSpace justify="end">
           <NButton @click="editShow = false">取消</NButton>
@@ -283,8 +295,8 @@ onMounted(() => {
       title="新增长期记忆"
       :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
     >
-      <NSpace vertical :size="16">
-        <NFormItem label="用户">
+      <NForm ref="addFormRef" :model="{ userId: addUser, content: addContent }" :rules="addRules" label-placement="left" label-width="60">
+        <NFormItem label="用户" path="userId">
           <NSelect
             v-model:value="addUser"
             :options="userOptions()"
@@ -292,7 +304,7 @@ onMounted(() => {
             filterable
           />
         </NFormItem>
-        <NFormItem label="内容">
+        <NFormItem label="内容" path="content">
           <NInput
             v-model:value="addContent"
             type="textarea"
@@ -300,7 +312,7 @@ onMounted(() => {
             placeholder="输入记忆内容（对话时注入该用户的 system prompt）"
           />
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #footer>
         <NSpace justify="end">
           <NButton @click="addShow = false">取消</NButton>
@@ -338,7 +350,7 @@ onMounted(() => {
   gap: 16px;
 }
 .hint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin: 0 0 12px;
 }

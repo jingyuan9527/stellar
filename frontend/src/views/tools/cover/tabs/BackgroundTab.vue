@@ -149,7 +149,7 @@ const solidItems = computed(() => gradients.filter((g) => g.titleColor))
 .swatch {
   cursor: pointer;
   border-radius: var(--r-md);
-  border: 1px solid rgba(128, 128, 128, 0.2);
+  border: 1px solid var(--c-border);
   background: transparent;
   padding: 6px;
   text-align: left;
@@ -166,17 +166,17 @@ const solidItems = computed(() => gradients.filter((g) => g.titleColor))
   height: 40px;
   width: 100%;
   border-radius: var(--r-sm);
-  border: 1px solid rgba(128, 128, 128, 0.15);
+  border: 1px solid var(--c-border);
 }
 
 .swatch-name {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   margin-top: 4px;
   color: var(--c-text-2);
 }
 
 .hint {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 </style>

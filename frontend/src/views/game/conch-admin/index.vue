@@ -2,9 +2,9 @@
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   NCard, NSpace, NInput, NSelect, NButton, NDataTable, NTag, NSwitch,
-  NModal, NFormItem, NUpload, NPopconfirm, NTabs, NTabPane, useMessage,
+  NModal, NForm, NFormItem, NUpload, NPopconfirm, NTabs, NTabPane, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns, SelectOption, UploadCustomRequestOptions } from 'naive-ui'
+import type { DataTableColumns, SelectOption, UploadCustomRequestOptions, FormInst, FormRules } from 'naive-ui'
 import {
   getConchAnswerPage, createConchAnswer, updateConchAnswer,
   deleteConchAnswer, toggleConchAnswerEnabled, getConchRecordPage,
@@ -15,6 +15,7 @@ import { uploadFile } from '@/api/file'
 import { getSetting, setSetting } from '@/api/ai'
 import type { ConchAnswer, ConchAnswerQuery, ConchRecord } from '@/types/api'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -47,6 +48,7 @@ async function handleToggleAi(v: number) {
 // ===== 预设管理 =====
 const query = reactive<ConchAnswerQuery>({ answerText: '', enabled: null, pageNum: 1, pageSize: 10 })
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<ConchAnswer[]>([])
 const total = ref(0)
 
@@ -93,7 +95,7 @@ const allColumns: DataTableColumns<ConchAnswer> = [
   {
     title: '匹配描述', key: 'matchDescription', ellipsis: { tooltip: true },
     render: (row) => row.matchDescription
-      ? h('span', { style: 'color: var(--c-text-3); font-size: 12px' }, row.matchDescription)
+      ? h('span', { style: 'color: var(--c-text-3); font-size: var(--fs-xs)' }, row.matchDescription)
       : h('span', { style: 'color: var(--c-text-3)' }, '—'),
   },
   {
@@ -127,12 +129,7 @@ const allColumns: DataTableColumns<ConchAnswer> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'createTime'])
-const columns = computed<DataTableColumns<ConchAnswer>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'createTime']), isMobile)
 
 async function loadData() {
   loading.value = true
@@ -140,8 +137,10 @@ async function loadData() {
     const res = await getConchAnswerPage(query)
     tableData.value = res.records
     total.value = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -179,6 +178,11 @@ async function handleDelete(id: number) {
 
 // ===== 新增/编辑 =====
 const editShow = ref(false)
+const editFormRef = ref<FormInst | null>(null)
+const editRules: FormRules = {
+  answerText: [{ required: true, whitespace: true, message: '请输入回答文本', trigger: ['blur', 'input'] }],
+  fileId: [{ required: true, type: 'number', message: '请上传音频', trigger: ['blur', 'change'] }],
+}
 const editing = ref<{ id: number | null; answerText: string; matchDescription: string; fileId: number | null } | null>(null)
 
 function startAdd() {
@@ -219,14 +223,12 @@ async function customUpload({ file, onFinish, onError }: UploadCustomRequestOpti
 
 async function handleSave() {
   if (!editing.value) return
-  if (!editing.value.answerText.trim()) {
-    message.warning('回答文本不能为空')
+  try {
+    await editFormRef.value?.validate()
+  } catch {
     return
   }
-  if (!editing.value.fileId) {
-    message.warning('请上传音频')
-    return
-  }
+  if (!editing.value.fileId) return
   try {
     if (editing.value.id) {
       await updateConchAnswer({
@@ -351,7 +353,9 @@ onMounted(() => {
             <NButton type="primary" @click="startAdd">新增预设</NButton>
           </NSpace>
 
+          <StateError v-if="loadError" @retry="loadData" />
           <NDataTable
+            v-else
             :columns="columns"
             :data="tableData"
             :loading="loading"
@@ -366,7 +370,11 @@ onMounted(() => {
             :scroll-x="800"
             :bordered="false"
             remote
-          />
+          >
+            <template #empty>
+              <BrandEmpty size="small" title="暂无预设回答" description="点击「新增预设」添加海螺的候选回答" show-action action-text="新增预设" @action="startAdd" />
+            </template>
+          </NDataTable>
 
           <div v-if="currentAudioUrl" class="inline-audio">
             <audio :src="currentAudioUrl" controls autoplay style="width: 100%" />
@@ -399,11 +407,11 @@ onMounted(() => {
       :title="editing?.id ? '编辑预设' : '新增预设'"
       :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
     >
-      <NSpace v-if="editing" vertical :size="16">
-        <NFormItem label="回答文本">
+      <NForm v-if="editing" ref="editFormRef" :model="editing" :rules="editRules" label-placement="left" label-width="80">
+        <NFormItem label="回答文本" path="answerText">
           <NInput v-model:value="editing.answerText" placeholder="如：确实如此" maxlength="200" />
         </NFormItem>
-        <NFormItem label="匹配描述">
+        <NFormItem label="匹配描述" path="matchDescription">
           <NInput
             v-model:value="editing.matchDescription"
             type="textarea"
@@ -412,7 +420,7 @@ onMounted(() => {
             maxlength="500"
           />
         </NFormItem>
-        <NFormItem label="音频">
+        <NFormItem label="音频" path="fileId">
           <NSpace align="center" :size="12">
             <NUpload :custom-request="customUpload" :show-file-list="false" accept="audio/*">
               <NButton>{{ editing.fileId ? '重新上传' : '上传音频' }}</NButton>
@@ -425,7 +433,7 @@ onMounted(() => {
             />
           </NSpace>
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #footer>
         <NSpace justify="end">
           <NButton @click="editShow = false">取消</NButton>
@@ -451,12 +459,12 @@ onMounted(() => {
 }
 
 .switch-label {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 500;
 }
 
 .switch-hint {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 

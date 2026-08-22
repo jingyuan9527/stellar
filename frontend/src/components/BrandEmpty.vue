@@ -47,7 +47,7 @@ const emit = defineEmits<{ action: [] }>()
 <style scoped>
 .brand-empty { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 32px 0; }
 .brand-empty-art { width: 160px; height: 112px; margin-bottom: 4px; }
-.brand-empty-title { font-size: 14px; font-weight: 600; color: var(--c-text-1); margin-bottom: 6px; }
+.brand-empty-title { font-size: var(--fs-md); font-weight: 600; color: var(--c-text-1); margin-bottom: 6px; }
 .brand-empty :deep(.n-empty__description) { color: var(--c-text-3); }
 .size-small { padding: 16px 0; } .size-small .brand-empty-art { width: 110px; height: 78px; }
 </style>

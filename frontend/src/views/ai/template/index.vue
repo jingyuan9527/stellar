@@ -2,13 +2,14 @@
 import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NCard, NSpace, NInput, NSelect, NButton, NDataTable, NTag,
-  NModal, NFormItem, NPopconfirm, useMessage,
+  NModal, NForm, NFormItem, NPopconfirm, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns, SelectOption } from 'naive-ui'
+import type { DataTableColumns, SelectOption, FormInst, FormRules } from 'naive-ui'
 import { getAiTemplatePage, createAiTemplate, updateAiTemplate, deleteAiTemplate, resetAiTemplate } from '@/api/ai'
 import type { AiTemplate, AiTemplateQuery } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -21,6 +22,7 @@ const query = reactive<AiTemplateQuery>({
 })
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<AiTemplate[]>([])
 const total = ref(0)
 
@@ -47,7 +49,7 @@ const allColumns: DataTableColumns<AiTemplate> = [
   },
   {
     title: '提示词', key: 'prompt', ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'color: var(--c-text-3); font-size: 12px' }, row.prompt.slice(0, 80) + (row.prompt.length > 80 ? '...' : '')),
+    render: (row) => h('span', { style: 'color: var(--c-text-3); font-size: var(--fs-xs)' }, row.prompt.slice(0, 80) + (row.prompt.length > 80 ? '...' : '')),
   },
   {
     title: '类型', key: 'builtIn', width: 70,
@@ -75,12 +77,7 @@ const allColumns: DataTableColumns<AiTemplate> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'builtIn', 'updateTime'])
-const columns = computed<DataTableColumns<AiTemplate>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'builtIn', 'updateTime']), isMobile)
 
 async function loadData() {
   loading.value = true
@@ -88,8 +85,10 @@ async function loadData() {
     const res = await getAiTemplatePage(query)
     tableData.value = res.records
     total.value = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -107,6 +106,11 @@ function handlePageChange(page: number) {
 
 // ===== 新增/编辑 =====
 const editShow = ref(false)
+const editFormRef = ref<FormInst | null>(null)
+const editRules: FormRules = {
+  name: [{ required: true, whitespace: true, message: '请输入模板名称', trigger: ['blur', 'input'] }],
+  prompt: [{ required: true, whitespace: true, message: '请输入提示词', trigger: ['blur', 'input'] }],
+}
 const editing = ref<{ id: number | null; name: string; platform: string; prompt: string } | null>(null)
 
 function startAdd() {
@@ -121,8 +125,9 @@ function startEdit(row: AiTemplate) {
 
 async function handleSave() {
   if (!editing.value) return
-  if (!editing.value.name.trim() || !editing.value.prompt.trim()) {
-    message.warning('名称和提示词不能为空')
+  try {
+    await editFormRef.value?.validate()
+  } catch {
     return
   }
   try {
@@ -196,7 +201,9 @@ onMounted(loadData)
         <NButton @click="handleSearch">搜索</NButton>
       </NSpace>
 
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -211,7 +218,11 @@ onMounted(loadData)
         :scroll-x="800"
         :bordered="false"
         remote
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无模板" description="点击右上角「新增模板」创建文案模板" show-action action-text="新增模板" @action="startAdd" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NModal
@@ -220,14 +231,14 @@ onMounted(loadData)
       :title="editing?.id ? '编辑模板' : '新增模板'"
       :style="{ width: 'var(--modal-lg)', maxWidth: '90vw' }"
     >
-      <NSpace v-if="editing" vertical :size="16">
-        <NFormItem label="名称">
+      <NForm v-if="editing" ref="editFormRef" :model="editing" :rules="editRules" label-placement="left" label-width="70">
+        <NFormItem label="名称" path="name">
           <NInput v-model:value="editing.name" placeholder="模板名称" />
         </NFormItem>
-        <NFormItem label="平台">
+        <NFormItem label="平台" path="platform">
           <NSelect v-model:value="editing.platform" :options="platformOptions" />
         </NFormItem>
-        <NFormItem label="提示词">
+        <NFormItem label="提示词" path="prompt">
           <NInput
             v-model:value="editing.prompt"
             type="textarea"
@@ -235,7 +246,7 @@ onMounted(loadData)
             placeholder="输入提示词，用 {{topic}} 作为主题占位符"
           />
         </NFormItem>
-      </NSpace>
+      </NForm>
       <template #footer>
         <NSpace justify="end">
           <NButton @click="editShow = false">取消</NButton>

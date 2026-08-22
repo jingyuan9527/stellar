@@ -30,7 +30,7 @@ a {
 
 /* 区块标题：全站统一基类，各页仅保留间距覆盖 */
 .section-title {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--c-text-1);
   padding-left: 4px;
@@ -55,7 +55,7 @@ a {
   border-radius: var(--r-lg);
 }
 .n-modal .n-card-header__title {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--c-text-1);
 }
@@ -71,7 +71,7 @@ a {
   border: 1px solid color-mix(in srgb, var(--c-error) 25%, transparent);
   border-radius: var(--r-md);
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: var(--fs-sm);
   line-height: 1.6;
 }
 

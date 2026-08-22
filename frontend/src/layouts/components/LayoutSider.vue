@@ -54,7 +54,7 @@ function renderLogoIcon() {
 }
 
 .logo-text {
-  font-size: 17px;
+  font-size: var(--fs-xl);
   font-weight: 700;
   letter-spacing: 0.5px;
 }

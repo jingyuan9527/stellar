@@ -9,6 +9,7 @@ import { pageAllChatSessions, getChatMessagesAdmin, deleteChatSessionAdmin } fro
 import type { AiChatSessionAdmin, AiChatMessage } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 import SkeletonList from '@/components/SkeletonList.vue'
 
 const message = useMessage()
@@ -16,6 +17,7 @@ const isMobile = useIsMobile()
 const drawerWidth = computed(() => (isMobile.value ? '100%' : 520))
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<AiChatSessionAdmin[]>([])
 const total = ref(0)
 const pagination = reactive({
@@ -39,7 +41,7 @@ const allColumns: DataTableColumns<AiChatSessionAdmin> = [
       default: () => [
         h(NTag, { size: 'small', bordered: false, type: row.subjectType === 'account' ? 'info' : 'warning' },
           { default: () => row.subjectType === 'account' ? '账号' : 'IP' }),
-        h('span', { style: 'font-size: 12px; color: var(--c-text-3)' },
+        h('span', { style: 'font-size: var(--fs-xs); color: var(--c-text-3)' },
           row.username || row.subjectId),
       ],
     }),
@@ -60,12 +62,7 @@ const allColumns: DataTableColumns<AiChatSessionAdmin> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'updateTime'])
-const columns = computed<DataTableColumns<AiChatSessionAdmin>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns(allColumns, new Set(['id', 'updateTime']), isMobile)
 
 async function loadData() {
   loading.value = true
@@ -73,8 +70,10 @@ async function loadData() {
     const res = await pageAllChatSessions({ pageNum: pagination.page, pageSize: pagination.pageSize })
     tableData.value = res.records
     pagination.itemCount = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -114,7 +113,9 @@ onMounted(loadData)
 <template>
   <div class="history-page">
     <NCard title="历史聊天管理" :bordered="false">
+      <StateError v-if="loadError" @retry="loadData" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="tableData"
         :loading="loading"
@@ -123,7 +124,11 @@ onMounted(loadData)
         :scroll-x="900"
         remote
         :bordered="false"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无会话" description="用户发起 AI 对话后将在此展示" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NDrawer v-model:show="drawerShow" :width="drawerWidth" placement="right">
@@ -198,7 +203,7 @@ onMounted(loadData)
   align-self: flex-start;
 }
 .msg-role {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   margin-bottom: 3px;
 }
@@ -208,7 +213,7 @@ onMounted(loadData)
   white-space: pre-wrap;
   word-break: break-word;
   line-height: 1.6;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .msg-image {
   max-width: 100%;
@@ -237,7 +242,7 @@ onMounted(loadData)
   margin-top: 8px;
   padding-top: 6px;
   border-top: 1px dashed var(--c-border);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .refs-label {
   color: var(--c-text-3);
@@ -258,7 +263,7 @@ onMounted(loadData)
   padding: 2px 8px;
   border-radius: 4px;
   background: var(--c-info-bg);
-  font-size: 12px;
+  font-size: var(--fs-xs);
 }
 .ref-link {
   color: var(--c-info);

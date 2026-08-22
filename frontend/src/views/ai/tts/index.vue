@@ -386,7 +386,7 @@ onBeforeUnmount(() => {
 }
 
 .form-label {
-  font-size: 14px;
+  font-size: var(--fs-md);
   font-weight: 500;
 }
 
@@ -412,7 +412,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 
 .audio-player {
@@ -434,7 +434,7 @@ onBeforeUnmount(() => {
 }
 
 .recent-text {
-  font-size: 14px;
+  font-size: var(--fs-md);
   line-height: 1.5;
   display: block;
   overflow: hidden;
@@ -443,7 +443,7 @@ onBeforeUnmount(() => {
 }
 
 .recent-meta {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--n-text-color-3, var(--c-text-3));
 }
 

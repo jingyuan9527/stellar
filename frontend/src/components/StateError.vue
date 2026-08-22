@@ -40,12 +40,12 @@ const emit = defineEmits<{ retry: [] }>()
   color: var(--c-error);
 }
 .state-error-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
   color: var(--c-text-1);
 }
 .state-error-desc {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   color: var(--c-text-3);
 }
 </style>

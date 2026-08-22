@@ -136,7 +136,7 @@ onMounted(loadData)
         </NSpace>
       </template>
       <NSpace style="margin-bottom: 16px">
-        <span style="color: var(--c-text-2); font-size: 13px">
+        <span style="color: var(--c-text-2); font-size: var(--fs-sm)">
           按一级菜单分组，勾选对游客公开的页面。天然公开的首页/聊天/图片等无需配置，不会出现在此列表。
           管理类页面不建议公开。
         </span>
@@ -210,7 +210,7 @@ onMounted(loadData)
 }
 
 .group-count {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 
@@ -244,11 +244,11 @@ onMounted(loadData)
 }
 
 .item-name {
-  font-size: 14px;
+  font-size: var(--fs-md);
 }
 
 .item-path {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   word-break: break-all;
 }

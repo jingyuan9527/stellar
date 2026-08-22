@@ -107,7 +107,7 @@ function update(patch: Partial<typeof s.value>) {
 }
 
 .label {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   opacity: 0.8;
 }
@@ -121,7 +121,7 @@ function update(patch: Partial<typeof s.value>) {
 .color-swatch {
   cursor: pointer;
   border-radius: 8px;
-  border: 1px solid rgba(128, 128, 128, 0.2);
+  border: 1px solid var(--c-border);
   background: transparent;
   padding: 6px;
   width: 100%;
@@ -134,7 +134,7 @@ function update(patch: Partial<typeof s.value>) {
 }
 
 .color-name {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   margin-top: 4px;
   opacity: 0.8;
 }
@@ -148,7 +148,7 @@ function update(patch: Partial<typeof s.value>) {
 .preset-btn {
   cursor: pointer;
   border-radius: 8px;
-  border: 1px solid rgba(128, 128, 128, 0.2);
+  border: 1px solid var(--c-border);
   background: transparent;
   padding: 10px 12px;
   text-align: left;
@@ -159,16 +159,16 @@ function update(patch: Partial<typeof s.value>) {
 
 .preset-btn.active {
   border-color: v-bind('themeStore.primaryColor');
-  background: rgba(128, 128, 128, 0.08);
+  background: var(--c-fill-2);
 }
 
 .preset-name {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
 }
 
 .preset-desc {
-  font-size: 11px;
+  font-size: var(--fs-xs);
   opacity: 0.6;
   margin-top: 2px;
 }

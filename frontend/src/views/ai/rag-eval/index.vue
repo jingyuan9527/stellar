@@ -4,7 +4,7 @@ import {
   NCard, NButton, NDataTable, NModal, NForm, NFormItem, NInput, NTag, NSelect,
   NSpace, NPopconfirm, NSwitch, useMessage,
 } from 'naive-ui'
-import type { DataTableColumns, SelectOption } from 'naive-ui'
+import type { DataTableColumns, SelectOption, FormInst, FormRules } from 'naive-ui'
 import {
   pageRagEvalCases, createRagEvalCase, updateRagEvalCase, deleteRagEvalCase,
   runRagEval, getRagEvalRunResults, listRecentRagEvalRuns, pageRagFeedback,
@@ -20,6 +20,7 @@ const isMobile = useIsMobile()
 // ===== 评估集 =====
 
 const loading = ref(false)
+const loadError = ref(false)
 const cases = ref<RagEvalCase[]>([])
 const caseTotal = ref(0)
 const casePagination = reactive({
@@ -49,8 +50,10 @@ async function loadCases() {
     const res = await pageRagEvalCases({ pageNum: casePagination.page, pageSize: casePagination.pageSize })
     cases.value = res.records
     casePagination.itemCount = res.total
+    loadError.value = false
   } catch {
-    // 错误已由拦截器提示
+    // 页面级错误占位 + 重试，替代静默失败
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -61,12 +64,21 @@ async function loadCases() {
 const modalShow = ref(false)
 const saving = ref(false)
 const editingId = ref<number | null>(null)
+const caseFormRef = ref<FormInst | null>(null)
 const form = reactive({
   query: '',
   kbId: null as number | null,
   expectedSources: '', // 多行输入，逗号/换行分隔
   note: '',
 })
+
+// 期望来源校验放在 validator 内：需先按换行/逗号解析再判空
+const caseRules: FormRules = {
+  query: [{ required: true, whitespace: true, message: '请输入问题', trigger: ['blur', 'input'] }],
+  expectedSources: [
+    { required: true, whitespace: true, message: '请输入至少一个期望来源（如 memos:12）', trigger: ['blur', 'input'] },
+  ],
+}
 
 function rowToForm(row: RagEvalCase) {
   editingId.value = row.id
@@ -97,13 +109,14 @@ function parseSources(text: string): string[] {
 }
 
 async function handleSaveCase() {
-  const expected = parseSources(form.expectedSources)
-  if (!form.query.trim()) {
-    message.warning('请输入问题')
+  try {
+    await caseFormRef.value?.validate()
+  } catch {
     return
   }
+  const expected = parseSources(form.expectedSources)
   if (expected.length === 0) {
-    message.warning('请输入至少一个期望来源（如 memos:12）')
+    message.warning('期望来源格式无效，请按每行一个 key 填写（如 memos:12）')
     return
   }
   saving.value = true
@@ -231,7 +244,7 @@ const runColumns: DataTableColumns<RagEvalResultRow> = [
       const hits = (row.topHits ? JSON.parse(row.topHits) : []) as RagSource[]
       if (!hits.length) return '（无召回）'
       const labels = hits.map((x) => x.title || `${x.source}:${x.sourceKey}`).join(' / ')
-      return h('span', { style: 'font-size: 12px' }, labels)
+      return h('span', { style: 'font-size: var(--fs-xs)' }, labels)
     },
   },
   { title: '跑分时间', key: 'createTime', width: 150, render: (row) => formatTime(row.createTime) },
@@ -264,7 +277,7 @@ const fbColumns: DataTableColumns<RagFeedbackVO> = [
   { title: '消息ID', key: 'messageId', width: 80 },
   {
     title: '回答摘要', key: 'content', ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'font-size: 12px' }, (row.content || '(无文本)').slice(0, 120)),
+    render: (row) => h('span', { style: 'font-size: var(--fs-xs)' }, (row.content || '(无文本)').slice(0, 120)),
   },
   {
     title: 'RAG 引用', key: 'refs', width: 90,
@@ -294,7 +307,7 @@ onMounted(() => {
       <template #header-extra>
         <NSpace :size="8" align="center">
           <NSwitch v-model:value="fullMode" size="small" />
-          <span style="font-size: 13px">完整管线</span>
+          <span style="font-size: var(--fs-sm)">完整管线</span>
           <NButton type="primary" :loading="running" @click="handleRun">运行评估</NButton>
           <NButton @click="openCreate">新增用例</NButton>
         </NSpace>
@@ -304,7 +317,9 @@ onMounted(() => {
         默认纯检索路径（不改写/不重排/不调 LLM，秒级）；勾选「完整管线」走改写/混合检索/重排/loop，
         与线上行为一致但每条用例会调 LLM（较慢）。调完分块/阈值/融合后重跑，对比通过率防回归（数据飞轮的核心护栏）。
       </NAlert>
+      <StateError v-if="loadError" @retry="loadCases" />
       <NDataTable
+        v-else
         :columns="caseColumnsFinal"
         :data="cases"
         :loading="loading"
@@ -313,7 +328,11 @@ onMounted(() => {
         :scroll-x="900"
         remote
         :bordered="false"
-      />
+      >
+        <template #empty>
+          <BrandEmpty size="small" title="暂无评估用例" description="新增用例并跑分，守护检索质量防回归" />
+        </template>
+      </NDataTable>
     </NCard>
 
     <NCard title="跑分结果" :bordered="false">
@@ -368,19 +387,19 @@ onMounted(() => {
     </NCard>
 
     <NModal v-model:show="modalShow" :width="isMobile ? '92%' : 'var(--modal-md)'" preset="card" title="评估用例">
-      <NForm label-placement="left" :label-width="90" :show-feedback="false">
-        <NFormItem label="问题">
+      <NForm ref="caseFormRef" :model="form" :rules="caseRules" label-placement="left" :label-width="90">
+        <NFormItem label="问题" path="query">
           <NInput v-model:value="form.query" type="textarea" :autosize="{ minRows: 2, maxRows: 4 }"
             placeholder="与线上相同的提问方式，如：上次记的图床方案是什么？" />
         </NFormItem>
-        <NFormItem label="知识库">
+        <NFormItem label="知识库" path="kbId">
           <NSelect v-model:value="form.kbId" :options="kbOptions" clearable placeholder="不关联（仅备忘笔记源）" />
         </NFormItem>
-        <NFormItem label="期望来源">
+        <NFormItem label="期望来源" path="expectedSources">
           <NInput v-model:value="form.expectedSources" type="textarea" :autosize="{ minRows: 2, maxRows: 5 }"
             placeholder="每行一个来源 key：&#10;memos:12&#10;kb:3&#10;（备忘笔记 id 见备忘同步页，知识库 chunk id 见知识库页）" />
         </NFormItem>
-        <NFormItem label="备注">
+        <NFormItem label="备注" path="note">
           <NInput v-model:value="form.note" placeholder="为什么期望这些来源 / 问题背景" />
         </NFormItem>
       </NForm>
