@@ -14,6 +14,8 @@
 
 - 部署：`docker compose pull && up -d`，回滚指定 tag
 - Nginx 安全头：`frontend/nginx.conf`（CSP/X-Frame-Options 等），`curl -I` 验收
+- Nginx 传输与缓存：文本资源 gzip；带 hash 静态资产 `max-age=31536000, immutable`，入口 HTML `no-cache`（发版换版靠它）
+- 字体：无外链 Google Fonts（会被 CSP `font-src 'self'` 拦截），封面工具字体经 `@fontsource/*` 自托管并随页面懒加载
 
 ## 安全部环境变量（.env）
 
