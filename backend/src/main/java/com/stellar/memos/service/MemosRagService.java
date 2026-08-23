@@ -1,11 +1,10 @@
 package com.stellar.memos.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.stellar.ai.service.AiEmbeddingService;
 import com.stellar.ai.service.VectorOps;
 import com.stellar.ai.service.rag.Bm25Index;
+import com.stellar.ai.service.rag.RagIndexCache;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.CacheInvalidationEvent;
 import com.stellar.infra.CacheInvalidationMessage;
@@ -22,17 +21,18 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.LinkedHashMap;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * 备忘笔记 RAG：把备份笔记向量化，聊天时按 IP 无关（仅登录）检索注入问答。
  * <p>向量以 JSON 数组文本存 {@code memos_note.embedding} 列，纯 Java 内存余弦检索（无 pgvector 依赖）。
+ * 检索缓存复用 {@link RagIndexCache}（与知识库检索同构）。
  * 增量：新写/改内容由 {@link MemosService} 挂钩 {@link #embedNoteAsync} 异步向量化，失败不阻断同步主流程；
  * 兜底：{@link #rebuildAll} 全量重建索引（前端备忘同步页或接口触发）。
  */
@@ -53,19 +53,10 @@ public class MemosRagService {
     private static final String CACHE_KEY = "notes";
 
     /**
-     * 笔记向量缓存（Caffeine 单键：get(k, loader) 原子单飞，重建/失效不重复查库，带驱逐防 OOM）。
-     * 笔记量小（几百条）全量驻留内存毫秒级余弦。
+     * 笔记检索缓存（单键：全量列表，笔记量小几百条全量驻留内存毫秒级余弦）。
      */
-    private final Cache<String, List<CachedNote>> noteCache = Caffeine.newBuilder()
-            .maximumSize(1)
-            .expireAfterWrite(30, TimeUnit.MINUTES)
-            .build();
-
-    /** BM25 倒排索引缓存（与 noteCache 同生命周期：getCachedNotes 重建时一并重建，invalidateCache 时清空）。 */
-    private final Cache<String, Bm25Index> noteBm25Cache = Caffeine.newBuilder()
-            .maximumSize(1)
-            .expireAfterWrite(30, TimeUnit.MINUTES)
-            .build();
+    private final RagIndexCache<String, CachedNote> indexCache =
+            new RagIndexCache<>(1, Duration.ofMinutes(30), CachedNote::content);
 
     /**
      * 多实例缓存失效广播（可选注入：单测直接 new 时为 null，跳过广播）。
@@ -202,44 +193,25 @@ public class MemosRagService {
         }
         String baseUrl = StringUtils.hasText(sysSettingService.get(KEY_BASE_URL, ""))
                 ? sysSettingService.get(KEY_BASE_URL, "") : null;
-        // 维度防御：默认 EMBEDDING 模型切换后旧笔记向量维度不匹配，cosine 恒为 0 会静默返回垃圾 top-k。
-        // 策略：跳过维度不匹配的向量（记录告警），用剩余可用向量检索；全部不匹配才返回空（提示重建索引）。
-        List<double[]> scored = new ArrayList<>();
-        int dimSkipped = 0;
-        for (CachedNote n : notes) {
-            float[] v = n.vector();
-            if (v == null) {
-                continue; // 未向量化（增量失败/切模型清空），不参与余弦
-            }
-            if (v.length != qvec.length) {
-                dimSkipped++;
-                continue;
-            }
-            scored.add(new double[]{n.id(), VectorOps.cosine(qvec, v)});
-        }
-        if (scored.isEmpty()) {
-            if (dimSkipped > 0) {
+        // 维度防御语义见 VectorOps.topKCosine：跳过不匹配维度保留可用向量，全部不匹配才返回空（提示重建索引）
+        int k = topK > 0 ? topK : 4;
+        VectorOps.TopK top = VectorOps.topKCosine(qvec, notes.stream().map(CachedNote::vector).toList(), k);
+        if (top.indices().length == 0) {
+            if (top.dimSkipped() > 0) {
                 log.warn("[备忘RAG] 全部笔记向量维度不一致 查询维度={}，请重建索引（换默认 EMBEDDING 模型后旧向量已失效）",
                         qvec.length);
             }
             return List.of();
         }
-        if (dimSkipped > 0) {
-            log.warn("[备忘RAG] 跳过 {} 条维度不匹配笔记 查询维度={}，建议重建索引", dimSkipped, qvec.length);
+        if (top.dimSkipped() > 0) {
+            log.warn("[备忘RAG] 跳过 {} 条维度不匹配笔记 查询维度={}，建议重建索引", top.dimSkipped(), qvec.length);
         }
-        scored.sort((a, b) -> Double.compare(b[1], a[1]));
-        int k = topK > 0 ? topK : 4;
-        List<MemoHit> result = new ArrayList<>(k);
-        for (int i = 0; i < Math.min(k, scored.size()); i++) {
-            double[] s = scored.get(i);
-            long id = (long) s[0];
-            CachedNote n = findCached(id, notes);
-            if (n == null) {
-                continue;
-            }
+        List<MemoHit> result = new ArrayList<>(top.indices().length);
+        for (int i = 0; i < top.indices().length; i++) {
+            CachedNote n = notes.get(top.indices()[i]);
             // Memos web 链接：前端路由为 /memos/{uid}（name 后缀），旧 /m/ 前缀已废弃（SPA 404）
             String url = baseUrl == null ? null : baseUrl + "/memos/" + n.uid();
-            result.add(new MemoHit(n.id(), n.uid(), n.content(), firstLine(n.content()), url, s[1]));
+            result.add(new MemoHit(n.id(), n.uid(), n.content(), firstLine(n.content()), url, top.scores()[i]));
         }
         return result;
     }
@@ -253,7 +225,7 @@ public class MemosRagService {
         if (notes.isEmpty()) {
             return List.of();
         }
-        Bm25Index idx = noteBm25Cache.get(CACHE_KEY, k -> Bm25Index.build(notes.stream().map(CachedNote::content).toList()));
+        Bm25Index idx = indexCache.bm25Index(CACHE_KEY, notes);
         List<Bm25Index.Score> scores = idx.search(query, topK > 0 ? topK : 4);
         if (scores.isEmpty()) {
             return List.of();
@@ -271,8 +243,7 @@ public class MemosRagService {
 
     /** 笔记数据变更（标记删除等不影响内容但需从检索剔除）时由 MemosService 调用清缓存，并广播各实例。 */
     public void invalidateCache() {
-        noteCache.invalidate(CACHE_KEY);
-        noteBm25Cache.invalidate(CACHE_KEY);
+        indexCache.invalidate(CACHE_KEY);
         publishInvalidation(CacheInvalidationMessage.SCOPE_MEMOS, null);
     }
 
@@ -288,16 +259,15 @@ public class MemosRagService {
         if (!CacheInvalidationMessage.SCOPE_MEMOS.equals(event.scope())) {
             return;
         }
-        noteCache.invalidate(CACHE_KEY);
-        noteBm25Cache.invalidate(CACHE_KEY);
+        indexCache.invalidate(CACHE_KEY);
         log.debug("[备忘RAG] 收到远端缓存失效，清空检索缓存");
     }
 
     // ===== 内部 =====
 
     private List<CachedNote> getCachedNotes() {
-        // Caffeine get(k, loader)：原子单飞加载（并发仅一次查库），不持锁
-        return noteCache.get(CACHE_KEY, k -> loadNotes());
+        // 单飞加载：并发仅一次查库
+        return indexCache.get(CACHE_KEY, k -> loadNotes());
     }
 
     /** 全量加载存活笔记（含未向量化 vector=null）：BM25 关键词通道不依赖向量，与稠密通道互补。 */
@@ -314,19 +284,7 @@ public class MemosRagService {
             loaded.add(new CachedNote(row.getId(), row.getUid(), row.getContent(),
                     vector == null || vector.length == 0 ? null : vector));
         }
-        List<CachedNote> immutable = List.copyOf(loaded);
-        // BM25 与向量缓存同源同序：docIndex 对齐 immutable 列表下标
-        noteBm25Cache.put(CACHE_KEY, Bm25Index.build(immutable.stream().map(CachedNote::content).toList()));
-        return immutable;
-    }
-
-    private CachedNote findCached(long id, List<CachedNote> notes) {
-        for (CachedNote n : notes) {
-            if (n.id() == id) {
-                return n;
-            }
-        }
-        return null;
+        return loaded;
     }
 
     /** 取内容首行（最长 40 字）作笔记标题；空则用 uid 兜底。 */

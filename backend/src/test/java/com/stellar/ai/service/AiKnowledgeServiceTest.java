@@ -13,7 +13,6 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -22,9 +21,7 @@ import org.springframework.transaction.TransactionStatus;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -33,17 +30,14 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 纯逻辑单元测试：AiKnowledgeService 的检索排序与分块算法。
- * <p>用 Mockito 隔离 4 个协作者（mapper / embeddingService / transactionManager），
- * 不启动 Spring、不连 DB/Redis，直接验证余弦相似度排名与 500 字 + 50 overlap 分块行为。
+ * 纯逻辑单元测试：AiKnowledgeService 的文档分块入库与写路径编排。
+ * <p>用 Mockito 隔离 5 个协作者（mapper / embeddingService / transactionManager / KbSearchService），
+ * 不启动 Spring、不连 DB/Redis。检索排序见 {@link KbSearchServiceTest}，分块算法见 TextChunker 语义。
  */
 class AiKnowledgeServiceTest {
 
@@ -51,11 +45,12 @@ class AiKnowledgeServiceTest {
     private AiKnowledgeChunkMapper chunkMapper;
     private AiEmbeddingService embeddingService;
     private PlatformTransactionManager transactionManager;
+    private KbSearchService searchService;
     private AiKnowledgeService service;
 
     @BeforeAll
     static void registerTableInfo() {
-        // LambdaQueryWrapper.select(...) 构建时需解析实体列，纯 Mockito 下手工补元数据
+        // LambdaQueryWrapper 构建时需解析实体列，纯 Mockito 下手工补元数据
         TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiKnowledgeChunk.class);
     }
 
@@ -65,7 +60,9 @@ class AiKnowledgeServiceTest {
         chunkMapper = mock(AiKnowledgeChunkMapper.class);
         embeddingService = mock(AiEmbeddingService.class);
         transactionManager = mock(PlatformTransactionManager.class);
-        service = new AiKnowledgeService(kbMapper, chunkMapper, embeddingService, transactionManager);
+        searchService = mock(KbSearchService.class);
+        service = new AiKnowledgeService(kbMapper, chunkMapper, embeddingService,
+                transactionManager, searchService);
     }
 
     private AiKnowledgeBase kb(Long id, Long modelId) {
@@ -73,43 +70,6 @@ class AiKnowledgeServiceTest {
         kb.setId(id);
         kb.setEmbeddingModelId(modelId);
         return kb;
-    }
-
-    @Test
-    void search_按余弦相似度排序并受topK截断() {
-        when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
-        when(embeddingService.embed("q", 10L)).thenReturn(new float[]{1f, 0f, 0f});
-
-        when(chunkMapper.selectList(any())).thenReturn(List.of(
-                chunk(100L, "A", "[1.0,0.0,0.0]"),
-                chunk(101L, "B", "[0.0,1.0,0.0]"),
-                chunk(102L, "C", null))); // 无向量，应被过滤
-
-        List<String> result = service.search(1L, "q", 2);
-        assertEquals(List.of("A", "B"), result);
-    }
-
-    @Test
-    void search_查询向量化失败_返回空() {
-        when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
-        when(embeddingService.embed(any(), any())).thenThrow(new RuntimeException("boom"));
-
-        assertTrue(service.search(1L, "q", 4).isEmpty());
-    }
-
-    @Test
-    void search_无分块_返回空() {
-        when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
-        when(embeddingService.embed(any(), any())).thenReturn(new float[]{1f, 0f, 0f});
-        when(chunkMapper.selectList(any())).thenReturn(List.of());
-
-        assertTrue(service.search(1L, "q", 4).isEmpty());
-    }
-
-    @Test
-    void search_知识库不存在_抛异常() {
-        when(kbMapper.selectById(99L)).thenReturn(null);
-        assertThrows(BusinessException.class, () -> service.search(99L, "q", 4));
     }
 
     @Test
@@ -126,6 +86,7 @@ class AiKnowledgeServiceTest {
         service.updateKb(dto);
 
         verify(chunkMapper).clearEmbeddingByKbId(5L);
+        verify(searchService).invalidate(5L);
         assertEquals(20L, kb.getEmbeddingModelId());
     }
 
@@ -145,31 +106,9 @@ class AiKnowledgeServiceTest {
     }
 
     @Test
-    void searchDetailedKeyword_BM25关键词召回() {
-        when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
-        when(chunkMapper.selectList(any())).thenReturn(List.of(
-                chunk(100L, "部署图床方案：rclone 同步", "[1.0,0.0,0.0]"),
-                chunk(101L, "购物清单", "[1.0,0.0,0.0]")));
-
-        List<AiKnowledgeService.ScoredChunk> hits = service.searchDetailedKeyword(1L, "图床", 2);
-
-        assertEquals(1, hits.size());
-        assertEquals(100L, hits.get(0).chunkId());
-    }
-
-    @Test
     void rebuild_并发中_拒绝后到者() {
         ReflectionTestUtils.setField(service, "rebuildLock", new AtomicBoolean(true));
         assertThrows(BusinessException.class, () -> service.rebuild(1L));
-    }
-
-    private AiKnowledgeChunk chunk(Long id, String text, String embedding) {
-        AiKnowledgeChunk c = new AiKnowledgeChunk();
-        c.setId(id);
-        c.setChunkText(text);
-        c.setSourceName("src");
-        c.setEmbedding(embedding);
-        return c;
     }
 
     @Test

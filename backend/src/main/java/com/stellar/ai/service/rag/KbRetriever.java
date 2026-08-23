@@ -2,6 +2,7 @@ package com.stellar.ai.service.rag;
 
 import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.service.AiKnowledgeService;
+import com.stellar.ai.service.KbSearchService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -9,7 +10,8 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 /**
- * 知识库检索器：按会话关联的知识库召回分块，复用 {@link AiKnowledgeService}。
+ * 知识库检索器：按会话关联的知识库召回分块。
+ * KB 存在性经 {@link AiKnowledgeService} 解析，检索走 {@link KbSearchService}（读路径）。
  * <p>向量化用该 KB 绑定的 EMBEDDING 模型；kb 为 null 返回空列表（不打断管线）。
  * <p>由 {@link RagSearchService} 每轮先 {@link #getKbContext} 解析一次 KB（存在性 + 绑定模型），
  * 并把共享 query 向量传入 {@link #retrieve}（KB 用默认模型时与备忘源共用同一向量，避免重复向量化）。
@@ -20,6 +22,7 @@ import java.util.List;
 public class KbRetriever {
 
     private final AiKnowledgeService knowledgeService;
+    private final KbSearchService searchService;
 
     /** 管线级解析一次 KB：返回 null 表示未关联或不存在（调用方降级该源）。 */
     public AiKnowledgeBase getKbContext(Long kbId) {
@@ -40,7 +43,7 @@ public class KbRetriever {
             return List.of();
         }
         try {
-            return knowledgeService.searchDetailedWithVector(kb, qvec, topK).stream()
+            return searchService.searchDetailedWithVector(kb, qvec, topK).stream()
                     .map(c -> new RagHit("kb", String.valueOf(c.chunkId()),
                             c.text() == null ? "" : c.text(),
                             c.sourceName(), null, c.score()))
@@ -57,7 +60,7 @@ public class KbRetriever {
             return List.of();
         }
         try {
-            return knowledgeService.searchDetailedKeywordWith(kb, query, topK).stream()
+            return searchService.searchDetailedKeywordWith(kb, query, topK).stream()
                     .map(c -> new RagHit("kb", String.valueOf(c.chunkId()),
                             c.text() == null ? "" : c.text(),
                             c.sourceName(), null, c.score()))

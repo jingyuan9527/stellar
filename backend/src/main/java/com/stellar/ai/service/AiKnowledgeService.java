@@ -2,39 +2,28 @@ package com.stellar.ai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
-import com.github.benmanes.caffeine.cache.Cache;
-import com.github.benmanes.caffeine.cache.Caffeine;
 import com.stellar.common.BusinessException;
 import com.stellar.ai.dto.AiKnowledgeBaseDTO;
 import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.entity.AiKnowledgeChunk;
 import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
-import com.stellar.ai.service.rag.Bm25Index;
-import com.stellar.infra.CacheInvalidationEvent;
-import com.stellar.infra.CacheInvalidationMessage;
-import com.stellar.infra.CacheInvalidationPublisher;
+import com.stellar.ai.service.rag.TextChunker;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.springframework.transaction.support.TransactionSynchronization;
-import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * AI 知识库 + RAG：KB CRUD、文档分块(500字+50 overlap)、向量化(调 /v1/embeddings)、语义检索 top-k。
- * <p>向量以 JSON 数组文本存 ai_knowledge_chunk.embedding 列，纯 Java 内存余弦检索——无 pgvector 依赖。
+ * AI 知识库管理（写路径）：KB CRUD、文档分块入库、向量化回填编排。
+ * <p>分块算法见 {@link TextChunker}，检索与缓存（读路径）见 {@link KbSearchService}。
  * 向量化失败不阻断分块入库，仅该批向量留空（重建索引可补）。
  */
 @Slf4j
@@ -46,36 +35,9 @@ public class AiKnowledgeService {
     private final AiKnowledgeChunkMapper chunkMapper;
     private final AiEmbeddingService embeddingService;
     private final PlatformTransactionManager transactionManager;
+    private final KbSearchService searchService;
 
-    private static final int CHUNK_SIZE = 500;
-    private static final int CHUNK_OVERLAP = 50;
     private static final int EMBED_BATCH = 32;
-    private static final int DEFAULT_TOP_K = 4;
-    private static final int VECTOR_CACHE_MAX_KB = 16;
-
-    /**
-     * 向量检索缓存（Caffeine 带驱逐，防 OOM）。{@code get(k, loader)} 同 kb 原子单飞加载
-     * （并发只查一次库、不持全局锁），不同 kb 完全并发；加载期间不占任何锁。
-     */
-    private final Cache<Long, List<CachedChunk>> vectorCache = Caffeine.newBuilder()
-            .maximumSize(VECTOR_CACHE_MAX_KB)
-            .expireAfterWrite(30, TimeUnit.MINUTES)
-            .build();
-
-    /** BM25 倒排索引缓存（与 vectorCache 同 key 同生命周期，随数据变更一起失效）。 */
-    private final Cache<Long, Bm25Index> bm25Cache = Caffeine.newBuilder()
-            .maximumSize(VECTOR_CACHE_MAX_KB)
-            .expireAfterWrite(30, TimeUnit.MINUTES)
-            .build();
-
-    /**
-     * 多实例缓存失效广播（可选注入：单测直接 new 时为 null，跳过广播）。
-     */
-    @Autowired(required = false)
-    private CacheInvalidationPublisher cacheInvalidationPublisher;
-
-    /** 重建索引并发锁：连点/并发触发时拒绝后到者，避免重复向量化烧 token。 */
-    private final AtomicBoolean rebuildLock = new AtomicBoolean(false);
 
     // ===== 知识库 CRUD =====
 
@@ -124,15 +86,14 @@ public class AiKnowledgeService {
         }
         kb.setUpdateTime(LocalDateTime.now());
         kbMapper.updateById(kb);
-        invalidateIndexCache(dto.getId());
+        searchService.invalidate(dto.getId());
         log.info("[知识库] 更新 id={} name={}", kb.getId(), kb.getName());
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public void deleteKb(Long id) {
         chunkMapper.delete(new LambdaQueryWrapper<AiKnowledgeChunk>().eq(AiKnowledgeChunk::getKbId, id));
         kbMapper.deleteById(id);
-        invalidateIndexCache(id);
+        searchService.invalidate(id);
         log.info("[知识库] 删除 id={} (含分块)", id);
     }
 
@@ -145,7 +106,12 @@ public class AiKnowledgeService {
                 .orderByAsc(AiKnowledgeChunk::getChunkIndex));
     }
 
-    @Transactional(rollbackFor = Exception.class)
+    /** 该知识库全部文档来源名（分块管理页"更新文档"下拉用，DISTINCT 去重）。 */
+    public List<String> listSources(Long kbId) {
+        getKb(kbId);
+        return chunkMapper.selectDistinctSources(kbId);
+    }
+
     public void deleteChunk(Long id) {
         AiKnowledgeChunk chunk = chunkMapper.selectById(id);
         if (chunk == null) {
@@ -153,7 +119,7 @@ public class AiKnowledgeService {
         }
         chunkMapper.deleteById(id);
         refreshChunkCount(chunk.getKbId());
-        invalidateIndexCache(chunk.getKbId());
+        searchService.invalidate(chunk.getKbId());
     }
 
     /**
@@ -161,7 +127,7 @@ public class AiKnowledgeService {
      */
     public int addDocument(Long kbId, String text, String sourceName) {
         AiKnowledgeBase kb = getKb(kbId);
-        List<String> pieces = chunk(text, CHUNK_SIZE, CHUNK_OVERLAP);
+        List<String> pieces = TextChunker.chunk(text);
         if (pieces.isEmpty()) {
             throw new BusinessException("文档分块为空");
         }
@@ -173,7 +139,7 @@ public class AiKnowledgeService {
         // 批量向量化回填 embedding 列（失败不阻断分块入库，仅日志告警）
         vectorizeChunks(kb, inserted);
         refreshChunkCount(kbId);
-        invalidateIndexCache(kbId);
+        searchService.invalidate(kbId);
         log.info("[知识库] 添加文档 kbId={} source={} chunks={}", kbId, sourceName, inserted.size());
         return inserted.size();
     }
@@ -192,7 +158,7 @@ public class AiKnowledgeService {
                     chunkMapper.delete(new LambdaQueryWrapper<AiKnowledgeChunk>()
                             .eq(AiKnowledgeChunk::getKbId, kbId)
                             .eq(AiKnowledgeChunk::getSourceName, sourceName));
-                    List<String> pieces = chunk(text, CHUNK_SIZE, CHUNK_OVERLAP);
+                    List<String> pieces = TextChunker.chunk(text);
                     if (pieces.isEmpty()) {
                         throw new BusinessException("文档分块为空");
                     }
@@ -200,33 +166,9 @@ public class AiKnowledgeService {
                 });
         vectorizeChunks(kb, inserted);
         refreshChunkCount(kbId);
-        invalidateIndexCache(kbId);
+        searchService.invalidate(kbId);
         log.info("[知识库] 更新文档 kbId={} source={} chunks={}", kbId, sourceName, inserted.size());
         return inserted.size();
-    }
-
-    /** 该知识库全部文档来源名（分块管理页"更新文档"下拉用，DISTINCT 去重）。 */
-    public List<String> listSources(Long kbId) {
-        getKb(kbId);
-        return chunkMapper.selectDistinctSources(kbId);
-    }
-
-    /** 分块持久化（由调用方通过 TransactionTemplate 包裹，保证全成功或全回滚）。 */
-    private List<AiKnowledgeChunk> insertChunks(Long kbId, List<String> pieces, String sourceName) {
-        List<AiKnowledgeChunk> inserted = new ArrayList<>();
-        int idx = 0;
-        for (String piece : pieces) {
-            AiKnowledgeChunk c = new AiKnowledgeChunk();
-            c.setKbId(kbId);
-            c.setChunkText(piece);
-            c.setChunkIndex(idx++);
-            c.setTokenCount(piece.length());
-            c.setSourceName(sourceName);
-            c.setCreateTime(LocalDateTime.now());
-            chunkMapper.insert(c);
-            inserted.add(c);
-        }
-        return inserted;
     }
 
     /**
@@ -245,119 +187,20 @@ public class AiKnowledgeService {
                 throw new BusinessException("知识库无分块");
             }
             vectorizeChunks(kb, all);
-            invalidateIndexCache(kbId);
+            searchService.invalidate(kbId);
             log.info("[知识库] 重建索引完成 kbId={} chunks={}", kbId, all.size());
         } finally {
             rebuildLock.set(false);
         }
     }
 
-    /**
-     * 语义检索：查询文本向量化后，加载该知识库全量向量在内存做余弦相似度 top-k。
-     * <p>返回分块详情（含 chunkId/sourceName/score），供 RAG 管线（RRF 融合/重排/引用溯源）使用。
-     * <p>无向量数据或查询向量化失败时返回空列表（RAG 不注入）。
-     */
-    public List<ScoredChunk> searchDetailed(Long kbId, String query, int topK) {
-        AiKnowledgeBase kb = getKb(kbId);
-        float[] qvec;
-        try {
-            qvec = embeddingService.embed(query, kb.getEmbeddingModelId());
-        } catch (Exception e) {
-            log.warn("[知识库] 查询向量化失败，RAG 跳过: {}", e.getMessage());
-            return List.of();
-        }
-        return searchDetailedWithVector(kb, qvec, topK);
-    }
-
-    /**
-     * 检索主体（供 RAG 管线共享 query 向量时调用：调用方保证 qvec 已用本 KB 的 embedding 模型计算，
-     * 避免 KB 与备忘双源对同一 query 重复向量化）。kb/qvec 为 null 返回空（调用方已降级）。
-     */
-    public List<ScoredChunk> searchDetailedWithVector(AiKnowledgeBase kb, float[] qvec, int topK) {
-        if (kb == null || qvec == null) {
-            return List.of();
-        }
-        // 加载该 KB 全量分块（embedding 不在实体默认 select，用手写 SQL 查；未向量化分块 vector=null）
-        List<CachedChunk> chunks = getCachedChunks(kb.getId());
-        if (chunks.isEmpty()) {
-            return List.of();
-        }
-        // 维度防御：切换 embedding 模型后旧分块向量维度不匹配，cosine 恒为 0 会静默返回垃圾 top-k。
-        // 策略：跳过维度不匹配的向量（记录告警），用剩余可用向量检索；全部不匹配才返回空（提示重建索引）。
-        // 不采用"任一不匹配即全空"：混合维度（部分旧模型）时不应把可用向量一起丢掉。
-        List<Scored> scored = new ArrayList<>();
-        int dimSkipped = 0;
-        for (CachedChunk chunk : chunks) {
-            float[] v = chunk.vector();
-            if (v == null) {
-                continue;
-            }
-            if (v.length != qvec.length) {
-                dimSkipped++;
-                continue;
-            }
-            scored.add(new Scored(chunk.id(), chunk.text(), chunk.sourceName(), VectorOps.cosine(qvec, v)));
-        }
-        if (scored.isEmpty()) {
-            if (dimSkipped > 0) {
-                log.warn("[知识库] 全部分块向量维度不一致 kbId={} 查询维度={}，请重建索引（切模型后旧向量已失效）",
-                        kb.getId(), qvec.length);
-            }
-            return List.of();
-        }
-        if (dimSkipped > 0) {
-            log.warn("[知识库] 跳过 {} 条维度不匹配分块 kbId={} 查询维度={}，建议重建索引", dimSkipped, kb.getId(), qvec.length);
-        }
-        scored.sort((a, b) -> Double.compare(b.sim, a.sim));
-        int k = topK > 0 ? topK : DEFAULT_TOP_K;
-        List<ScoredChunk> result = new ArrayList<>(k);
-        for (int i = 0; i < Math.min(k, scored.size()); i++) {
-            Scored s = scored.get(i);
-            result.add(new ScoredChunk(s.chunkId, s.chunkText, s.sourceName, s.sim));
-        }
-        return result;
-    }
-
-    /**
-     * 关键词检索（BM25 倒排，零依赖）：专有名词/编号/标签等精确词召回，
-     * 与 {@link #searchDetailed} 的稠密向量检索经 RRF 融合组成混合检索（见 RagSearchService）。
-     */
-    public List<ScoredChunk> searchDetailedKeyword(Long kbId, String query, int topK) {
-        return searchDetailedKeywordWith(getKb(kbId), query, topK);
-    }
-
-    /**
-     * BM25 主体（供 RAG 管线传入已解析的 KB，避免每轮重复存在性查询）。kb 为 null 返回空。
-     */
-    public List<ScoredChunk> searchDetailedKeywordWith(AiKnowledgeBase kb, String query, int topK) {
-        if (kb == null) {
-            return List.of();
-        }
-        List<CachedChunk> chunks = getCachedChunks(kb.getId());
-        if (chunks.isEmpty()) {
-            return List.of();
-        }
-        Bm25Index index = getBm25Index(kb.getId(), chunks);
-        List<Bm25Index.Score> scores = index.search(query, topK > 0 ? topK : DEFAULT_TOP_K);
-        List<ScoredChunk> result = new ArrayList<>(scores.size());
-        for (Bm25Index.Score s : scores) {
-            CachedChunk c = chunks.get(s.docIndex());
-            result.add(new ScoredChunk(c.id(), c.text(), c.sourceName(), s.score()));
-        }
-        return result;
-    }
-
-    /**
-     * 语义检索（仅返回文本），兼容旧调用与测试。委托 {@link #searchDetailed}。
-     */
-    public List<String> search(Long kbId, String query, int topK) {
-        return searchDetailed(kbId, query, topK).stream().map(ScoredChunk::text).toList();
-    }
-
     // ===== 内部 =====
 
+    /** 重建索引并发锁：连点/并发触发时拒绝后到者，避免重复向量化烧 token。 */
+    private final AtomicBoolean rebuildLock = new AtomicBoolean(false);
+
     /**
-     * 批量向量化并回填 embedding 列。按 EMBEDB_BATCH 分批调用，避免单次输入过长。
+     * 批量向量化并回填 embedding 列。按 EMBED_BATCH 分批调用，避免单次输入过长。
      */
     private void vectorizeChunks(AiKnowledgeBase kb, List<AiKnowledgeChunk> chunks) {
         Long modelId = kb.getEmbeddingModelId();
@@ -389,102 +232,21 @@ public class AiKnowledgeService {
         kbMapper.updateById(upd);
     }
 
-    /**
-     * 按字符数分块（含 overlap）。中文按字符切即可。
-     */
-    private List<String> chunk(String text, int size, int overlap) {
-        List<String> result = new ArrayList<>();
-        if (!StringUtils.hasText(text)) {
-            return result;
+    /** 分块持久化（由调用方通过 TransactionTemplate 包裹，保证全成功或全回滚）。 */
+    private List<AiKnowledgeChunk> insertChunks(Long kbId, List<String> pieces, String sourceName) {
+        List<AiKnowledgeChunk> inserted = new ArrayList<>();
+        int idx = 0;
+        for (String piece : pieces) {
+            AiKnowledgeChunk c = new AiKnowledgeChunk();
+            c.setKbId(kbId);
+            c.setChunkText(piece);
+            c.setChunkIndex(idx++);
+            c.setTokenCount(piece.length());
+            c.setSourceName(sourceName);
+            c.setCreateTime(LocalDateTime.now());
+            chunkMapper.insert(c);
+            inserted.add(c);
         }
-        String normalized = text.replaceAll("\r\n", "\n");
-        int len = normalized.length();
-        int step = Math.max(1, size - overlap);
-        for (int i = 0; i < len; i += step) {
-            int end = Math.min(i + size, len);
-            String piece = normalized.substring(i, end).strip();
-            if (!piece.isEmpty()) {
-                result.add(piece);
-            }
-            if (end == len) {
-                break;
-            }
-        }
-        return result;
+        return inserted;
     }
-
-    private List<CachedChunk> getCachedChunks(Long kbId) {
-        // Caffeine get(k, loader)：同 kb 原子单飞（并发仅一次查库），不同 kb 并发，加载不持锁
-        return vectorCache.get(kbId, this::loadChunksFromDb);
-    }
-
-    /** 全量加载分块（含未向量化分块 vector=null）：BM25 关键词通道不依赖向量，与稠密通道互补。 */
-    private List<CachedChunk> loadChunksFromDb(Long kbId) {
-        List<AiKnowledgeChunk> rows = chunkMapper.selectList(new LambdaQueryWrapper<AiKnowledgeChunk>()
-                .select(AiKnowledgeChunk::getId, AiKnowledgeChunk::getChunkText,
-                        AiKnowledgeChunk::getSourceName, AiKnowledgeChunk::getEmbedding)
-                .eq(AiKnowledgeChunk::getKbId, kbId));
-        List<CachedChunk> loaded = new ArrayList<>(rows.size());
-        for (AiKnowledgeChunk row : rows) {
-            if (row.getId() == null) {
-                continue;
-            }
-            float[] vector = VectorOps.parseVector(row.getEmbedding());
-            loaded.add(new CachedChunk(row.getId(), row.getChunkText(),
-                    row.getSourceName(), vector == null || vector.length == 0 ? null : vector));
-        }
-        return List.copyOf(loaded);
-    }
-
-    /** 数据变更（增删改文档/重建/切模型）后失效向量与 BM25 两套检索缓存，并广播各实例。 */
-    private void invalidateIndexCache(Long kbId) {
-        Runnable invalidate = () -> {
-            vectorCache.invalidate(kbId);
-            bm25Cache.invalidate(kbId);
-            publishInvalidation(CacheInvalidationMessage.SCOPE_KB, String.valueOf(kbId));
-        };
-        if (TransactionSynchronizationManager.isActualTransactionActive()) {
-            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                @Override
-                public void afterCommit() {
-                    invalidate.run();
-                }
-            });
-            return;
-        }
-        invalidate.run();
-    }
-
-    private void publishInvalidation(String scope, String key) {
-        if (cacheInvalidationPublisher != null) {
-            cacheInvalidationPublisher.publish(scope, key);
-        }
-    }
-
-    /** 其他实例数据变更广播 → 本实例失效对应 KB 缓存（多实例一致性）。 */
-    @EventListener
-    public void onCacheInvalidation(CacheInvalidationEvent event) {
-        if (!CacheInvalidationMessage.SCOPE_KB.equals(event.scope())) {
-            return;
-        }
-        try {
-            Long kbId = Long.valueOf(event.key());
-            vectorCache.invalidate(kbId);
-            bm25Cache.invalidate(kbId);
-            log.debug("[知识库] 收到远端缓存失效 kbId={}", event.key());
-        } catch (Exception e) {
-            log.warn("[知识库] 远端缓存失效处理失败 key={}: {}", event.key(), e.getMessage());
-        }
-    }
-
-    /** BM25 索引按 kbId 缓存（与 vectorCache 同源同序：docIndex 对齐 CachedChunk 列表下标）。 */
-    private Bm25Index getBm25Index(Long kbId, List<CachedChunk> chunks) {
-        return bm25Cache.get(kbId, k -> Bm25Index.build(chunks.stream().map(CachedChunk::text).toList()));
-    }
-
-    /** 检索结果详情（含 chunkId/sourceName/score），供 RAG 管线使用。 */
-    public record ScoredChunk(Long chunkId, String text, String sourceName, double score) {}
-
-    private record Scored(Long chunkId, String chunkText, String sourceName, double sim) {}
-    private record CachedChunk(long id, String text, String sourceName, float[] vector) {}
 }
