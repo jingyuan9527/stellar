@@ -75,6 +75,10 @@ sa-token:
   token-style: uuid
   is-log: false
   token-prefix: Bearer
+  # 图片等 <img> 标签请求只能靠 Cookie 鉴权（无法加 Authorization 头）：
+  # 默认 is-read-cookie=false/null 导致私有文件图片永远 403；显式打开并让 cookie 裸 token 自动补 Bearer 前缀
+  is-read-cookie: true
+  cookie-auto-fill-prefix: true
 
 # Actuator：仅暴露 health（公开监控）。只返回最基础 status，不泄露组件细节（db/redis/jvm 详情后边迭代再开放）
 management:
