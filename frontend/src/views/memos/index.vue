@@ -117,6 +117,16 @@ async function copyWebhookUrl() {
   }
 }
 
+/** 复制笔记 Markdown 原文（表格悬浮图标/移动卡片/详情抽屉三处共用） */
+async function copyMemoContent(content: string) {
+  try {
+    await navigator.clipboard.writeText(content)
+    message.success('已复制笔记原文')
+  } catch {
+    message.error('复制失败')
+  }
+}
+
 // ===== 同步状态（定时/手动「立即同步」记录，保留最近 3 天） =====
 
 const latestSync = ref<MemosSyncLog | null>(null)
@@ -507,6 +517,12 @@ const columns: DataTableColumns<MemosNote> = [
         h('span', { class: 'content-text' }, highlightContent(row.content, query.keyword)),
         hasImage ? icon('image', 'var(--c-warning)') : null,
         hasLink ? icon('link', 'var(--c-info)') : null,
+        h(NIcon, {
+          class: 'content-copy',
+          size: 14,
+          title: '复制原文',
+          onClick: (e: MouseEvent) => { e.stopPropagation(); copyMemoContent(row.content) },
+        }, { default: () => h(iconMap.copy) }),
       ])
     },
   },
@@ -830,6 +846,12 @@ onMounted(() => {
                 </template>
                 <span v-else class="card-content-empty">-</span>
               </div>
+              <NButton size="tiny" quaternary class="card-copy" title="复制原文"
+                @click="copyMemoContent(row.content)">
+                <template #icon>
+                  <NIcon size="14"><component :is="iconMap.copy" /></NIcon>
+                </template>
+              </NButton>
             </div>
             <div class="card-meta">
               <NTag v-for="t in row.tags.slice(0, 3)" :key="t" size="tiny" type="info" :bordered="false">#{{ t }}</NTag>
@@ -996,7 +1018,18 @@ onMounted(() => {
     </NModal>
 
     <NDrawer v-model:show="drawerOpen" :width="drawerWidth">
-      <NDrawerContent title="笔记详情" closable>
+      <NDrawerContent closable>
+        <template #header>
+          <NSpace :size="8" align="center">
+            笔记详情
+            <NButton v-if="current?.content" size="tiny" quaternary title="复制原文"
+              @click="copyMemoContent(current.content)">
+              <template #icon>
+                <NIcon size="14"><component :is="iconMap.copy" /></NIcon>
+              </template>
+            </NButton>
+          </NSpace>
+        </template>
         <template v-if="current">
           <NDescriptions :column="1" label-placement="left" size="small" bordered>
             <NDescriptionsItem label="UID">{{ current.uid }}</NDescriptionsItem>
@@ -1221,6 +1254,13 @@ onMounted(() => {
   color: var(--c-text-3);
 }
 
+/* 卡片右上角复制按钮：借 card-head 的 flex 布局自然贴右，不遮正文 */
+.card-copy {
+  flex-shrink: 0;
+  margin-left: 4px;
+  color: var(--c-text-3);
+}
+
 .card-meta {
   display: flex;
   flex-wrap: wrap;
@@ -1353,6 +1393,21 @@ onMounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 复制原文图标：悬浮内容单元格才显示，避免每行常驻图标造成视觉干扰 */
+.content-copy {
+  flex-shrink: 0;
+  margin-left: 6px;
+  color: var(--c-text-3);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+.content-cell:hover .content-copy {
+  opacity: 1;
+}
+.content-copy:hover {
+  color: var(--c-info);
 }
 .search-hit {
   background: var(--c-warning-bg);
