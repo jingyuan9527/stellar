@@ -37,15 +37,14 @@ class AiProviderServiceTest {
     SysAiProviderMapper providerMapper;
     @Mock
     SysAiModelMapper modelMapper;
+    @Mock
+    com.stellar.infra.AiUpstreamHttp upstreamHttp;
 
     AiProviderService service;
-    HttpClient mockHttpClient;
 
     @BeforeEach
     void setup() {
-        service = new AiProviderService(providerMapper, modelMapper, new ObjectMapper());
-        mockHttpClient = mock(HttpClient.class);
-        ReflectUtil.setFinalField(service, "httpClient", mockHttpClient);
+        service = new AiProviderService(providerMapper, modelMapper, new ObjectMapper(), upstreamHttp);
     }
 
     private SysAiProvider provider(Long id, String name, String ep, String key, Integer enabled, String avail) {
@@ -215,7 +214,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(200);
         when(resp.body()).thenReturn("{\"data\":[{\"id\":\"b\"},{\"id\":\"a\"}]}");
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).get(anyString(), anyString(), any());
 
         List<String> models = service.previewModels(1L);
 
@@ -231,7 +230,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(200);
         when(resp.body()).thenReturn("{\"data\":[]}");
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).get(anyString(), anyString(), any());
 
         List<String> models = service.previewModels(1L);
 
@@ -243,7 +242,7 @@ class AiProviderServiceTest {
         when(providerMapper.selectById(1L)).thenReturn(provider(1L, "p", "https://api.x.com", "k", 1, ""));
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(500);
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).get(anyString(), anyString(), any());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.previewModels(1L));
         assertTrue(e.getMessage().contains("500"));
@@ -252,7 +251,8 @@ class AiProviderServiceTest {
     @Test
     void previewModels_网络异常_包装抛() throws Exception {
         when(providerMapper.selectById(1L)).thenReturn(provider(1L, "p", "https://api.x.com", "k", 1, ""));
-        doThrow(new java.io.IOException("conn reset")).when(mockHttpClient).send(any(), any());
+        doThrow(new java.io.IOException("conn reset")).when(upstreamHttp)
+                .get(anyString(), anyString(), any());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.previewModels(1L));
         assertTrue(e.getMessage().contains("conn reset"));
@@ -327,7 +327,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(200);
         when(resp.body()).thenReturn("{}");
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
 
         service.testConnection(1L, "gpt-4");
 
@@ -344,7 +344,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(200);
         when(resp.body()).thenReturn("{}");
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
 
         service.testConnection(1L, null);
     }
@@ -356,7 +356,7 @@ class AiProviderServiceTest {
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.testConnection(1L, null));
         assertTrue(e.getMessage().contains("模型名称"));
-        verify(mockHttpClient, never()).send(any(), any());
+        verify(upstreamHttp, never()).postJson(anyString(), anyString(), any(), any());
     }
 
     @Test
@@ -365,7 +365,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(401);
         when(resp.body()).thenReturn("x".repeat(400));
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.testConnection(1L, "gpt-4"));
         assertTrue(e.getMessage().contains("401"));
@@ -378,7 +378,7 @@ class AiProviderServiceTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(503);
         when(resp.body()).thenReturn("");
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.testConnection(1L, "gpt-4"));
         assertEquals("连通失败: HTTP 503", e.getMessage());
@@ -387,7 +387,8 @@ class AiProviderServiceTest {
     @Test
     void testConnection_网络异常_包装抛() throws Exception {
         when(providerMapper.selectById(1L)).thenReturn(provider(1L, "p", "https://api.x.com", "k", 1, ""));
-        doThrow(new java.io.IOException("timeout")).when(mockHttpClient).send(any(), any());
+        doThrow(new java.io.IOException("timeout")).when(upstreamHttp)
+                .postJson(anyString(), anyString(), any(), any());
 
         BusinessException e = assertThrows(BusinessException.class, () -> service.testConnection(1L, "gpt-4"));
         assertTrue(e.getMessage().contains("timeout"));

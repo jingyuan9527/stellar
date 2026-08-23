@@ -7,8 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.FileConstants;
-import com.stellar.infra.SafeUrlValidator;
-import com.stellar.infra.SharedHttpClient;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.ai.dto.AiVideoCreateDTO;
 import com.stellar.ai.dto.AiVideoHistoryQueryDTO;
 import com.stellar.ai.entity.AiTask;
@@ -24,13 +23,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.net.URI;
 import java.net.URLEncoder;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
-import java.io.InputStream;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashMap;
@@ -56,8 +51,7 @@ public class AiVideoService {
     private final AiTaskMapper aiTaskMapper;
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
-
-    private final HttpClient httpClient = SharedHttpClient.CLIENT;
+    private final AiUpstreamHttp upstreamHttp;
 
     /**
      * 创建视频生成任务，返回 video_id 供后端 worker 轮询。同时本地落库。
@@ -83,20 +77,11 @@ public class AiVideoService {
             if (dto.getHeight() != null) body.put("height", dto.getHeight());
             if (dto.getNumFrames() != null) body.put("num_frames", dto.getNumFrames());
             if (dto.getFrameRate() != null) body.put("frame_rate", dto.getFrameRate());
-            String bodyJson = objectMapper.writeValueAsString(body);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + cfg.apiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                    .build();
 
             log.info("AI 视频创建任务: model={}, providerId={}, promptLen={}", cfg.model(), cfg.providerId(), prompt.length());
 
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.postJson(url, cfg.apiKey(), body, Duration.ofSeconds(30));
             int status = response.statusCode();
             String respBody = response.body();
             if (status != 200) {
@@ -167,15 +152,8 @@ public class AiVideoService {
         long start = System.currentTimeMillis();
         String callParams = "model=" + cfg.model() + ", providerId=" + cfg.providerId() + ", videoId=" + videoId;
         try {
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(30))
-                    .header("Authorization", "Bearer " + cfg.apiKey())
-                    .GET()
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.get(url, cfg.apiKey(), Duration.ofSeconds(30));
             int status = response.statusCode();
             String respBody = response.body();
             if (status != 200) {
@@ -398,29 +376,12 @@ public class AiVideoService {
     }
 
     /**
-     * 下载视频 URL 为字节数组，落库永久化。
+     * 下载视频 URL 为字节数组，落库永久化。HTTP 细节委托 {@link AiUpstreamHttp#downloadFile}。
      */
     private byte[] downloadFile(String url) {
         try {
-            URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "视频下载地址");
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(uri)
-                    .timeout(Duration.ofMinutes(3))
-                    .GET()
-                    .build();
-            HttpResponse<InputStream> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                resp.body().close();
-                throw new BusinessException("下载视频失败: HTTP " + resp.statusCode());
-            }
-            long contentLength = resp.headers().firstValueAsLong("Content-Length").orElse(-1);
-            if (contentLength > FileConstants.GENERATED_VIDEO_MAX_BYTES) {
-                resp.body().close();
-                throw new BusinessException("下载视频超过大小限制");
-            }
-            try (InputStream input = resp.body()) {
-                return SafeUrlValidator.readLimited(input, FileConstants.GENERATED_VIDEO_MAX_BYTES, "下载视频");
-            }
+            return upstreamHttp.downloadFile(url, Duration.ofMinutes(3),
+                    FileConstants.GENERATED_VIDEO_MAX_BYTES, "下载视频");
         } catch (BusinessException e) {
             log.warn("AI 视频下载被拒绝 url={} reason={}", url, e.getMessage(), e);
             throw e;

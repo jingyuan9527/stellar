@@ -2,18 +2,14 @@ package com.stellar.ai.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.common.BusinessException;
-import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.vo.AiResolvedConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -33,8 +29,7 @@ public class AiEmbeddingService {
     private final AiModelService aiModelService;
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
-
-    private final HttpClient httpClient = SharedHttpClient.CLIENT;
+    private final AiUpstreamHttp upstreamHttp;
 
     /**
      * 单条文本向量化。modelId 为空用 EMBEDDING 默认模型。
@@ -61,19 +56,10 @@ public class AiEmbeddingService {
             Map<String, Object> body = new HashMap<>();
             body.put("model", cfg.model());
             body.put("input", texts);
-            String bodyJson = objectMapper.writeValueAsString(body);
-
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofMinutes(2))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + cfg.apiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                    .build();
 
             log.info("[Embedding] 请求 model={} count={} providerId={}", cfg.model(), texts.size(), cfg.providerId());
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.postJson(url, cfg.apiKey(), body, Duration.ofMinutes(2));
             if (response.statusCode() != 200) {
                 throw new BusinessException("Embedding 接口返回错误: HTTP " + response.statusCode()
                         + " " + response.body());

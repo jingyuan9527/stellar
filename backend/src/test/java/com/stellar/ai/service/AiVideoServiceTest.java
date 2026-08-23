@@ -54,16 +54,15 @@ class AiVideoServiceTest {
     AiTaskMapper aiTaskMapper;
     @Mock
     ExternalCallLogger externalCallLogger;
+    @Mock
+    com.stellar.infra.AiUpstreamHttp upstreamHttp;
 
-    HttpClient mockHttpClient;
     AiVideoService service;
 
     @BeforeEach
     void setup() {
         service = new AiVideoService(aiModelService, fileService, sysAiUsageService, aiTaskMapper,
-                new com.fasterxml.jackson.databind.ObjectMapper(), externalCallLogger);
-        mockHttpClient = mock(HttpClient.class);
-        ReflectUtil.setFinalField(service, "httpClient", mockHttpClient);
+                new com.fasterxml.jackson.databind.ObjectMapper(), externalCallLogger, upstreamHttp);
     }
 
     private AiResolvedConfig videoConfig() {
@@ -82,7 +81,11 @@ class AiVideoServiceTest {
     }
 
     private void stubSend(HttpResponse<String> resp) throws Exception {
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
+    }
+
+    private void stubGet(HttpResponse<String> resp) throws Exception {
+        doReturn(resp).when(upstreamHttp).get(anyString(), anyString(), any());
     }
 
     private AiVideoCreateDTO createDto() {
@@ -155,7 +158,7 @@ class AiVideoServiceTest {
     @Test
     void getTask_队列中_返回状态() throws Exception {
         when(aiModelService.resolveConfig(anyLong())).thenReturn(videoConfig());
-        stubSend(jsonResponse(200, "{\"status\":\"queued\"}"));
+        stubGet(jsonResponse(200, "{\"status\":\"queued\"}"));
         when(aiTaskMapper.selectVideoTaskByVideoId("vid1")).thenReturn(null);
         var vo = service.getTask(1L, "vid1");
         assertEquals("queued", vo.getStatus());
@@ -164,7 +167,7 @@ class AiVideoServiceTest {
     @Test
     void getTask_完成_复用本地文件() throws Exception {
         when(aiModelService.resolveConfig(anyLong())).thenReturn(videoConfig());
-        stubSend(jsonResponse(200, "{\"status\":\"completed\"}"));
+        stubGet(jsonResponse(200, "{\"status\":\"completed\"}"));
         AiTask local = new AiTask();
         local.setFileId(99L);
         when(aiTaskMapper.selectVideoTaskByVideoId("vid1")).thenReturn(local);
@@ -176,7 +179,7 @@ class AiVideoServiceTest {
     @Test
     void getTask_失败_不抛() throws Exception {
         when(aiModelService.resolveConfig(anyLong())).thenReturn(videoConfig());
-        stubSend(jsonResponse(200, "{\"status\":\"failed\"}"));
+        stubGet(jsonResponse(200, "{\"status\":\"failed\"}"));
         when(aiTaskMapper.selectVideoTaskByVideoId("vid1")).thenReturn(null);
         var vo = service.getTask(1L, "vid1");
         assertEquals("failed", vo.getStatus());
@@ -185,29 +188,16 @@ class AiVideoServiceTest {
     @Test
     void getTask_完成_下载并落库() throws Exception {
         when(aiModelService.resolveConfig(anyLong())).thenReturn(videoConfig());
-        HttpResponse<String> query = jsonResponse(200,
-                "{\"status\":\"completed\",\"metadata\":{\"url\":\"http://download.example.com/x.mp4\"}}");
-        HttpResponse<InputStream> dl = mock(HttpResponse.class);
-        when(dl.statusCode()).thenReturn(200);
-        when(dl.body()).thenReturn(new ByteArrayInputStream("vidbytes".getBytes()));
-        HttpHeaders headers = mock(HttpHeaders.class);
-        when(headers.firstValueAsLong("Content-Length")).thenReturn(OptionalLong.of(9L));
-        when(dl.headers()).thenReturn(headers);
-        doAnswer(inv -> {
-            HttpRequest req = inv.getArgument(0);
-            return req.uri().toString().contains("agnesapi") ? query : dl;
-        }).when(mockHttpClient).send(any(), any());
+        stubGet(jsonResponse(200,
+                "{\"status\":\"completed\",\"metadata\":{\"url\":\"http://download.example.com/x.mp4\"}}"));
+        // 下载细节（SSRF 校验/限量）已收口到 AiUpstreamHttp，此处 mock 返回字节
+        when(upstreamHttp.downloadFile(anyString(), any(), anyLong(), anyString()))
+                .thenReturn("vidbytes".getBytes());
         when(aiTaskMapper.selectVideoTaskByVideoId("vid1")).thenReturn(null);
-        // SafeUrlValidator 会做真实 DNS 解析，这里桩掉返回公网 IP 使校验通过
-        java.net.InetAddress publicIp = java.net.InetAddress.getByAddress("h", new byte[]{8, 8, 8, 8});
-        try (MockedStatic<java.net.InetAddress> inet = mockStatic(java.net.InetAddress.class)) {
-            inet.when(() -> java.net.InetAddress.getAllByName(anyString()))
-                    .thenReturn(new java.net.InetAddress[]{publicIp});
 
-            var vo = service.getTask(1L, "vid1");
-            verify(fileService).create((SysFile) any());
-            assertTrue(vo.getVideoUrl().startsWith("/file/"));
-        }
+        var vo = service.getTask(1L, "vid1");
+        verify(fileService).create((SysFile) any());
+        assertTrue(vo.getVideoUrl().startsWith("/file/"));
     }
 
     @Test

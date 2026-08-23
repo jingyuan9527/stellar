@@ -1,9 +1,9 @@
 package com.stellar.tts.service;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.ExternalCallLogger;
-import com.stellar.test.ReflectUtil;
 import com.stellar.tts.port.SpeechModelConfig;
 import com.stellar.tts.port.SpeechModelPort;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,7 +14,6 @@ import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 
-import java.net.http.HttpClient;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
@@ -24,7 +23,7 @@ import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * {@link AiTtsService} 单测：注入 mock HttpClient + MockedStatic StpUtil，覆盖入参校验、
+ * {@link AiTtsService} 单测：注入 mock {@link AiUpstreamHttp} + MockedStatic StpUtil，覆盖入参校验、
  * 端口拒绝非 AUDIO 模型（异常透传），以及 HTTP 200 解析（usage 精确 / estimate 兜底）、非 200、缺音频数据分支。
  * <p>AUDIO 类型校验自身见 ai 侧 {@code SpeechModelAdapter} 单测。
  */
@@ -35,16 +34,15 @@ class AiTtsServiceTest {
     SpeechModelPort speechModelPort;
     @Mock
     ExternalCallLogger externalCallLogger;
+    @Mock
+    AiUpstreamHttp upstreamHttp;
 
-    HttpClient mockHttpClient;
     AiTtsService service;
 
     @BeforeEach
     void setup() {
         service = new AiTtsService(speechModelPort, new com.fasterxml.jackson.databind.ObjectMapper(),
-                externalCallLogger);
-        mockHttpClient = mock(HttpClient.class);
-        ReflectUtil.setFinalField(service, "httpClient", mockHttpClient);
+                externalCallLogger, upstreamHttp);
     }
 
     private SpeechModelConfig audioConfig() {
@@ -59,7 +57,7 @@ class AiTtsServiceTest {
     }
 
     private void stubSend(HttpResponse<String> resp) throws Exception {
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
     }
 
     private String b64(String s) {

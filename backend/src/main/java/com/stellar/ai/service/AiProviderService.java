@@ -3,8 +3,8 @@ package com.stellar.ai.service;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.common.BusinessException;
-import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.dto.AiProviderDTO;
 import com.stellar.ai.entity.SysAiModel;
 import com.stellar.ai.entity.SysAiProvider;
@@ -20,11 +20,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -47,8 +43,7 @@ public class AiProviderService {
     private final SysAiProviderMapper providerMapper;
     private final SysAiModelMapper modelMapper;
     private final ObjectMapper objectMapper;
-
-    private final HttpClient httpClient = SharedHttpClient.CLIENT;
+    private final AiUpstreamHttp upstreamHttp;
 
     /**
      * 查全部供应商（apiKey 脱敏），按 sort_order 升序。后台配置页首屏读，走 Spring Cache。
@@ -232,14 +227,7 @@ public class AiProviderService {
      */
     private List<String> fetchRemoteModels(SysAiProvider p) throws Exception {
         String url = p.getEndpoint().replaceAll("/+$", "") + "/v1/models";
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofSeconds(15))
-                .header("Authorization", "Bearer " + p.getApiKey())
-                .GET()
-                .build();
-        HttpResponse<String> response = httpClient.send(request,
-                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+        HttpResponse<String> response = upstreamHttp.get(url, p.getApiKey(), Duration.ofSeconds(15));
         if (response.statusCode() != 200) {
             throw new BusinessException("获取模型列表失败: HTTP " + response.statusCode());
         }
@@ -287,18 +275,9 @@ public class AiProviderService {
             body.put("messages", List.of(Map.of("role", "user", "content", "hi")));
             body.put("max_tokens", 1);
             body.put("stream", false);
-            String bodyJson = objectMapper.writeValueAsString(body);
 
-            HttpRequest request = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(15))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + p.getApiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                    .build();
-
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.postJson(url, p.getApiKey(), body, Duration.ofSeconds(15));
             int status = response.statusCode();
             String respBody = response.body();
             if (status != 200) {

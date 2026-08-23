@@ -3,19 +3,15 @@ package com.stellar.tts.service;
 import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.common.BusinessException;
-import com.stellar.infra.SharedHttpClient;
 import com.stellar.infra.WebUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
 import java.util.HashMap;
@@ -40,8 +36,7 @@ public class AiTtsService {
     private final SpeechModelPort speechModelPort;
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
-
-    private final HttpClient httpClient = SharedHttpClient.CLIENT;
+    private final AiUpstreamHttp upstreamHttp;
 
     /**
      * AI 语音合成，返回 WAV 字节数组。
@@ -95,22 +90,13 @@ public class AiTtsService {
             body.put("messages", List.of(userMsg, assistantMsg));
             body.put("stream", false);
             body.put("audio", Map.of("format", "wav", "voice", voice));
-            String bodyJson = objectMapper.writeValueAsString(body);
-
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create(url))
-                    .timeout(Duration.ofMinutes(2))
-                    .header("Content-Type", "application/json")
-                    .header("Authorization", "Bearer " + cfg.apiKey())
-                    .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                    .build();
 
             log.info("AI TTS 请求: model={}, voice={}, providerId={}, textLen={}, styleLen={}, subject={}:{}",
                     model, voice, cfg.providerId(), text.length(),
                     style == null ? 0 : style.length(), subjectType, subjectId);
 
-            HttpResponse<String> response = httpClient.send(httpRequest,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.postJson(url, cfg.apiKey(), body, Duration.ofMinutes(2));
             if (response.statusCode() != 200) {
                 log.error("AI TTS 上游返回错误: HTTP {} body={}", response.statusCode(), response.body());
                 throw new BusinessException("语音合成服务返回错误: HTTP " + response.statusCode());

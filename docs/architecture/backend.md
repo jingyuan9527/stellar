@@ -19,11 +19,12 @@ Lettuce + `sa-token-redis-jackson` + Spring Cache。`RedisConfig`：`RedisTempla
 ## AI / 文件 / 限流 / 其他
 
 - AI 多供应商多模型：`sys_ai_provider/model` + 字典 `model_type`，全局开关 `sys_setting`，`AiProviderService/AiModelService` + `AiResolvedConfig`，SSE `SseEmitter` 代理，`ai_task` 统一历史，内置模板 3 套
-- LLM 协议层：`ai.protocol.LlmChatClient` 缝（URL 形态/请求构建/发送/SSE 解析/usage 解析），当前实现 `OpenAiHttpChatClient`（OpenAI 兼容）；新增原生协议加实现类即可。`AiChatService` 只做编排（三条流式管线共用 `executeStreamPipeline` 模板 + `StreamFlow` 钩子注入变体动作），SSE 写通道在 `SseEmitterChannel`，token 计费/历史落库在 `AiUsageRecorder`；非流式 agent 循环在 `AiAgentLoopService`（工具定义与执行由调用方注入，上限 5 轮），首个工具 `ai.tool.WebPageFetchTool`（fetch_url，jsoup 抓正文，SafeUrlValidator 防 SSRF，关闭自动跳转、重定向手动跟随且每跳重新校验（上限 5 跳），超时 10s/正文 2MB/回传截断 4000 字符）
-- URL 安全：`SafeUrlValidator` 限公开 http/https，禁重定向，限长读取（图 20MB/视频 200MB）
+- LLM 协议层：`ai.protocol.LlmChatClient` 缝（URL 形态/请求构建/发送/SSE 解析/usage 解析），当前实现 `OpenAiHttpChatClient`（OpenAI 兼容）；新增原生协议加实现类即可。`AiChatService` 只做编排（三条流式管线共用 `executeStreamPipeline` 模板 + `StreamFlow` 钩子注入变体动作），SSE 写通道在 `SseEmitterChannel`，token 计费/历史落库在 `AiUsageRecorder`；非流式 agent 循环在 `AiAgentLoopService`（工具定义与执行由调用方注入，上限 5 轮），首个工具 `ai.tool.WebPageFetchTool`（fetch_url，jsoup 抓正文，SafeUrlValidator 防 SSRF，关闭自动跳转、重定向手动跟随且每跳重新校验 + 建连前二次解析复检缓解 DNS rebinding（上限 5 跳），超时 10s/正文 2MB/回传截断 4000 字符）
+- 出站 HTTP 规范：客户端统一 `infra.SharedHttpClient.CLIENT`（10s 连接超时 + NEVER 重定向，禁再 new HttpClient/OpenAPI 客户端自带实例）；ai/tts 上游 JSON 调用与生成物下载走 `infra.AiUpstreamHttp`（postJson/get/downloadFile，后者内含 SafeUrlValidator 校验与限量），状态码裁决与错误文案留调用方
+- URL 安全：`SafeUrlValidator` 限公开 http/https、禁本机/私网地址（公网直连 IP 字面量放行为有意设计），禁重定向，限长读取（图 20MB/视频 200MB）
 - 计费：`sys_ai_usage`，`stream_options.include_usage` 精确否则估算，仪表盘聚合
 - 任务通知：`SseEmitterManager` + `AiNotify` Redis pub/sub，30s 心跳，前端 `store/aiNotify` 重连
-- RAG 缓存：Caffeine + `CacheInvalidation` 广播
+- RAG：检索骨架 `rag/RagIndexCache<K,T>`（稠密+BM25 双缓存同源同序、单飞加载、一键失效）供知识库 `KbSearchService` 与备忘 `MemosRagService` 共用；余弦 top-k 统一 `VectorOps.topKCosine`（维度防御：跳过不匹配向量并告警）；知识库写读分离（`AiKnowledgeService` 只管 CRUD 与文档编排）；缓存失效 Caffeine + `CacheInvalidation` 广播
 - 文件：`sys_file` BYTEA，`POST /file/upload` 白名单（`isPublic` 参数标记游客可见）；`GET /file/{id}` 免登录但仅 `is_public=1` 游客可读，私有文件仅上传者本人可读（防 IDOR 枚举下载），存量头像/海螺预设音频由 schema.sql 幂等回填
 - 限流：`@RateLimit(daily, loginDaily)` + `RateLimitInterceptor` + Redis Lua 原子化；游客按 IP、登录用户按 userId 双档计数（默认 50/200，`rate-limit.default-daily/default-user-daily`）
 - IP 解析：`WebUtils.getClientIp` 唯一实现，仅当 remoteAddr 命中可信代理白名单（`stellar.security.trusted-proxies`，精确 IP 或 IPv4 CIDR）才采信 XFF/X-Real-IP，防伪造头绕过限流

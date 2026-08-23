@@ -18,7 +18,7 @@
 | `architecture/overview.md` | 定位、Repo shape、导航结构 |
 | `architecture/frontend.md` | 前端约定（代理、消息、菜单、页面模式） |
 | `architecture/backend.md` | 后端约定（Auth/Redis/日志/AI/限流/模块） |
-| `archive/` | `STAGES.md` 与 `ARCHITECTURE_REVIEW / OPTIMIZE_SPEC / BACKEND_15 / FEATURE_DIRECTIONS` 归档 |
+| `archive/` | `STAGES.md` 与 `ARCHITECTURE_REVIEW / OPTIMIZE_SPEC / BACKEND_15 / FEATURE_DIRECTIONS / backend-review-202508` 归档 |
 | `specs/` | 活跃 Spec（进行中需求） |
 
 ## 规则

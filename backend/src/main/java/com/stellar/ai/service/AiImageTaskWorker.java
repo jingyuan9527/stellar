@@ -2,10 +2,9 @@ package com.stellar.ai.service;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.stellar.infra.AiUpstreamHttp;
 import com.stellar.common.BusinessException;
 import com.stellar.common.FileConstants;
-import com.stellar.infra.SafeUrlValidator;
-import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.entity.AiTask;
 import com.stellar.system.entity.SysFile;
 import com.stellar.ai.mapper.AiTaskMapper;
@@ -19,12 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.util.StringUtils;
 
-import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.Base64;
@@ -50,8 +44,7 @@ public class AiImageTaskWorker {
     private final AiNotifyPublisher publisher;
     private final ExternalCallLogger externalCallLogger;
     private final PlatformTransactionManager transactionManager;
-
-    private final HttpClient httpClient = SharedHttpClient.CLIENT;
+    private final AiUpstreamHttp upstreamHttp;
 
     /**
      * 异步生成图片：调供应商 → 下载/解码 → 存 sys_file → 更新任务记录。
@@ -138,19 +131,10 @@ public class AiImageTaskWorker {
         body.put("n", 1);
         body.put("size", sz);
         body.put("ratio", rt);
-        String bodyJson = objectMapper.writeValueAsString(body);
-
-        HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(url))
-                .timeout(Duration.ofMinutes(5))
-                .header("Content-Type", "application/json")
-                .header("Authorization", "Bearer " + cfg.apiKey())
-                .POST(HttpRequest.BodyPublishers.ofString(bodyJson, StandardCharsets.UTF_8))
-                .build();
 
         try {
-            HttpResponse<String> response = httpClient.send(request,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            HttpResponse<String> response =
+                    upstreamHttp.postJson(url, cfg.apiKey(), body, Duration.ofMinutes(5));
             int status = response.statusCode();
             String respBody = response.body();
             if (status != 200) {
@@ -239,25 +223,8 @@ public class AiImageTaskWorker {
 
     private byte[] downloadFile(String url) {
         try {
-            URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "图片下载地址");
-            HttpRequest req = HttpRequest.newBuilder()
-                    .uri(uri)
-                    .timeout(Duration.ofSeconds(30))
-                    .GET()
-                    .build();
-            HttpResponse<InputStream> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofInputStream());
-            if (resp.statusCode() != 200) {
-                resp.body().close();
-                throw new BusinessException("下载图片失败: HTTP " + resp.statusCode());
-            }
-            long contentLength = resp.headers().firstValueAsLong("Content-Length").orElse(-1);
-            if (contentLength > FileConstants.GENERATED_IMAGE_MAX_BYTES) {
-                resp.body().close();
-                throw new BusinessException("下载图片超过大小限制");
-            }
-            try (InputStream input = resp.body()) {
-                return SafeUrlValidator.readLimited(input, FileConstants.GENERATED_IMAGE_MAX_BYTES, "下载图片");
-            }
+            return upstreamHttp.downloadFile(url, Duration.ofSeconds(30),
+                    FileConstants.GENERATED_IMAGE_MAX_BYTES, "下载图片");
         } catch (BusinessException e) {
             log.warn("[AI图片] 下载被拒绝 url={} reason={}", url, e.getMessage(), e);
             throw e;

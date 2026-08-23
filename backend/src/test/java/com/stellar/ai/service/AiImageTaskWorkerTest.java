@@ -41,7 +41,7 @@ class AiImageTaskWorkerTest {
     private AiNotifyPublisher publisher;
     private ExternalCallLogger externalCallLogger;
     private PlatformTransactionManager transactionManager;
-    private HttpClient mockHttpClient;
+    private com.stellar.infra.AiUpstreamHttp upstreamHttp;
     private AiImageTaskWorker worker;
 
     @BeforeEach
@@ -56,10 +56,10 @@ class AiImageTaskWorkerTest {
         TransactionStatus status = mock(TransactionStatus.class);
         // 事务管理器在事务路径测试中用，generateImageBytes/任务不存在等用例不触达，故 lenient
         lenient().when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(status);
+        upstreamHttp = mock(com.stellar.infra.AiUpstreamHttp.class);
         worker = new AiImageTaskWorker(aiModelService, aiTaskMapper, fileService,
-                sysAiUsageService, new ObjectMapper(), publisher, externalCallLogger, transactionManager);
-        mockHttpClient = mock(HttpClient.class);
-        ReflectUtil.setFinalField(worker, "httpClient", mockHttpClient);
+                sysAiUsageService, new ObjectMapper(), publisher, externalCallLogger, transactionManager,
+                upstreamHttp);
     }
 
     private AiResolvedConfig imageCfg() {
@@ -83,7 +83,7 @@ class AiImageTaskWorkerTest {
         HttpResponse<String> resp = mock(HttpResponse.class);
         when(resp.statusCode()).thenReturn(status);
         when(resp.body()).thenReturn(body);
-        doReturn(resp).when(mockHttpClient).send(any(), any());
+        doReturn(resp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
     }
 
     // ===== generateImageBytes =====
@@ -142,29 +142,22 @@ class AiImageTaskWorkerTest {
 
     @Test
     void generateImageBytes_url分支_下载成功() throws Exception {
-        InetAddress publicIp = InetAddress.getByAddress("cdn.example.com", new byte[]{8, 8, 8, 8});
         HttpResponse<String> genResp = mock(HttpResponse.class);
         when(genResp.statusCode()).thenReturn(200);
         when(genResp.body()).thenReturn("{\"data\":[{\"url\":\"https://cdn.example.com/img.png\"}]}");
-        HttpResponse<Object> downloadResp = mock(HttpResponse.class);
-        when(downloadResp.statusCode()).thenReturn(200);
-        when(downloadResp.headers()).thenReturn(java.net.http.HttpHeaders.of(
-                java.util.Map.of("Content-Length", java.util.List.of("5")), (k, v) -> true));
-        when(downloadResp.body()).thenReturn(new java.io.ByteArrayInputStream("hello".getBytes()));
-        // 第一次 send=生成接口，第二次 send=下载图片
-        doReturn(genResp).doReturn(downloadResp).when(mockHttpClient).send(any(), any());
+        doReturn(genResp).when(upstreamHttp).postJson(anyString(), anyString(), any(), any());
+        // 下载细节（SSRF 校验/限量）已收口到 AiUpstreamHttp，此处 mock 返回字节
+        when(upstreamHttp.downloadFile(anyString(), any(), anyLong(), anyString()))
+                .thenReturn("hello".getBytes());
 
-        try (var inet = mockStatic(InetAddress.class)) {
-            inet.when(() -> InetAddress.getAllByName("cdn.example.com"))
-                    .thenReturn(new InetAddress[]{publicIp});
-            byte[] bytes = worker.generateImageBytes(imageCfg(), "p", null, null);
-            assertArrayEquals("hello".getBytes(StandardCharsets.UTF_8), bytes);
-        }
+        byte[] bytes = worker.generateImageBytes(imageCfg(), "p", null, null);
+        assertArrayEquals("hello".getBytes(StandardCharsets.UTF_8), bytes);
     }
 
     @Test
     void generateImageBytes_请求异常_重抛() throws Exception {
-        when(mockHttpClient.send(any(), any())).thenThrow(new java.io.IOException("conn reset"));
+        doThrow(new java.io.IOException("conn reset")).when(upstreamHttp)
+                .postJson(anyString(), anyString(), any(), any());
 
         assertThrows(java.io.IOException.class,
                 () -> worker.generateImageBytes(imageCfg(), "p", null, null));
