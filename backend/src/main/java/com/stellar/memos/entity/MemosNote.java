@@ -1,6 +1,7 @@
 package com.stellar.memos.entity;
 
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -51,4 +52,8 @@ public class MemosNote {
 
     /** 本地更新时间 */
     private LocalDateTime updateTime;
+
+    /** 向量(JSON数组文本 [v1,v2,...])，默认查询不加载，RAG 检索时显式指定列查询 */
+    @TableField(select = false)
+    private String embedding;
 }

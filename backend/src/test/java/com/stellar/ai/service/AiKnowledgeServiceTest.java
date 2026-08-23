@@ -1,11 +1,15 @@
 package com.stellar.ai.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.stellar.ai.dto.AiKnowledgeBaseDTO;
 import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.entity.AiKnowledgeChunk;
 import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
 import com.stellar.common.BusinessException;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -38,7 +42,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * 纯逻辑单元测试：AiKnowledgeService 的检索排序与分块算法。
- * <p>用 Mockito 隔离 5 个协作者（mapper / embeddingService / jdbcTemplate / transactionManager），
+ * <p>用 Mockito 隔离 4 个协作者（mapper / embeddingService / transactionManager），
  * 不启动 Spring、不连 DB/Redis，直接验证余弦相似度排名与 500 字 + 50 overlap 分块行为。
  */
 class AiKnowledgeServiceTest {
@@ -46,18 +50,22 @@ class AiKnowledgeServiceTest {
     private AiKnowledgeBaseMapper kbMapper;
     private AiKnowledgeChunkMapper chunkMapper;
     private AiEmbeddingService embeddingService;
-    private JdbcTemplate jdbcTemplate;
     private PlatformTransactionManager transactionManager;
     private AiKnowledgeService service;
+
+    @BeforeAll
+    static void registerTableInfo() {
+        // LambdaQueryWrapper.select(...) 构建时需解析实体列，纯 Mockito 下手工补元数据
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), AiKnowledgeChunk.class);
+    }
 
     @BeforeEach
     void setUp() {
         kbMapper = mock(AiKnowledgeBaseMapper.class);
         chunkMapper = mock(AiKnowledgeChunkMapper.class);
         embeddingService = mock(AiEmbeddingService.class);
-        jdbcTemplate = mock(JdbcTemplate.class);
         transactionManager = mock(PlatformTransactionManager.class);
-        service = new AiKnowledgeService(kbMapper, chunkMapper, embeddingService, jdbcTemplate, transactionManager);
+        service = new AiKnowledgeService(kbMapper, chunkMapper, embeddingService, transactionManager);
     }
 
     private AiKnowledgeBase kb(Long id, Long modelId) {
@@ -72,19 +80,10 @@ class AiKnowledgeServiceTest {
         when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
         when(embeddingService.embed("q", 10L)).thenReturn(new float[]{1f, 0f, 0f});
 
-        Map<String, Object> rowA = new HashMap<>();
-        rowA.put("id", 100L);
-        rowA.put("chunk_text", "A");
-        rowA.put("embedding", "[1.0,0.0,0.0]");
-        Map<String, Object> rowB = new HashMap<>();
-        rowB.put("id", 101L);
-        rowB.put("chunk_text", "B");
-        rowB.put("embedding", "[0.0,1.0,0.0]");
-        Map<String, Object> rowC = new HashMap<>(); // 无向量，应被过滤
-        rowC.put("id", 102L);
-        rowC.put("chunk_text", "C");
-        rowC.put("embedding", null);
-        when(jdbcTemplate.queryForList(anyString(), (Object) any())).thenReturn(List.of(rowA, rowB, rowC));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                chunk(100L, "A", "[1.0,0.0,0.0]"),
+                chunk(101L, "B", "[0.0,1.0,0.0]"),
+                chunk(102L, "C", null))); // 无向量，应被过滤
 
         List<String> result = service.search(1L, "q", 2);
         assertEquals(List.of("A", "B"), result);
@@ -102,7 +101,7 @@ class AiKnowledgeServiceTest {
     void search_无分块_返回空() {
         when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
         when(embeddingService.embed(any(), any())).thenReturn(new float[]{1f, 0f, 0f});
-        when(jdbcTemplate.queryForList(anyString(), (Object) any())).thenReturn(List.of());
+        when(chunkMapper.selectList(any())).thenReturn(List.of());
 
         assertTrue(service.search(1L, "q", 4).isEmpty());
     }
@@ -126,7 +125,7 @@ class AiKnowledgeServiceTest {
         dto.setEmbeddingModelId(20L);
         service.updateKb(dto);
 
-        verify(jdbcTemplate).update(eq("UPDATE ai_knowledge_chunk SET embedding = NULL WHERE kb_id = ?"), eq(5L));
+        verify(chunkMapper).clearEmbeddingByKbId(5L);
         assertEquals(20L, kb.getEmbeddingModelId());
     }
 
@@ -142,15 +141,15 @@ class AiKnowledgeServiceTest {
         dto.setEmbeddingModelId(10L);
         service.updateKb(dto);
 
-        verify(jdbcTemplate, never()).update(anyString(), any(Object[].class));
+        verify(chunkMapper, never()).clearEmbeddingByKbId(any());
     }
 
     @Test
     void searchDetailedKeyword_BM25关键词召回() {
         when(kbMapper.selectById(1L)).thenReturn(kb(1L, 10L));
-        when(jdbcTemplate.queryForList(anyString(), (Object) any())).thenReturn(List.of(
-                row(100L, "部署图床方案：rclone 同步", "[1.0,0.0,0.0]"),
-                row(101L, "购物清单", "[1.0,0.0,0.0]")));
+        when(chunkMapper.selectList(any())).thenReturn(List.of(
+                chunk(100L, "部署图床方案：rclone 同步", "[1.0,0.0,0.0]"),
+                chunk(101L, "购物清单", "[1.0,0.0,0.0]")));
 
         List<AiKnowledgeService.ScoredChunk> hits = service.searchDetailedKeyword(1L, "图床", 2);
 
@@ -164,13 +163,13 @@ class AiKnowledgeServiceTest {
         assertThrows(BusinessException.class, () -> service.rebuild(1L));
     }
 
-    private Map<String, Object> row(Long id, String text, String embedding) {
-        Map<String, Object> m = new HashMap<>();
-        m.put("id", id);
-        m.put("chunk_text", text);
-        m.put("source_name", "src");
-        m.put("embedding", embedding);
-        return m;
+    private AiKnowledgeChunk chunk(Long id, String text, String embedding) {
+        AiKnowledgeChunk c = new AiKnowledgeChunk();
+        c.setId(id);
+        c.setChunkText(text);
+        c.setSourceName("src");
+        c.setEmbedding(embedding);
+        return c;
     }
 
     @Test

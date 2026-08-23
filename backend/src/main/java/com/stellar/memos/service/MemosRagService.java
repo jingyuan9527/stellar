@@ -18,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -44,7 +43,6 @@ public class MemosRagService {
 
     private final MemosNoteMapper memosNoteMapper;
     private final AiEmbeddingService embeddingService;
-    private final JdbcTemplate jdbcTemplate;
     private final SysSettingService sysSettingService;
 
     private static final int EMBED_BATCH = 32;
@@ -94,8 +92,7 @@ public class MemosRagService {
                 return;
             }
             float[] vector = embeddingService.embed(content, null);
-            jdbcTemplate.update("UPDATE memos_note SET embedding = ? WHERE id = ?",
-                    VectorOps.toVectorLiteral(vector), noteId);
+            memosNoteMapper.updateEmbedding(noteId, VectorOps.toVectorLiteral(vector));
             invalidateCache();
             log.info("[备忘RAG] 单条向量化完成 noteId={} dim={}", noteId, vector.length);
         } catch (Exception e) {
@@ -127,8 +124,8 @@ public class MemosRagService {
                 try {
                     List<float[]> vectors = embeddingService.embedBatch(texts, null);
                     for (int j = 0; j < sub.size() && j < vectors.size(); j++) {
-                        jdbcTemplate.update("UPDATE memos_note SET embedding = ? WHERE id = ?",
-                                VectorOps.toVectorLiteral(vectors.get(j)), sub.get(j).getId());
+                        memosNoteMapper.updateEmbedding(sub.get(j).getId(),
+                                VectorOps.toVectorLiteral(vectors.get(j)));
                     }
                     success += sub.size();
                 } catch (Exception e) {
@@ -157,10 +154,11 @@ public class MemosRagService {
      */
     public Map<String, Object> status() {
         Map<String, Object> map = new LinkedHashMap<>();
-        Long total = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM memos_note WHERE remote_deleted=0", Long.class);
-        Long embedded = jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM memos_note WHERE remote_deleted=0 AND embedding IS NOT NULL", Long.class);
+        Long total = memosNoteMapper.selectCount(new LambdaQueryWrapper<MemosNote>()
+                .eq(MemosNote::getRemoteDeleted, 0));
+        Long embedded = memosNoteMapper.selectCount(new LambdaQueryWrapper<MemosNote>()
+                .eq(MemosNote::getRemoteDeleted, 0)
+                .isNotNull(MemosNote::getEmbedding));
         map.put("total", total == null ? 0L : total);
         map.put("embedded", embedded == null ? 0L : embedded);
         map.put("pending", (total == null ? 0L : total) - (embedded == null ? 0L : embedded));
@@ -304,17 +302,17 @@ public class MemosRagService {
 
     /** 全量加载存活笔记（含未向量化 vector=null）：BM25 关键词通道不依赖向量，与稠密通道互补。 */
     private List<CachedNote> loadNotes() {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, uid, content, embedding FROM memos_note WHERE remote_deleted=0");
+        List<MemosNote> rows = memosNoteMapper.selectList(new LambdaQueryWrapper<MemosNote>()
+                .select(MemosNote::getId, MemosNote::getUid, MemosNote::getContent, MemosNote::getEmbedding)
+                .eq(MemosNote::getRemoteDeleted, 0));
         List<CachedNote> loaded = new ArrayList<>(rows.size());
-        for (Map<String, Object> row : rows) {
-            Number id = (Number) row.get("id");
-            if (id == null) {
+        for (MemosNote row : rows) {
+            if (row.getId() == null) {
                 continue;
             }
-            float[] vector = VectorOps.parseVector((String) row.get("embedding"));
-            loaded.add(new CachedNote(id.longValue(), (String) row.get("uid"),
-                    (String) row.get("content"), vector == null || vector.length == 0 ? null : vector));
+            float[] vector = VectorOps.parseVector(row.getEmbedding());
+            loaded.add(new CachedNote(row.getId(), row.getUid(), row.getContent(),
+                    vector == null || vector.length == 0 ? null : vector));
         }
         List<CachedNote> immutable = List.copyOf(loaded);
         // BM25 与向量缓存同源同序：docIndex 对齐 immutable 列表下标

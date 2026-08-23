@@ -11,7 +11,6 @@ import com.stellar.ai.mapper.AiChatSessionMapper;
 import com.stellar.ai.mapper.AiMemoryMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -39,7 +38,6 @@ public class AiMemoryService {
     private final AiChatSessionMapper sessionMapper;
     private final UserService userService;
     private final AiChatService aiChatService;
-    private final JdbcTemplate jdbcTemplate;
     private final PlatformTransactionManager transactionManager;
 
     private static final int MAX_DIALOGUE_CHARS = 8000;
@@ -143,13 +141,8 @@ public class AiMemoryService {
      */
     @Scheduled(cron = "0 0 3 * * ?")
     public void summarizeScheduled() {
-        List<Long> sessionIds = jdbcTemplate.queryForList(
-                "SELECT s.id FROM ai_chat_session s " +
-                        "WHERE s.subject_type='account' AND s.deleted=0 " +
-                        "AND s.update_time > now() - interval '7 day' " +
-                        "AND NOT EXISTS (SELECT 1 FROM ai_memory m WHERE m.source_session_id=s.id AND m.deleted=0) " +
-                        "ORDER BY s.update_time ASC LIMIT 50",
-                Long.class);
+        List<Long> sessionIds = sessionMapper.selectSummarizableSessionIds(
+                LocalDateTime.now().minusDays(7));
         if (sessionIds.isEmpty()) {
             return;
         }

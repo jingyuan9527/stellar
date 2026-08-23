@@ -18,7 +18,6 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.event.EventListener;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,7 +29,6 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
@@ -47,7 +45,6 @@ public class AiKnowledgeService {
     private final AiKnowledgeBaseMapper kbMapper;
     private final AiKnowledgeChunkMapper chunkMapper;
     private final AiEmbeddingService embeddingService;
-    private final JdbcTemplate jdbcTemplate;
     private final PlatformTransactionManager transactionManager;
 
     private static final int CHUNK_SIZE = 500;
@@ -120,7 +117,7 @@ public class AiKnowledgeService {
         if (dto.getEmbeddingModelId() != null && !dto.getEmbeddingModelId().equals(kb.getEmbeddingModelId())) {
             // 换向量化模型：旧维度向量与新模型不兼容（cosine 维度不一致恒为 0，检索会静默返回垃圾），
             // 直接清空该 KB 全部分块向量，检索返回空（明确语义），重建索引后恢复。
-            jdbcTemplate.update("UPDATE ai_knowledge_chunk SET embedding = NULL WHERE kb_id = ?", dto.getId());
+            chunkMapper.clearEmbeddingByKbId(dto.getId());
             log.warn("[知识库] 切换 embedding 模型 {} -> {}，已清空全部分块向量，请重建索引",
                     kb.getEmbeddingModelId(), dto.getEmbeddingModelId());
             kb.setEmbeddingModelId(dto.getEmbeddingModelId());
@@ -211,9 +208,7 @@ public class AiKnowledgeService {
     /** 该知识库全部文档来源名（分块管理页"更新文档"下拉用，DISTINCT 去重）。 */
     public List<String> listSources(Long kbId) {
         getKb(kbId);
-        return jdbcTemplate.queryForList(
-                "SELECT DISTINCT source_name FROM ai_knowledge_chunk WHERE kb_id=? "
-                        + "AND source_name IS NOT NULL ORDER BY source_name", String.class, kbId);
+        return chunkMapper.selectDistinctSources(kbId);
     }
 
     /** 分块持久化（由调用方通过 TransactionTemplate 包裹，保证全成功或全回滚）。 */
@@ -379,9 +374,7 @@ public class AiKnowledgeService {
             }
             for (int j = 0; j < sub.size() && j < vectors.size(); j++) {
                 String literal = embeddingService.toVectorLiteral(vectors.get(j));
-                jdbcTemplate.update(
-                        "UPDATE ai_knowledge_chunk SET embedding = ? WHERE id = ?",
-                        literal, sub.get(j).getId());
+                chunkMapper.updateEmbedding(sub.get(j).getId(), literal);
             }
         }
     }
@@ -427,17 +420,18 @@ public class AiKnowledgeService {
 
     /** 全量加载分块（含未向量化分块 vector=null）：BM25 关键词通道不依赖向量，与稠密通道互补。 */
     private List<CachedChunk> loadChunksFromDb(Long kbId) {
-        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
-                "SELECT id, chunk_text, source_name, embedding FROM ai_knowledge_chunk WHERE kb_id=?", kbId);
+        List<AiKnowledgeChunk> rows = chunkMapper.selectList(new LambdaQueryWrapper<AiKnowledgeChunk>()
+                .select(AiKnowledgeChunk::getId, AiKnowledgeChunk::getChunkText,
+                        AiKnowledgeChunk::getSourceName, AiKnowledgeChunk::getEmbedding)
+                .eq(AiKnowledgeChunk::getKbId, kbId));
         List<CachedChunk> loaded = new ArrayList<>(rows.size());
-        for (Map<String, Object> row : rows) {
-            Number id = (Number) row.get("id");
-            if (id == null) {
+        for (AiKnowledgeChunk row : rows) {
+            if (row.getId() == null) {
                 continue;
             }
-            float[] vector = VectorOps.parseVector((String) row.get("embedding"));
-            loaded.add(new CachedChunk(id.longValue(), (String) row.get("chunk_text"),
-                    (String) row.get("source_name"), vector == null || vector.length == 0 ? null : vector));
+            float[] vector = VectorOps.parseVector(row.getEmbedding());
+            loaded.add(new CachedChunk(row.getId(), row.getChunkText(),
+                    row.getSourceName(), vector == null || vector.length == 0 ? null : vector));
         }
         return List.copyOf(loaded);
     }

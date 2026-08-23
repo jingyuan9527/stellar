@@ -1,21 +1,22 @@
 package com.stellar.memos.service;
 
+import com.baomidou.mybatisplus.core.MybatisConfiguration;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.stellar.ai.service.AiEmbeddingService;
 import com.stellar.common.BusinessException;
 import com.stellar.memos.entity.MemosNote;
 import com.stellar.memos.mapper.MemosNoteMapper;
 import com.stellar.memos.vo.MemosJobResultVO;
 import com.stellar.system.service.SysSettingService;
+import org.apache.ibatis.builder.MapperBuilderAssistant;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -30,43 +31,47 @@ import static org.mockito.Mockito.when;
 
 /**
  * {@link MemosRagService} 单测：搜索余弦 top-k 排序 + 来源链接拼装、rebuild 批量向量化统计。
- * 纯 Mockito 隔离 mapper/embeddingService/jdbcTemplate/sysSettingService。
+ * 纯 Mockito 隔离 mapper/embeddingService/sysSettingService。
  */
 class MemosRagServiceTest {
 
     private MemosNoteMapper memosNoteMapper;
     private AiEmbeddingService embeddingService;
-    private JdbcTemplate jdbcTemplate;
     private SysSettingService sysSettingService;
     private MemosRagService service;
+
+    @BeforeAll
+    static void registerTableInfo() {
+        // LambdaQueryWrapper.select(...) 构建时需解析实体列，纯 Mockito 下手工补元数据
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), MemosNote.class);
+    }
 
     @BeforeEach
     void setUp() {
         memosNoteMapper = mock(MemosNoteMapper.class);
         embeddingService = mock(AiEmbeddingService.class);
-        jdbcTemplate = mock(JdbcTemplate.class);
         sysSettingService = mock(SysSettingService.class);
-        service = new MemosRagService(memosNoteMapper, embeddingService, jdbcTemplate, sysSettingService);
+        service = new MemosRagService(memosNoteMapper, embeddingService, sysSettingService);
         when(sysSettingService.get(MemosService.KEY_BASE_URL, "")).thenReturn("https://memo.booksy.cf");
     }
 
-    private Map<String, Object> row(Long id, String uid, String content, String emb) {
-        Map<String, Object> m = new HashMap<>();
-        m.put("id", id);
-        m.put("uid", uid);
-        m.put("content", content);
-        m.put("embedding", emb);
-        return m;
+    private MemosNote note(Long id, String uid, String content, String emb) {
+        MemosNote n = new MemosNote();
+        n.setId(id);
+        n.setUid(uid);
+        n.setContent(content);
+        n.setEmbedding(emb);
+        return n;
     }
 
     @Test
     void search_余弦排序并拼装来源链接() {
         when(embeddingService.embed(eq("q"), eq(null))).thenReturn(new float[]{1f, 0f, 0f});
-        when(jdbcTemplate.queryForList(anyString()))
+        when(memosNoteMapper.selectList(any()))
                 .thenReturn(List.of(
-                        row(1L, "u-a", "标题A\n正文A", "[1.0,0.0,0.0]"),
-                        row(2L, "u-b", "标题B", "[0.6,0.8,0.0]"),
-                        row(3L, "u-c", "无向量", null)));
+                        note(1L, "u-a", "标题A\n正文A", "[1.0,0.0,0.0]"),
+                        note(2L, "u-b", "标题B", "[0.6,0.8,0.0]"),
+                        note(3L, "u-c", "无向量", null)));
 
         List<MemosRagService.MemoHit> hits = service.search("q", 2);
 
@@ -82,10 +87,10 @@ class MemosRagServiceTest {
     void search_混合维度_跳过不匹配保留可用向量() {
         // 修复点：部分笔记是旧模型维度（不匹配）时，跳过它们继续用匹配维度的笔记检索，不整体返回空
         when(embeddingService.embed(eq("q"), eq(null))).thenReturn(new float[]{1f, 0f, 0f});
-        when(jdbcTemplate.queryForList(anyString()))
+        when(memosNoteMapper.selectList(any()))
                 .thenReturn(List.of(
-                        row(1L, "u-a", "内容A", "[1.0,0.0,0.0]"),
-                        row(2L, "u-b", "旧维度内容B", "[1.0,0.0,0.0,0.0]")));
+                        note(1L, "u-a", "内容A", "[1.0,0.0,0.0]"),
+                        note(2L, "u-b", "旧维度内容B", "[1.0,0.0,0.0,0.0]")));
 
         List<MemosRagService.MemoHit> hits = service.search("q", 4);
 
@@ -103,10 +108,10 @@ class MemosRagServiceTest {
     void search_全部向量维度不一致_返回空而非垃圾结果() {
         // 修复点：默认 EMBEDDING 模型切换后旧向量维度全不匹配，应返回空提示重建，而非全 0 余弦的任意 top-k
         when(embeddingService.embed(eq("q"), eq(null))).thenReturn(new float[]{1f, 0f, 0f});
-        when(jdbcTemplate.queryForList(anyString()))
+        when(memosNoteMapper.selectList(any()))
                 .thenReturn(List.of(
-                        row(1L, "u-a", "内容A", "[1.0,0.0,0.0,0.0]"),
-                        row(2L, "u-b", "内容B", "[1.0,0.0,0.0,0.0]")));
+                        note(1L, "u-a", "内容A", "[1.0,0.0,0.0,0.0]"),
+                        note(2L, "u-b", "内容B", "[1.0,0.0,0.0,0.0]")));
 
         assertTrue(service.search("q", 4).isEmpty());
     }
@@ -129,7 +134,7 @@ class MemosRagServiceTest {
         assertEquals(2, vo.getProcessed());
         assertEquals(2, vo.getSuccess());
         assertEquals(0, vo.getFailed());
-        verify(jdbcTemplate).update(eq("UPDATE memos_note SET embedding = ? WHERE id = ?"), any(), eq(1L));
+        verify(memosNoteMapper).updateEmbedding(eq(1L), any());
     }
 
     @Test
@@ -150,10 +155,10 @@ class MemosRagServiceTest {
 
     @Test
     void searchKeyword_BM25精确词召回() {
-        when(jdbcTemplate.queryForList(anyString()))
+        when(memosNoteMapper.selectList(any()))
                 .thenReturn(List.of(
-                        row(1L, "u-a", "部署图床方案：rclone 同步", "[1.0,0.0,0.0]"),
-                        row(2L, "u-b", "购物清单", "[1.0,0.0,0.0]")));
+                        note(1L, "u-a", "部署图床方案：rclone 同步", "[1.0,0.0,0.0]"),
+                        note(2L, "u-b", "购物清单", "[1.0,0.0,0.0]")));
 
         List<MemosRagService.MemoHit> hits = service.searchKeyword("图床", 2);
 
@@ -167,8 +172,7 @@ class MemosRagServiceTest {
     void embedNoteAsync_单条向量化并清缓存() {
         when(embeddingService.embed(eq("内容"), eq(null))).thenReturn(new float[]{1f, 2f});
         service.embedNoteAsync(9L, "内容");
-        verify(jdbcTemplate).update(eq("UPDATE memos_note SET embedding = ? WHERE id = ?"),
-                eq("[1.0,2.0]"), eq(9L));
+        verify(memosNoteMapper).updateEmbedding(9L, "[1.0,2.0]");
     }
 
     @Test

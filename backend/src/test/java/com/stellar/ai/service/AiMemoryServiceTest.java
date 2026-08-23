@@ -18,7 +18,6 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -50,8 +49,6 @@ class AiMemoryServiceTest {
     @Mock
     AiChatService aiChatService;
     @Mock
-    JdbcTemplate jdbcTemplate;
-    @Mock
     PlatformTransactionManager transactionManager;
 
     AiMemoryService service;
@@ -59,7 +56,7 @@ class AiMemoryServiceTest {
     @BeforeEach
     void setup() {
         service = new AiMemoryService(memoryMapper, messageMapper, sessionMapper, userService,
-                aiChatService, jdbcTemplate, transactionManager);
+                aiChatService, transactionManager);
     }
 
     private AiChatSession accountSession(Long id, String subjectId) {
@@ -216,14 +213,14 @@ class AiMemoryServiceTest {
 
     @Test
     void summarizeScheduled_无会话_直接返回() {
-        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of());
+        when(sessionMapper.selectSummarizableSessionIds(any())).thenReturn(List.of());
         service.summarizeScheduled();
         verify(sessionMapper, never()).selectById(anyLong());
     }
 
     @Test
     void summarizeScheduled_有会话_异常被吞() {
-        when(jdbcTemplate.queryForList(anyString(), eq(Long.class))).thenReturn(List.of(1L, 2L));
+        when(sessionMapper.selectSummarizableSessionIds(any())).thenReturn(List.of(1L, 2L));
         when(sessionMapper.selectById(1L)).thenReturn(null); // 触发 summarizeSession 抛"会话不存在"
         when(sessionMapper.selectById(2L)).thenReturn(null);
         service.summarizeScheduled(); // 异常应在循环内被 catch 吞掉，不向外抛
