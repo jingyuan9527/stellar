@@ -11,6 +11,18 @@ import VideoModals from './components/VideoModals.vue'
 import { useCoverStore } from './store/cover'
 import { useUIStore } from './store/ui'
 import { ratios } from './lib/ratios'
+// 封面预设字体自托管（原 Google Fonts 被 CSP font-src 'self' 拦截，线上从未生效）
+// 只引封面用到的字重与中/拉丁子集，随本页懒加载，不进首屏
+import '@fontsource/zcool-xiaowei/chinese-simplified-400.css'
+import '@fontsource/zcool-xiaowei/latin-400.css'
+import '@fontsource/zcool-kuaile/chinese-simplified-400.css'
+import '@fontsource/zcool-kuaile/latin-400.css'
+import '@fontsource/noto-serif-sc/chinese-simplified-600.css'
+import '@fontsource/noto-serif-sc/chinese-simplified-700.css'
+import '@fontsource/noto-serif-sc/chinese-simplified-900.css'
+import '@fontsource/noto-serif-sc/latin-600.css'
+import '@fontsource/noto-serif-sc/latin-700.css'
+import '@fontsource/noto-serif-sc/latin-900.css'
 
 const coverStore = useCoverStore()
 const uiStore = useUIStore()
