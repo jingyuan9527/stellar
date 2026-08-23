@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.infra.SafeUrlValidator;
+import com.stellar.infra.SharedHttpClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -33,9 +34,7 @@ public class OpenAiHttpChatClient implements LlmChatClient {
 
     private final ObjectMapper objectMapper;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     @Override
     public String chatCompletionsUrl(AiResolvedConfig cfg) {

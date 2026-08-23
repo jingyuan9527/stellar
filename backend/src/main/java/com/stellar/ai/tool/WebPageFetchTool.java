@@ -20,7 +20,8 @@ import java.util.Map;
  * <p>供 AI agent 循环（如备忘同步打标签）使用：笔记含链接时 LLM 自主调用本工具
  * 获取网页内容，再结合笔记内容完成任务。独立于聊天模块的 {@code AiChatToolService}
  * （画图/TTS 面向游客聊天，本工具面向服务端任务）。
- * <p>安全：走 {@link SafeUrlValidator} 防 SSRF（仅公网 http/https、禁本机/私网地址）；
+ * <p>安全：走 {@link SafeUrlValidator} 防 SSRF（仅公网 http/https、禁本机/私网地址），
+ * 且每跳建连前二次解析复检缓解 DNS rebinding（TOCTOU）；
  * 关闭 Jsoup 自动跳转，重定向手动跟随且每跳目标重新过校验，杜绝 30x 绕过；
  * 抓取失败不抛异常——错误信息作为 tool 结果回传，由 LLM 决定后续动作。
  */
@@ -101,6 +102,9 @@ public class WebPageFetchTool {
             URI current = uri;
             Document doc = null;
             for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+                // DNS rebinding 缓解：校验与建连间存在 TOCTOU 窗口（攻击域名先解析公网过审、
+                // 建连时换私网 IP），每跳建连前立即二次解析复检，把窗口压缩到毫秒级
+                current = SafeUrlValidator.validatePublicHttpUrl(current.toString(), "网页抓取");
                 Connection.Response response = Jsoup.connect(current.toString())
                         .followRedirects(false)
                         .timeout(TIMEOUT_MS)

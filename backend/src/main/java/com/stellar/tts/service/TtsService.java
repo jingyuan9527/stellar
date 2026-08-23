@@ -30,6 +30,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import com.stellar.infra.ExternalCallLogger;
+import com.stellar.infra.SharedHttpClient;
 
 /**
  * 语音合成服务，基于 Microsoft Edge 在线 TTS（WebSocket 协议）。
@@ -67,9 +68,7 @@ public class TtsService {
 
     private final ExternalCallLogger externalCallLogger;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * 合成语音，返回 MP3 字节数组。

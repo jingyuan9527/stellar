@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.FileConstants;
 import com.stellar.infra.SafeUrlValidator;
+import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.dto.AiVideoCreateDTO;
 import com.stellar.ai.dto.AiVideoHistoryQueryDTO;
 import com.stellar.ai.entity.AiTask;
@@ -56,10 +57,7 @@ public class AiVideoService {
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * 创建视频生成任务，返回 video_id 供后端 worker 轮询。同时本地落库。

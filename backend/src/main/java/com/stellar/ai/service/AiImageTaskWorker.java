@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.FileConstants;
 import com.stellar.infra.SafeUrlValidator;
+import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.entity.AiTask;
 import com.stellar.system.entity.SysFile;
 import com.stellar.ai.mapper.AiTaskMapper;
@@ -50,10 +51,7 @@ public class AiImageTaskWorker {
     private final ExternalCallLogger externalCallLogger;
     private final PlatformTransactionManager transactionManager;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .followRedirects(HttpClient.Redirect.NEVER)
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * 异步生成图片：调供应商 → 下载/解码 → 存 sys_file → 更新任务记录。

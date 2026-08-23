@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
+import com.stellar.infra.SharedHttpClient;
 import com.stellar.infra.WebUtils;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -40,9 +41,7 @@ public class AiTtsService {
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * AI 语音合成，返回 WAV 字节数组。

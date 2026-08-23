@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
+import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.dto.AiProviderDTO;
 import com.stellar.ai.entity.SysAiModel;
 import com.stellar.ai.entity.SysAiProvider;
@@ -47,9 +48,7 @@ public class AiProviderService {
     private final SysAiModelMapper modelMapper;
     private final ObjectMapper objectMapper;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * 查全部供应商（apiKey 脱敏），按 sort_order 升序。后台配置页首屏读，走 Spring Cache。

@@ -3,6 +3,7 @@ package com.stellar.ai.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.common.BusinessException;
+import com.stellar.infra.SharedHttpClient;
 import com.stellar.ai.vo.AiResolvedConfig;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,9 +34,7 @@ public class AiEmbeddingService {
     private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
 
-    private final HttpClient httpClient = HttpClient.newBuilder()
-            .connectTimeout(Duration.ofSeconds(10))
-            .build();
+    private final HttpClient httpClient = SharedHttpClient.CLIENT;
 
     /**
      * 单条文本向量化。modelId 为空用 EMBEDDING 默认模型。
