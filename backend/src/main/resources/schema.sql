@@ -526,6 +526,9 @@ COMMENT ON COLUMN memos_note.local_edited IS '正文是否本地已编辑未同�
 ALTER TABLE memos_note ADD COLUMN IF NOT EXISTS conflict SMALLINT DEFAULT 0;
 COMMENT ON COLUMN memos_note.conflict IS '是否与远端冲突待裁决: 0否 1是(自动同步跳过,由用户选以远端/以本地为准)';
 CREATE INDEX IF NOT EXISTS idx_memos_note_conflict ON memos_note (conflict);
+-- 备忘搜索 content/tags 走 LIKE '%kw%'，btree 无法命中；pg_trgm(trusted 扩展，库主可建) GIN 索引让关键词搜索避免全表扫
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS idx_memos_note_content_trgm ON memos_note USING gin (content gin_trgm_ops);
 
 -- 备忘同步状态：每次定时/手动「立即同步」落一条，用户可在备忘页查看；3 天前的记录由同步任务顺带清理
 CREATE TABLE IF NOT EXISTS memos_sync_log (

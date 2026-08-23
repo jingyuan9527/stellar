@@ -77,8 +77,11 @@ public class RedisConfig {
                 .serializeValuesWith(RedisSerializationContext.SerializationPair
                         .fromSerializer(valueSerializer))
                 .disableCachingNullValues();
+        // 短 TTL 档：统计类聚合查询，容忍秒级陈旧但表持续增长、全表聚合代价高
+        RedisCacheConfiguration shortTtl = config.entryTtl(Duration.ofSeconds(60));
         return RedisCacheManager.builder(factory)
                 .cacheDefaults(config)
+                .withCacheConfiguration("ai-usage-stats", shortTtl)
                 .build();
     }
 

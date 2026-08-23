@@ -7,6 +7,7 @@ import com.stellar.ai.mapper.SysAiUsageMapper;
 import com.stellar.ai.vo.AiUsageStatsVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -54,7 +55,10 @@ public class SysAiUsageService {
     /**
      * 统计：总 token、今日 token、调用次数、近 7 日趋势、按类型/供应商分组。
      * <p>全部走 SQL 聚合，避免全表加载到内存（线上 token 记录会到百万级）。
+     * <p>结果缓存 60s（{@code ai-usage-stats} 档）：总量类聚合无时间下界、表只增不减，
+     * 仪表盘每次打开都全表扫；统计场景容忍分钟内陈旧。
      */
+    @Cacheable(cacheNames = "ai-usage-stats")
     public AiUsageStatsVO stats() {
         AiUsageStatsVO vo = new AiUsageStatsVO();
         LocalDateTime todayStart = LocalDate.now().atStartOfDay();

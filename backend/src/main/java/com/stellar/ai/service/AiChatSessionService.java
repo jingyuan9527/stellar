@@ -108,11 +108,12 @@ public class AiChatSessionService {
         return mapWithUsername(result);
     }
 
+    /** 单次加载的消息条数上限：长会话只回显最近 N 条，防止大文本全量拉取拖垮接口。 */
+    private static final int MAX_MESSAGES_PER_LOAD = 500;
+
     public List<AiChatMessage> getMessages(Long sessionId) {
         checkOwnership(sessionId);
-        List<AiChatMessage> messages = messageMapper.selectList(new LambdaQueryWrapper<AiChatMessage>()
-                .eq(AiChatMessage::getSessionId, sessionId)
-                .orderByAsc(AiChatMessage::getCreateTime));
+        List<AiChatMessage> messages = selectLatestMessages(sessionId);
         fillFeedback(messages);
         return messages;
     }
@@ -140,9 +141,17 @@ public class AiChatSessionService {
      * 管理员查看任意会话消息（无归属校验，需登录鉴权）。
      */
     public List<AiChatMessage> getMessagesAdmin(Long sessionId) {
-        return messageMapper.selectList(new LambdaQueryWrapper<AiChatMessage>()
+        return selectLatestMessages(sessionId);
+    }
+
+    /** 取会话最近 N 条消息并按时间正序返回（倒序取 + 内存反转，避免无上限全量加载）。 */
+    private List<AiChatMessage> selectLatestMessages(Long sessionId) {
+        List<AiChatMessage> messages = messageMapper.selectList(new LambdaQueryWrapper<AiChatMessage>()
                 .eq(AiChatMessage::getSessionId, sessionId)
-                .orderByAsc(AiChatMessage::getCreateTime));
+                .orderByDesc(AiChatMessage::getCreateTime)
+                .last("LIMIT " + MAX_MESSAGES_PER_LOAD));
+        Collections.reverse(messages);
+        return messages;
     }
 
     public void updateSession(Long id, String title) {

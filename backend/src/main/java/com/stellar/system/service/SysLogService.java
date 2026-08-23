@@ -79,8 +79,11 @@ public class SysLogService {
         return sysLogMapper.selectById(id);
     }
 
+    private static final long MAX_EXPORT_ROWS = 50_000L;
+
+    /** 供导出用：无分页全量查询，但设行数上限，防止日志表增长后一次拉爆内存。 */
     public List<SysLog> list(SysLogQueryDTO query) {
-        return sysLogMapper.selectList(buildWrapper(query));
+        return sysLogMapper.selectList(buildWrapper(query).last("LIMIT " + MAX_EXPORT_ROWS));
     }
 
     private LambdaQueryWrapper<SysLog> buildWrapper(SysLogQueryDTO query) {
