@@ -33,7 +33,7 @@ Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与
 ```
 stellar/
 ├─ frontend/            # Vue3 前端（pnpm）
-│  ├─ nginx.conf        # SPA 托管 + /api /file 反代后端
+│  ├─ nginx.conf        # SPA 托管 + /api /evfile 反代后端
 │  └─ src/
 ├─ backend/             # Spring Boot 后端（Maven）
 │  ├─ src/main/resources/

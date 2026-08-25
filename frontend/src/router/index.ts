@@ -180,6 +180,38 @@ export const routes: RouteRecordRaw[] = [
         ],
       },
       {
+        path: 'shop',
+        name: 'Shop',
+        redirect: '/shop/products',
+        meta: { title: '虚拟商品', icon: 'cart', order: 8 },
+        children: [
+          {
+            path: 'products',
+            name: 'ShopProducts',
+            component: () => import('@/views/shop/products/index.vue'),
+            meta: { title: '商品浏览', icon: 'storefront', order: 1, requiresAuth: false, description: '虚拟商品浏览与下单' },
+          },
+          {
+            path: 'orders',
+            name: 'ShopOrders',
+            component: () => import('@/views/shop/orders/index.vue'),
+            meta: { title: '我的订单', icon: 'receipt', order: 2, description: '订单列表与卡密回看' },
+          },
+          {
+            path: 'consume',
+            name: 'ShopConsume',
+            component: () => import('@/views/shop/consume/index.vue'),
+            meta: { title: '卡密兑换', icon: 'key', order: 3, description: '前台自助兑换卡密' },
+          },
+          {
+            path: 'admin',
+            name: 'ShopAdmin',
+            component: () => import('@/views/shop/admin/index.vue'),
+            meta: { title: '商品管理', icon: 'settings', order: 4, description: '商品/卡密/订单/核销管理' },
+          },
+        ],
+      },
+      {
         path: 'memos',
         name: 'Memos',
         component: () => import('@/views/memos/index.vue'),

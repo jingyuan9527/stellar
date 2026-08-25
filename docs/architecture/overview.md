@@ -27,8 +27,8 @@ stellar/
 └─ README.md / RULES.md / AGENTS.md
 ```
 
-- 后端包：`com.stellar.{ai,tts,game,system,memos,dashboard}` + `infra` + 公共 `common/config/interceptor/aspect/protocol/port`
-- Mappers 扫描：`com.stellar.{ai,tts,game,system,memos}.mapper`
+- 后端包：`com.stellar.{ai,tts,game,system,memos,shop,dashboard}` + `infra` + 公共 `common/config/interceptor/aspect/protocol/port`
+- Mappers 扫描：`com.stellar.{ai,tts,game,system,memos,shop}.mapper`
 - 前后端独立进程，无根构建
 
 ## 导航结构（阶段12后）
@@ -36,6 +36,7 @@ stellar/
 - `AI创作 /ai` (3)：`/ai/create`（聊天/文案/图片/视频/TTS → redirect `/ai/chat`）+ `/ai/manage`（模板/会话/记忆/知识库/人设/RAG评估/AI配置 → redirect `/ai/template`），子路由绝对路径
 - `实用工具 /tools` (5)：封面工具/JSON 格式化
 - `游戏 /game` (6)：数学游戏/神奇海螺/海螺管理
+- `虚拟商品 /shop` (8)：商品浏览（游客）/ 我的订单（卡密回看）/ 卡密兑换 / 商品订单兑换管理（admin）
 - `Memos 管理 /memos` (7)：备份 + AI 打标签 + 写回 + 本地编辑/冲突裁决
 - `系统管理 /system` (99)：账号安全/日志/游客访问配置/个人主页/文件管理/系统监控
 

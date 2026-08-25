@@ -490,6 +490,35 @@ SELECT 'memo_tag_prompt',
        'AI 打标签提示词模板(含 {{content}} 占位符)', NOW(), NOW()
 WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'memo_tag_prompt');
 
+-- 商城邮件/管理配置 → sys_setting（页面可配，热加载）
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.enabled', 'false', '商城邮件交付开关(true=SMTP真发 false=仅日志)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.enabled');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.admin.users', 'admin', '商城管理员用户名(逗号分隔)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.admin.users');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.host', 'smtp.qq.com', 'SMTP服务器地址', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.host');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.port', '465', 'SMTP端口(常用: 465/SSL, 587/STARTTLS)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.port');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.username', '', 'SMTP发件人账号(如 xxx@qq.com)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.username');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.password', '', 'SMTP授权码(非登录密码，QQ邮箱在 设置→账户→POP3 开启后获取)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.password');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'shop.mail.ssl', 'true', 'SMTP SSL开关(true=465端口 false=587端口)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.ssl');
+
 -- ===== 备忘同步（Memos 笔记备份 + AI 打标签）=====
 -- 全量拉取 memo.booksy.cf 笔记备份到本地；远端删除 → 本地标记删除；AI 标签写回远端(content 追加 #标签)。
 CREATE TABLE IF NOT EXISTS memos_note (
@@ -836,3 +865,104 @@ COMMENT ON COLUMN ai_task.duration_ms IS '耗时(毫秒)';
 COMMENT ON COLUMN ai_task.deleted IS '逻辑删除: 0未删 1已删';
 CREATE INDEX IF NOT EXISTS idx_ai_task_type_subject ON ai_task (task_type, subject_type, subject_id, request_time DESC);
 CREATE INDEX IF NOT EXISTS idx_ai_task_request_time ON ai_task (request_time DESC);
+
+-- ============================================================
+-- 虚拟商品下单核销 + 卡密自动交付系统（独立 shop 模块）
+-- 学习「下单→支付→交付→核销」全流程搭建，登录下单，游客可浏览商品
+-- 状态机：待支付0 →(admin标已支付)→ 已交付1 →(兑换/登记核销)→ 已核销2；待支付0 →(admin取消)→ 已取消3
+-- ============================================================
+
+-- 商品表
+CREATE TABLE IF NOT EXISTS shop_product (
+    id          BIGSERIAL PRIMARY KEY,
+    name        VARCHAR(128)    NOT NULL,
+    icon        VARCHAR(500)    DEFAULT '',
+    description TEXT,
+    price       NUMERIC(12,2)   NOT NULL DEFAULT 0,
+    status      SMALLINT        NOT NULL DEFAULT 1,
+    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  shop_product IS '虚拟商品表';
+COMMENT ON COLUMN shop_product.id IS '主键';
+COMMENT ON COLUMN shop_product.name IS '商品名';
+COMMENT ON COLUMN shop_product.icon IS '图标URL';
+COMMENT ON COLUMN shop_product.description IS '商品描述';
+COMMENT ON COLUMN shop_product.price IS '单价';
+COMMENT ON COLUMN shop_product.status IS '状态: 1上架 0下架';
+COMMENT ON COLUMN shop_product.create_time IS '创建时间';
+COMMENT ON COLUMN shop_product.update_time IS '更新时间';
+
+CREATE INDEX IF NOT EXISTS idx_shop_product_status ON shop_product (status);
+
+-- 卡密钥表（库存池，下单交付时原子取一条未售）
+CREATE TABLE IF NOT EXISTS shop_card_key (
+    id          BIGSERIAL PRIMARY KEY,
+    product_id  BIGINT      NOT NULL,
+    card_no     VARCHAR(255) NOT NULL,
+    status      SMALLINT    NOT NULL DEFAULT 0,
+    order_id    BIGINT,
+    create_time TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (product_id, card_no)
+);
+COMMENT ON TABLE  shop_card_key IS '卡密钥库存池';
+COMMENT ON COLUMN shop_card_key.id IS '主键';
+COMMENT ON COLUMN shop_card_key.product_id IS '商品ID';
+COMMENT ON COLUMN shop_card_key.card_no IS '卡密钥值(核心交付物)';
+COMMENT ON COLUMN shop_card_key.status IS '状态: 0未售 1已售已交付 2已核销';
+COMMENT ON COLUMN shop_card_key.order_id IS '售出后绑定的订单ID';
+COMMENT ON COLUMN shop_card_key.create_time IS '导入时间';
+COMMENT ON COLUMN shop_card_key.product_id IS '商品ID';
+
+CREATE INDEX IF NOT EXISTS idx_shop_card_key_product ON shop_card_key (product_id, status);
+CREATE INDEX IF NOT EXISTS idx_shop_card_key_order ON shop_card_key (order_id);
+
+-- 订单表
+CREATE TABLE IF NOT EXISTS shop_order (
+    id           BIGSERIAL PRIMARY KEY,
+    order_no     VARCHAR(32)    NOT NULL,
+    user_id      BIGINT         NOT NULL,
+    buyer_email  VARCHAR(255)   NOT NULL,
+    product_id   BIGINT         NOT NULL,
+    amount       NUMERIC(12,2)  NOT NULL DEFAULT 0,
+    status       SMALLINT       NOT NULL DEFAULT 0,
+    card_key_id  BIGINT,
+    paid_at      TIMESTAMP,
+    create_time  TIMESTAMP      DEFAULT CURRENT_TIMESTAMP,
+    update_time  TIMESTAMP      DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  shop_order IS '订单表';
+COMMENT ON COLUMN shop_order.id IS '主键';
+COMMENT ON COLUMN shop_order.order_no IS '订单号(展示用，插入前生成,格式SO+时间戳+随机)';
+COMMENT ON COLUMN shop_order.user_id IS '下单用户ID';
+COMMENT ON COLUMN shop_order.buyer_email IS '下单时填写的买家邮箱(交付主渠道)';
+COMMENT ON COLUMN shop_order.product_id IS '商品ID';
+COMMENT ON COLUMN shop_order.amount IS '订单金额';
+COMMENT ON COLUMN shop_order.status IS '状态: 0待支付 1已交付 2已核销 3已取消';
+COMMENT ON COLUMN shop_order.card_key_id IS '交付的卡密钥ID';
+COMMENT ON COLUMN shop_order.paid_at IS '交付时间(标已支付时刻)';
+COMMENT ON COLUMN shop_order.create_time IS '下单时间';
+COMMENT ON COLUMN shop_order.update_time IS '更新时间';
+
+CREATE INDEX IF NOT EXISTS idx_shop_order_user ON shop_order (user_id, create_time DESC);
+CREATE INDEX IF NOT EXISTS idx_shop_order_status ON shop_order (status);
+
+-- 兑换/核销单据表（买家前台兑换 或 后台兜底登记，含所得说明）
+CREATE TABLE IF NOT EXISTS shop_consume (
+    id            BIGSERIAL PRIMARY KEY,
+    order_id      BIGINT      NOT NULL,
+    card_key_id   BIGINT      NOT NULL,
+    exchange_note VARCHAR(512) DEFAULT '',
+    operator_id   BIGINT,
+    create_time   TIMESTAMP   DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  shop_consume IS '兑换核销单据表';
+COMMENT ON COLUMN shop_consume.id IS '主键';
+COMMENT ON COLUMN shop_consume.order_id IS '订单ID';
+COMMENT ON COLUMN shop_consume.card_key_id IS '卡密钥ID';
+COMMENT ON COLUMN shop_consume.exchange_note IS '兑换所得说明(买家前台填 或 后台登记填)';
+COMMENT ON COLUMN shop_consume.operator_id IS '登记人ID(前台兑换为买家, 后台登记为admin)';
+COMMENT ON COLUMN shop_consume.create_time IS '核销时间';
+
+CREATE INDEX IF NOT EXISTS idx_shop_consume_order ON shop_consume (order_id);
+CREATE INDEX IF NOT EXISTS idx_shop_consume_card ON shop_consume (card_key_id);

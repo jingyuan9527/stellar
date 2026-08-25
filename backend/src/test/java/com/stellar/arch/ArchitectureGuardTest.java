@@ -23,7 +23,7 @@ class ArchitectureGuardTest {
     private static final String[] FEATURE_MODULES = {
             "com.stellar.ai..", "com.stellar.memos..", "com.stellar.system..",
             "com.stellar.tts..", "com.stellar.game..", "com.stellar.monitor..",
-            "com.stellar.dashboard.."};
+            "com.stellar.dashboard..", "com.stellar.shop.."};
 
     @ArchTest
     static final ArchRule infraMustNotDependOnFeatures = noClasses()
@@ -45,6 +45,9 @@ class ArchitectureGuardTest {
 
     @ArchTest
     static final ArchRule gameMapperOnlyOwnModule = onlyOwnModuleMayUse("com.stellar.game.mapper..", "com.stellar.game..");
+
+    @ArchTest
+    static final ArchRule shopMapperOnlyOwnModule = onlyOwnModuleMayUse("com.stellar.shop.mapper..", "com.stellar.shop..");
 
     private static ArchRule onlyOwnModuleMayUse(String mapperPackage, String ownModulePackage) {
         return noClasses()

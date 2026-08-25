@@ -646,7 +646,7 @@ export interface MonitorOverview {
     youngGcTimeMs: number
     fullGcCount: number
     fullGcTimeMs: number
-threadActive: number
+    threadActive: number
     threadDaemon: number
     threadPeak: number
     loadedClasses: number
@@ -693,4 +693,72 @@ threadActive: number
     status: string
     components: Record<string, string>
   }
+}
+
+// ===== 虚拟商品模块（shop）=====
+
+export interface ShopProduct {
+  id: number
+  name: string
+  icon: string | null
+  description: string | null
+  price: string
+  status: number
+  stock: number
+}
+
+export interface ShopProductSave {
+  name: string
+  icon?: string
+  description?: string
+  price: number
+  status: number
+}
+
+export interface ShopOrderVo {
+  id: number
+  orderNo: string
+  productId: number
+  productName: string | null
+  buyerEmail: string
+  status: number
+  cardNo: string | null
+  paidAt: string | null
+  createTime: string
+}
+
+export interface ShopOrderCreate {
+  productId: number
+  buyerEmail: string
+}
+
+export interface ShopConsumeVo {
+  id: number
+  orderId: number
+  orderNo: string | null
+  cardKeyId: number
+  exchangeNote: string | null
+  operatorId: number | null
+  operatorName: string | null
+  createTime: string
+}
+
+export interface ShopConsumeDto {
+  cardNo: string
+  exchangeNote?: string
+}
+
+export interface ShopAdminConsumeDto {
+  orderId: number
+  exchangeNote?: string
+}
+
+export interface ShopMailConfigVO {
+  mailEnabled: boolean
+  adminUsers: string
+  mailHost: string
+  mailPort: number
+  mailUsername: string
+  mailPassword: string
+  mailSsl: boolean
 }
