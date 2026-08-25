@@ -220,7 +220,6 @@ onMounted(loadData)
         </template>
       </NDataTable>
     </NCard>
-    </NCard>
 
     <NModal
       v-model:show="showCreate"
