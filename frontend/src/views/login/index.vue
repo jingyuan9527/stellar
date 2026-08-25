@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, reactive } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { NCard, NForm, NFormItem, NInput, NButton, NCheckbox, NIcon, useMessage } from 'naive-ui'
+import { NCard, NForm, NFormItem, NInput, NButton, NIcon, useMessage } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { iconMap } from '@/utils/icons'
@@ -13,8 +13,6 @@ const authStore = useAuthStore()
 
 const formRef = ref<FormInst | null>(null)
 const loading = ref(false)
-// 「记住我 / 找回密码」为 UI 占位，后端暂无对应能力，交互不接通
-const rememberMe = ref(false)
 
 const form = reactive({
   username: '',
@@ -91,7 +89,8 @@ async function handleLogin(e: Event) {
           </NInput>
         </NFormItem>
         <div class="login-extra">
-          <NCheckbox v-model:checked="rememberMe">记住我</NCheckbox>
+          <RouterLink to="/register" class="login-link">注册账号</RouterLink>
+          <RouterLink to="/forgot-password" class="login-link">忘记密码？</RouterLink>
         </div>
         <NButton
           type="primary"
@@ -161,6 +160,16 @@ async function handleLogin(e: Event) {
   align-items: center;
   justify-content: space-between;
   margin-bottom: var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+.login-link {
+  color: var(--c-brand);
+  text-decoration: none;
+}
+
+.login-link:hover {
+  text-decoration: underline;
 }
 
 .login-header {

@@ -1,5 +1,6 @@
 package com.stellar.shop.service;
 
+import com.stellar.infra.EmailGateway;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.mail.SimpleMailMessage;
@@ -11,15 +12,21 @@ import org.springframework.stereotype.Service;
  * <p>开关关闭（默认）时走日志模式，便于本地无 SMTP 凭据时完整走通流程；
  * 开关打开且 SMTP 配置完整后自动切换为真实发送。
  * 发送失败内部捕获并记日志，不向上抛，避免影响下单/交付主流程。
+ * 同时作为 {@link EmailGateway} 的注册实现，供认证等模块经缝调用。
  *
  * @author stellar
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-public class SmtpEmailSender implements EmailSender {
+public class SmtpEmailSender implements EmailSender, EmailGateway {
 
     private final ShopMailConfigService mailConfigService;
+
+    @Override
+    public boolean isEnabled() {
+        return mailConfigService.isMailEnabled();
+    }
 
     @Override
     public void send(String to, String subject, String body) {

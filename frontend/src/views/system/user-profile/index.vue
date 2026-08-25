@@ -1,13 +1,43 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { NCard, NDescriptions, NDescriptionsItem, NAvatar, NTag } from 'naive-ui'
+import { computed, ref } from 'vue'
+import { NButton, NCard, NDescriptions, NDescriptionsItem, NAvatar, NInput, NTag, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { useThemeStore } from '@/store/theme'
+import { bindEmail, getUserInfo } from '@/api/user'
 import { formatTime } from '@/utils/format'
 
+const message = useMessage()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
 const user = computed(() => authStore.userInfo)
+
+// 邮箱绑定：找回密码的收件地址，老账号由此补录
+const emailDraft = ref('')
+const savingEmail = ref(false)
+
+async function saveEmail() {
+  const email = emailDraft.value.trim()
+  if (!email) {
+    message.warning('请输入邮箱')
+    return
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    message.warning('邮箱格式不正确')
+    return
+  }
+  savingEmail.value = true
+  try {
+    await bindEmail(email)
+    // 刷新本地用户信息，让页面立即显示新邮箱
+    authStore.userInfo = await getUserInfo()
+    emailDraft.value = ''
+    message.success('邮箱已保存')
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    savingEmail.value = false
+  }
+}
 </script>
 
 <template>
@@ -38,6 +68,25 @@ const user = computed(() => authStore.userInfo)
         <NDescriptionsItem label="更新时间">{{ formatTime(user?.updateTime) }}</NDescriptionsItem>
       </NDescriptions>
     </NCard>
+
+    <NCard title="绑定邮箱" :bordered="false">
+      <div class="email-row">
+        <div class="email-current">
+          当前邮箱：
+          <span v-if="user?.email" class="email-value">{{ user.email }}</span>
+          <NTag v-else size="small" type="warning">未绑定（无法自助找回密码）</NTag>
+        </div>
+        <div class="email-edit">
+          <NInput
+            v-model:value="emailDraft"
+            :placeholder="user?.email ? '输入新邮箱' : '输入要绑定的邮箱'"
+            clearable
+            @keyup.enter="saveEmail"
+          />
+          <NButton type="primary" :loading="savingEmail" @click="saveEmail">保存</NButton>
+        </div>
+      </div>
+    </NCard>
   </div>
 </template>
 
@@ -62,5 +111,32 @@ const user = computed(() => authStore.userInfo)
 
 .profile-name h3 {
   margin: 0;
+}
+
+.email-row {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.email-current {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+}
+
+.email-value {
+  color: var(--c-text-1);
+}
+
+.email-edit {
+  display: flex;
+  gap: var(--sp-3);
+  max-width: 420px;
+}
+
+@media (max-width: 768px) {
+  .email-edit {
+    max-width: none;
+  }
 }
 </style>

@@ -13,6 +13,18 @@ export const routes: RouteRecordRaw[] = [
     meta: { title: '登录', requiresAuth: false },
   },
   {
+    path: '/register',
+    name: 'Register',
+    component: () => import('@/views/register/index.vue'),
+    meta: { title: '注册', requiresAuth: false },
+  },
+  {
+    path: '/forgot-password',
+    name: 'ForgotPassword',
+    component: () => import('@/views/forgot-password/index.vue'),
+    meta: { title: '找回密码', requiresAuth: false, hidden: true },
+  },
+  {
     path: '/',
     name: 'Root',
     component: Layout,
@@ -265,6 +277,12 @@ export const routes: RouteRecordRaw[] = [
             name: 'SystemMonitor',
             component: () => import('@/views/system/monitor/index.vue'),
             meta: { title: '系统监控', icon: 'pulse', order: 6 },
+          },
+          {
+            path: 'users',
+            name: 'SystemUsers',
+            component: () => import('@/views/system/user/index.vue'),
+            meta: { title: '用户管理', icon: 'personAdd', order: 7 },
           },
         ],
       },

@@ -4,6 +4,7 @@ CREATE TABLE IF NOT EXISTS sys_user (
     password             VARCHAR(128) NOT NULL,
     nickname             VARCHAR(64),
     avatar               VARCHAR(255),
+    email                VARCHAR(128),
     status               SMALLINT     DEFAULT 1,
     must_change_password SMALLINT     DEFAULT 0,
     deleted              SMALLINT     DEFAULT 0,
@@ -14,12 +15,16 @@ CREATE TABLE IF NOT EXISTS sys_user (
 -- 老库补列（幂等）：S3 首次登录强制改密标记，已有账号保持 0 不强制
 ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS must_change_password SMALLINT DEFAULT 0;
 
+-- 老库补列（幂等）：邮箱（注册填写/自助绑定），用于邮箱验证码找回密码
+ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS email VARCHAR(128);
+
 COMMENT ON TABLE  sys_user IS '系统用户表';
 COMMENT ON COLUMN sys_user.id IS '主键';
 COMMENT ON COLUMN sys_user.username IS '用户名';
 COMMENT ON COLUMN sys_user.password IS '密码(BCrypt)';
 COMMENT ON COLUMN sys_user.nickname IS '昵称';
 COMMENT ON COLUMN sys_user.avatar IS '头像URL';
+COMMENT ON COLUMN sys_user.email IS '邮箱(注册填写/自助绑定，用于验证码找回密码)';
 COMMENT ON COLUMN sys_user.status IS '状态: 0禁用 1启用';
 COMMENT ON COLUMN sys_user.must_change_password IS '是否强制改密: 0否 1是（默认口令首次登录后强制改密）';
 COMMENT ON COLUMN sys_user.deleted IS '逻辑删除: 0未删 1已删';
@@ -518,6 +523,15 @@ WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.passw
 INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
 SELECT 'shop.mail.ssl', 'true', 'SMTP SSL开关(true=465端口 false=587端口)', NOW(), NOW()
 WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'shop.mail.ssl');
+
+-- 注册/用户管理配置 → sys_setting（页面可改，热加载）
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'system.register.enabled', 'true', '开放注册开关(true=允许自助注册 false=关闭注册入口)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'system.register.enabled');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'system.user.init-password', 'Stellar@123456', '用户初始密码(admin建号/重置密码的默认口令，登录后强制修改)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'system.user.init-password');
 
 -- ===== 备忘同步（Memos 笔记备份 + AI 打标签）=====
 -- 全量拉取 memo.booksy.cf 笔记备份到本地；远端删除 → 本地标记删除；AI 标签写回远端(content 追加 #标签)。

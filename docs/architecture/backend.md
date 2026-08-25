@@ -4,6 +4,10 @@
 
 Sa-Token `Authorization: Bearer`，`AuthInterceptor` 默认全拦仅 `@PublicAccess` 放行，未登录 401。`excludePathPatterns`：`/auth/login /error /actuator/health`。登录爆破：`stellar:login-attempt:{ip}` + `stellar:login-fail:{username}`。首登强制改密：`must_change_password` + 会话 `mustChangePassword` 硬阻断，仅放行改密/用户信息/登出。会话 7 天绝对有效期。
 
+自助注册：`POST /auth/register`（`@PublicAccess` + 单日 IP 限流 10），开关 `sys_setting system.register.enabled`（默认开，热生效）；用户名唯一按含逻辑删除行口径查（username 有 UNIQUE 约束软删不释放），邮箱在用账号内唯一；`sys_user.email` 注册必填/老账号经 `POST /user/email` 补绑。找回密码：`POST /auth/forgot-password/code|reset`（`@PublicAccess`+限流），验证码 6 位 Redis 10 分钟有效、发码冷却 60s、验证失败 5 次作废；邮件走 `infra.EmailGateway` 缝（`SmtpEmailSender` 实现，未启用直接拒绝不静默丢码），重置成功踢全部会话并清失败锁定。
+
+用户管理：`POST /user/create`（密码留空用 `system.user.init-password` 并强制首登改密）、`PUT /user/{id}/status/{status}`（禁用踢会话）、`POST /user/{id}/reset-password`（重置为初始口令+强制改密，明文一次性返回）、`DELETE /user/{id}`（逻辑删）——均 `@AdminOnly`；不能操作自己，最后一个可用管理员禁删禁停（防管理入口自锁）。前端 `/system/users` 管理页 + 登录页注册/忘记密码入口 + `/register`、`/forgot-password` 公开页。
+
 ## Redis
 
 Lettuce + `sa-token-redis-jackson` + Spring Cache。`RedisConfig`：`RedisTemplate` JSON + `RedisCacheManager` 前缀 `stellar:`，关 `defaultTyping`（防 gadget），旧格式存量条目已随 TTL 自然过期（一次性启动清理类已移除）。pub/sub：`stellar:ai:notify` / `stellar:cache:invalidate` 用类级 `Jackson2JsonRedisSerializer`。`CacheConstants` 统一前缀；`@Cacheable` 返回 `List` 需 `collect(Collectors.toList())`。落点：`dict / menu-visibility / profile-project / ai-model / ai-provider / setting`。
@@ -30,7 +34,7 @@ Lettuce + `sa-token-redis-jackson` + Spring Cache。`RedisConfig`：`RedisTempla
 - IP 解析：`WebUtils.getClientIp` 唯一实现，仅当 remoteAddr 命中可信代理白名单（`stellar.security.trusted-proxies`，精确 IP 或 IPv4 CIDR）才采信 XFF/X-Real-IP，防伪造头绕过限流
 - CORS：`stellar.cors.allowed-origins` 显式域名白名单（逗号分隔，凭据型跨域禁止通配，启动时校验）
 - 游戏/海螺/健康/备忘/Memos/Webhook/监控/TTS：见源码分包 `com.stellar.{ai,tts,game,system,memos,monitor,infra,dashboard}`，`ai_task` 统一历史，`WebUtils.getClientIp` 唯一 IP 解析
-- 虚拟商品 `com.stellar.shop`：下单→支付→交付→核销全流程学习模块。四表 `shop_product/shop_card_key/shop_order/shop_consume`。下单（登录+表单邮箱）建待支付订单，admin `POST /shop/order/{id}/mark-paid` 模拟支付网关 = 交付触发点：事务内 `FOR UPDATE` 原子取一条未售卡密绑定订单置已交付（下单不预扣库存，交付才扣，防两个订单撞卡）；前台 `POST /shop/consume/mine` 自助兑换或 admin `POST /shop/consume/admin` 兜底登记核销 → 卡密置已核销+订单置已核销（Q10 状态机：0待支付→1已交付→2已核销；0→3已取消）。邮件：`EmailSender` 缝 + `SmtpEmailSender`（真发，凭据 `application-local.yml` `spring.mail.*`，gitignored）默认 `LogEmailSender` 日志占位，`stellar.shop.mail-enabled` 切换；两封=下单确认+交付含卡密，邮件为主交付渠道订单详情回看备份。权限：`@AdminOnly` 切面按 `stellar.shop.admin-users`（默认 admin，逗号分隔可配置）校验登录名，游客/非 admin 403。游客浏览商品 `GET /shop/product/on-shelf` 受 IP 限流。
+- 虚拟商品 `com.stellar.shop`：下单→支付→交付→核销全流程学习模块。四表 `shop_product/shop_card_key/shop_order/shop_consume`。下单（登录+表单邮箱）建待支付订单，admin `POST /shop/order/{id}/mark-paid` 模拟支付网关 = 交付触发点：事务内 `FOR UPDATE` 原子取一条未售卡密绑定订单置已交付（下单不预扣库存，交付才扣，防两个订单撞卡）；前台 `POST /shop/consume/mine` 自助兑换或 admin `POST /shop/consume/admin` 兜底登记核销 → 卡密置已核销+订单置已核销（Q10 状态机：0待支付→1已交付→2已核销；0→3已取消）。邮件：`EmailSender` 缝 + `SmtpEmailSender` 唯一实现（开关关=日志兜底，开且发件人非空=真发，From 必须等于 SMTP 授权账号），SMTP/管理员名单页面可配存 `sys_setting shop.mail.*` 热加载；两封=下单确认+交付含卡密（支持已交付订单补发）。权限：`@AdminOnly` 切面按 `sys_setting shop.admin.users`（默认 admin）热读校验。游客浏览商品 `GET /shop/product/on-shelf` 受 IP 限流。
 - 模块依赖方向（单向，禁环）：`infra` 不依赖任何特性模块；特性模块间经 service/端口缝访问（如 `ai→tts` 走 `tts.port`、RAG 外部检索走 `ExternalRetriever` 缝），不直连他模块 Mapper；`dashboard` 为聚合包可依赖各特性模块；跨模块文件落库走 `FileService.create/deleteById`
 - Memos：验签在 infra `HmacWebhookVerifier` + `MemosWebhookGuard`（去重），同步互斥 `RedisMutex`，状态记录 `MemosSyncLogStore`，标签文本处理 `MemosTagCodec`；AI 打标签经 `AiAgentLoopService` + `WebPageFetchTool`（fetch_url）支持链接笔记先抓网页再打标，模型不支持 tools 自动降级纯文本。冲突裁决：本地可编辑正文（`local_edited=1` 待同步，`PUT /memos/note/{id}/content`）；拉取合并时若远端也有更新 → 置 `conflict=1` 跳过自动覆盖（定时/webhook 同样跳过），用户经 `GET /memos/conflicts` + `POST /memos/conflict/resolve` 逐条/批量选「以本地为准」（正文+缺失标签写回覆盖远端）或「以远端为准」（GetMemo 拉取最新覆盖本地）后恢复同步；列表行对有分歧的笔记（待写回/本地编辑/冲突）另提供单条 `POST /memos/note/{id}/apply-remote` 以远端为准（丢弃全部本地标签与未同步编辑）
 

@@ -5,14 +5,18 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.SecurityConstants;
+import com.stellar.infra.EmailGateway;
 import com.stellar.system.dto.LoginRequest;
 import com.stellar.system.dto.LoginResult;
+import com.stellar.system.dto.PwdResetByCodeRequest;
+import com.stellar.system.dto.RegisterRequest;
 import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysUserMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -20,13 +24,16 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.time.Duration;
+
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
  * {@link AuthService} 单测：登录的三种失败分支（用户不存在/密码错/禁用）、成功登录拿 token、
- * 爆破防护（IP 尝试窗口超限 / 账号失败锁定 / 失败计数 / 成功清空计数）、登出。
+ * 爆破防护（IP 尝试窗口超限 / 账号失败锁定 / 失败计数 / 成功清空计数）、登出、
+ * 注册（开关/重名/成功）、邮箱验证码找回密码（发码冷却/验码失败/重置成功）。
  * 登录态用 MockedStatic 模拟 StpUtil；Redis 用 mock StringRedisTemplate。
  */
 @ExtendWith(MockitoExtension.class)
@@ -42,6 +49,10 @@ class AuthServiceTest {
     ValueOperations<String, String> valueOps;
     @Mock
     HttpServletRequest httpRequest;
+    @Mock
+    EmailGateway emailGateway;
+    @Mock
+    SysSettingService settingService;
 
     AuthService service;
 
@@ -51,7 +62,8 @@ class AuthServiceTest {
         lenient().when(stringRedisTemplate.opsForValue()).thenReturn(valueOps);
         lenient().when(httpRequest.getRemoteAddr()).thenReturn("1.2.3.4");
         // WebUtils：X-Forwarded-For / X-Real-IP 为 null（mock 默认），走 getRemoteAddr
-        service = new AuthService(sysUserMapper, passwordEncoder, stringRedisTemplate);
+        service = new AuthService(sysUserMapper, passwordEncoder, stringRedisTemplate,
+                emailGateway, settingService);
     }
 
     private SysUser user(Long id, String username, String password, Integer status) {
@@ -160,5 +172,177 @@ class AuthServiceTest {
             service.logout();
             stp.verify(StpUtil::logout);
         }
+    }
+
+    // ---------- 注册 ----------
+
+    private RegisterRequest regReq(String username, String email) {
+        RegisterRequest r = new RegisterRequest();
+        r.setUsername(username);
+        r.setPassword("pass123");
+        r.setEmail(email);
+        return r;
+    }
+
+    @Test
+    void register_未开放注册_拒绝() {
+        when(settingService.getAsBoolean(AuthService.KEY_REGISTER_ENABLED, true)).thenReturn(false);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.register(regReq("neo", "neo@x.com"), httpRequest));
+        assertTrue(e.getMessage().contains("未开放注册"));
+        verify(sysUserMapper, never()).insert(any(SysUser.class));
+    }
+
+    @Test
+    void register_用户名占用_拒绝() {
+        when(settingService.getAsBoolean(AuthService.KEY_REGISTER_ENABLED, true)).thenReturn(true);
+        when(sysUserMapper.countByUsernameIncludeDeleted("neo")).thenReturn(1);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.register(regReq("neo", "neo@x.com"), httpRequest));
+        assertTrue(e.getMessage().contains("用户名已被占用"));
+    }
+
+    @Test
+    void register_邮箱被绑_拒绝() {
+        when(settingService.getAsBoolean(AuthService.KEY_REGISTER_ENABLED, true)).thenReturn(true);
+        when(sysUserMapper.countByUsernameIncludeDeleted("neo")).thenReturn(0);
+        when(sysUserMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.register(regReq("neo", "dup@x.com"), httpRequest));
+        assertTrue(e.getMessage().contains("邮箱已被绑定"));
+    }
+
+    @Test
+    void register_成功_BCrypt落库且默认启用() {
+        when(settingService.getAsBoolean(AuthService.KEY_REGISTER_ENABLED, true)).thenReturn(true);
+        when(sysUserMapper.countByUsernameIncludeDeleted("neo")).thenReturn(0);
+        when(sysUserMapper.selectCount(any(Wrapper.class))).thenReturn(0L);
+        when(passwordEncoder.encode("pass123")).thenReturn("bc-hash");
+
+        service.register(regReq("neo", "neo@x.com"), httpRequest);
+
+        ArgumentCaptor<SysUser> cap = ArgumentCaptor.forClass(SysUser.class);
+        verify(sysUserMapper).insert(cap.capture());
+        assertEquals("neo", cap.getValue().getUsername());
+        assertEquals("bc-hash", cap.getValue().getPassword());
+        assertEquals("neo@x.com", cap.getValue().getEmail());
+        assertEquals(Integer.valueOf(1), cap.getValue().getStatus());
+        assertEquals(Integer.valueOf(0), cap.getValue().getMustChangePassword());
+    }
+
+    // ---------- 邮箱验证码找回密码 ----------
+
+    private PwdResetByCodeRequest resetReq(String username, String code) {
+        PwdResetByCodeRequest r = new PwdResetByCodeRequest();
+        r.setUsername(username);
+        r.setCode(code);
+        r.setNewPassword("newpass1");
+        return r;
+    }
+
+    @Test
+    void sendCode_用户不存在_抛() {
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(null);
+        assertThrows(BusinessException.class, () -> service.sendPasswordResetCode("ghost"));
+        verify(emailGateway, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void sendCode_未绑邮箱_抛() {
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(user(1L, "neo", "h", 1));
+        assertThrows(BusinessException.class, () -> service.sendPasswordResetCode("neo"));
+        verify(emailGateway, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void sendCode_冷却中_抛频繁() {
+        SysUser u = user(1L, "neo", "h", 1);
+        u.setEmail("neo@x.com");
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(u);
+        when(stringRedisTemplate.opsForValue()
+                .setIfAbsent(eq(AuthService.PWD_CODE_SENT_PREFIX + "neo"), eq("1"), any(Duration.class)))
+                .thenReturn(false);
+
+        BusinessException e = assertThrows(BusinessException.class, () -> service.sendPasswordResetCode("neo"));
+        assertTrue(e.getMessage().contains("频繁"));
+    }
+
+    @Test
+    void sendCode_邮件服务未启用_抛且不发送() {
+        SysUser u = user(1L, "neo", "h", 1);
+        u.setEmail("neo@x.com");
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(u);
+        when(stringRedisTemplate.opsForValue()
+                .setIfAbsent(eq(AuthService.PWD_CODE_SENT_PREFIX + "neo"), eq("1"), any(Duration.class)))
+                .thenReturn(true);
+        when(emailGateway.isEnabled()).thenReturn(false);
+
+        assertThrows(BusinessException.class, () -> service.sendPasswordResetCode("neo"));
+        verify(valueOps).set(eq(AuthService.PWD_CODE_PREFIX + "neo"), anyString(), any(Duration.class));
+        verify(emailGateway, never()).send(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    void sendCode_成功_写入Redis并发邮件() {
+        SysUser u = user(1L, "neo", "h", 1);
+        u.setEmail("neo@x.com");
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(u);
+        when(stringRedisTemplate.opsForValue()
+                .setIfAbsent(eq(AuthService.PWD_CODE_SENT_PREFIX + "neo"), eq("1"), any(Duration.class)))
+                .thenReturn(true);
+        when(emailGateway.isEnabled()).thenReturn(true);
+
+        service.sendPasswordResetCode("neo");
+
+        verify(valueOps).set(eq(AuthService.PWD_CODE_PREFIX + "neo"), matches("\\d{6}"),
+                eq(Duration.ofMinutes(10)));
+        verify(emailGateway).send(eq("neo@x.com"), contains("验证码"), contains("分钟内有效"));
+    }
+
+    @Test
+    void resetByCode_验证码不匹配_计失败并抛() {
+        when(valueOps.increment(AuthService.PWD_CODE_FAIL_PREFIX + "neo")).thenReturn(1L);
+        when(stringRedisTemplate.expire(anyString(), any(Duration.class))).thenReturn(true);
+        when(valueOps.get(AuthService.PWD_CODE_PREFIX + "neo")).thenReturn("111111");
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.resetPasswordByCode(resetReq("neo", "222222")));
+        assertTrue(e.getMessage().contains("验证码错误"));
+        verify(sysUserMapper, never()).updateById(any(SysUser.class));
+    }
+
+    @Test
+    void resetByCode_失败超限_作废验证码() {
+        when(valueOps.increment(AuthService.PWD_CODE_FAIL_PREFIX + "neo")).thenReturn(6L);
+
+        BusinessException e = assertThrows(BusinessException.class,
+                () -> service.resetPasswordByCode(resetReq("neo", "111111")));
+        assertTrue(e.getMessage().contains("次数过多"));
+        verify(stringRedisTemplate).delete(AuthService.PWD_CODE_PREFIX + "neo");
+    }
+
+    @Test
+    void resetByCode_成功_改密踢会话并清计数() {
+        when(valueOps.increment(AuthService.PWD_CODE_FAIL_PREFIX + "neo")).thenReturn(1L);
+        when(stringRedisTemplate.expire(anyString(), any(Duration.class))).thenReturn(true);
+        when(valueOps.get(AuthService.PWD_CODE_PREFIX + "neo")).thenReturn("111111");
+        when(sysUserMapper.selectOne(any(Wrapper.class))).thenReturn(user(7L, "neo", "old-hash", 1));
+        when(passwordEncoder.encode("newpass1")).thenReturn("new-hash");
+
+        try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
+            service.resetPasswordByCode(resetReq("neo", "111111"));
+            stp.verify(() -> StpUtil.logout(7L));
+        }
+
+        ArgumentCaptor<SysUser> cap = ArgumentCaptor.forClass(SysUser.class);
+        verify(sysUserMapper).updateById(cap.capture());
+        assertEquals(7L, cap.getValue().getId());
+        assertEquals("new-hash", cap.getValue().getPassword());
+        verify(stringRedisTemplate).delete(AuthService.PWD_CODE_PREFIX + "neo");
+        verify(stringRedisTemplate).delete(AuthService.PWD_CODE_FAIL_PREFIX + "neo");
+        verify(stringRedisTemplate).delete(AuthService.LOGIN_FAIL_PREFIX + "neo");
     }
 }

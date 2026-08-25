@@ -25,6 +25,9 @@ public class SysUser {
 
     private String avatar;
 
+    /** 邮箱：注册填写或自助绑定，验证码找回密码的收件地址 */
+    private String email;
+
     private Integer status;
 
     /** 是否强制改密：1=默认口令首次登录需强制改密，改密成功后清 0 */

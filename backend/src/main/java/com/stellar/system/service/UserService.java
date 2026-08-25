@@ -1,27 +1,45 @@
 package com.stellar.system.service;
 
 import cn.dev33.satoken.stp.StpUtil;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.stellar.common.BusinessException;
 import com.stellar.common.SecurityConstants;
+import com.stellar.system.dto.BindEmailDTO;
 import com.stellar.system.dto.ChangePasswordRequest;
+import com.stellar.system.dto.CreateUserDTO;
 import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
+@Slf4j
 @Service
 @RequiredArgsConstructor
 public class UserService {
 
+    /** 与 AuthService.LOGIN_FAIL_PREFIX 同口径：重置密码后清失败锁定 */
+    private static final String LOGIN_FAIL_PREFIX = "stellar:login-fail:";
+    /** 与 ShopMailConfigService.KEY_ADMIN_USERS / AuthService.KEY_REGISTER_ENABLED 同 key，避免跨模块依赖 */
+    private static final String KEY_ADMIN_USERS = "shop.admin.users";
+    static final String KEY_INIT_PASSWORD = "system.user.init-password";
+    private static final String DEFAULT_INIT_PASSWORD = "Stellar@123456";
+
     private final SysUserMapper sysUserMapper;
     private final PasswordEncoder passwordEncoder;
+    private final SysSettingService settingService;
+    private final StringRedisTemplate stringRedisTemplate;
 
     public SysUser getCurrentUser() {
         Long userId = StpUtil.getLoginIdAsLong();
@@ -81,5 +99,164 @@ public class UserService {
             nameMap.put(u.getId(), u.getUsername());
         }
         return nameMap;
+    }
+
+    // ---------- 管理员用户管理（@AdminOnly 接口专用） ----------
+
+    /**
+     * 创建用户。密码留空则使用系统初始密码并标记强制改密（首登须改）。
+     */
+    public SysUser createUser(CreateUserDTO dto) {
+        if (sysUserMapper.countByUsernameIncludeDeleted(dto.getUsername()) > 0) {
+            throw new BusinessException("用户名已被占用");
+        }
+        checkEmailAvailable(dto.getEmail(), null);
+
+        boolean useInitPassword = dto.getPassword() == null || dto.getPassword().isBlank();
+        String rawPassword = useInitPassword
+                ? settingService.get(KEY_INIT_PASSWORD, DEFAULT_INIT_PASSWORD)
+                : dto.getPassword();
+
+        SysUser user = new SysUser();
+        user.setUsername(dto.getUsername());
+        user.setPassword(passwordEncoder.encode(rawPassword));
+        user.setNickname(dto.getNickname() != null && !dto.getNickname().isBlank()
+                ? dto.getNickname() : dto.getUsername());
+        user.setEmail(dto.getEmail());
+        user.setStatus(1);
+        // 初始密码是可预测口令，必须强制首登修改
+        user.setMustChangePassword(useInitPassword ? 1 : 0);
+        user.setCreateTime(LocalDateTime.now());
+        user.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.insert(user);
+        log.info("[用户管理] 创建用户 userId={} username={} 初始口令={} 操作人={}",
+                user.getId(), user.getUsername(), useInitPassword ? "系统默认" : "管理员指定",
+                StpUtil.getLoginIdAsLong());
+        return user;
+    }
+
+    /**
+     * 启用/禁用用户。禁用自己或最后一个可用管理员均拒绝，防自锁。
+     */
+    public void updateStatus(Long userId, Integer status) {
+        if (status == null || (status != 0 && status != 1)) {
+            throw new BusinessException("非法状态值");
+        }
+        SysUser user = requireUser(userId);
+        ensureNotSelf(userId, status == 1 ? "启用" : "禁用");
+        if (status == 0) {
+            ensureNotLastAdmin(user, "禁用");
+        }
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setStatus(status);
+        update.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(update);
+        // 禁用即时生效：踢掉该账号全部会话
+        if (status == 0) {
+            StpUtil.logout(userId);
+        }
+        log.info("[用户管理] {}用户 userId={} username={} 操作人={}",
+                status == 1 ? "启用" : "禁用", userId, user.getUsername(), StpUtil.getLoginIdAsLong());
+    }
+
+    /**
+     * 逻辑删除用户（@TableLogic）。不能删自己、不能删最后一个可用管理员；
+     * username 唯一索引不随软删释放，删除前无需额外处理但注册侧按含删行查重。
+     */
+    public void deleteUser(Long userId) {
+        SysUser user = requireUser(userId);
+        ensureNotSelf(userId, "删除");
+        ensureNotLastAdmin(user, "删除");
+        sysUserMapper.deleteById(userId);
+        StpUtil.logout(userId);
+        log.info("[用户管理] 删除用户 userId={} username={} 操作人={}",
+                userId, user.getUsername(), StpUtil.getLoginIdAsLong());
+    }
+
+    /**
+     * 重置为系统初始密码并标记强制改密，返回实际下发的明文口令供管理员一次性展示。
+     */
+    public String resetPassword(Long userId) {
+        SysUser user = requireUser(userId);
+        String rawPassword = settingService.get(KEY_INIT_PASSWORD, DEFAULT_INIT_PASSWORD);
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setPassword(passwordEncoder.encode(rawPassword));
+        update.setMustChangePassword(1);
+        update.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(update);
+
+        // 旧口令可能已泄露/遗忘，踢会话 + 清失败锁定
+        StpUtil.logout(userId);
+        stringRedisTemplate.delete(LOGIN_FAIL_PREFIX + user.getUsername());
+        log.info("[用户管理] 重置密码 userId={} username={} 操作人={}",
+                userId, user.getUsername(), StpUtil.getLoginIdAsLong());
+        return rawPassword;
+    }
+
+    /**
+     * 当前登录用户绑定/更新自己的邮箱（找回密码依赖此项，老账号由此补录）。
+     */
+    public void bindEmail(BindEmailDTO dto) {
+        Long userId = StpUtil.getLoginIdAsLong();
+        checkEmailAvailable(dto.getEmail(), userId);
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setEmail(dto.getEmail());
+        update.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(update);
+        log.info("[用户管理] 绑定邮箱 userId={} email={}", userId, dto.getEmail());
+    }
+
+    // ---------- 私有工具 ----------
+
+    private SysUser requireUser(Long userId) {
+        SysUser user = sysUserMapper.selectById(userId);
+        if (user == null) {
+            throw new BusinessException("用户不存在");
+        }
+        return user;
+    }
+
+    private void ensureNotSelf(Long userId, String action) {
+        if (userId.equals(StpUtil.getLoginIdAsLong())) {
+            throw new BusinessException("不能对当前登录账号执行" + action + "操作");
+        }
+    }
+
+    /**
+     * 目标是「管理员名单中最后一个仍可用的账号」时禁止禁用/删除，防止管理入口自锁。
+     * 管理员名单读 sys_setting shop.admin.users（与 AdminOnlyAspect 同源，key 复制以避免模块环）。
+     */
+    private void ensureNotLastAdmin(SysUser target, String action) {
+        Set<String> admins = Arrays.stream(
+                        settingService.get(KEY_ADMIN_USERS, "admin").split(","))
+                .map(String::trim)
+                .filter(s -> !s.isEmpty())
+                .collect(Collectors.toSet());
+        if (!admins.contains(target.getUsername())) {
+            return;
+        }
+        List<SysUser> all = sysUserMapper.selectList(
+                new LambdaQueryWrapper<SysUser>().eq(SysUser::getStatus, 1));
+        long liveAdminCount = all.stream().filter(u -> admins.contains(u.getUsername())).count();
+        if (liveAdminCount <= 1) {
+            throw new BusinessException(target.getUsername() + " 是最后一个可用管理员，不能" + action);
+        }
+    }
+
+    /** 在用账号内邮箱唯一（软删不占用）；excludeUserId 用于自助改绑场景排除自身 */
+    private void checkEmailAvailable(String email, Long excludeUserId) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        LambdaQueryWrapper<SysUser> wrapper = new LambdaQueryWrapper<SysUser>()
+                .eq(SysUser::getEmail, email)
+                .ne(excludeUserId != null, SysUser::getId, excludeUserId);
+        Long used = sysUserMapper.selectCount(wrapper);
+        if (used != null && used > 0) {
+            throw new BusinessException("该邮箱已被绑定");
+        }
     }
 }

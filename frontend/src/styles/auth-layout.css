@@ -1,0 +1,82 @@
+/* 登录/注册/找回密码共用的全屏卡片布局（与登录页设计语言一致） */
+.auth-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+  padding: 16px;
+}
+
+.auth-bg {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(135deg, var(--c-brand) 0%, var(--c-info) 100%);
+}
+
+.auth-bg::before,
+.auth-bg::after {
+  content: '';
+  position: absolute;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.auth-bg::before {
+  width: 480px;
+  height: 480px;
+  top: -160px;
+  right: -120px;
+}
+
+.auth-bg::after {
+  width: 360px;
+  height: 360px;
+  bottom: -120px;
+  left: -100px;
+}
+
+.auth-card {
+  position: relative;
+  z-index: 1;
+  width: 380px;
+  max-width: 90vw;
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 24px;
+}
+
+.auth-title {
+  margin: 12px 0 4px;
+  font-size: var(--fs-4xl);
+  font-weight: 700;
+}
+
+.auth-subtitle {
+  margin: 0;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+}
+
+.auth-links {
+  display: flex;
+  justify-content: space-between;
+  margin-top: var(--sp-4);
+  font-size: var(--fs-sm);
+}
+
+.auth-link {
+  color: var(--c-brand);
+  text-decoration: none;
+}
+
+.auth-link:hover {
+  text-decoration: underline;
+}

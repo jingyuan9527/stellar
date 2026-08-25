@@ -9,6 +9,7 @@ export interface SysUser {
   username: string
   nickname: string
   avatar: string
+  email?: string | null
   status: number
   mustChangePassword: number
   createTime: string
