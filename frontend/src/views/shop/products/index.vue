@@ -1,10 +1,14 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, reactive, ref } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
-import { NButton, NModal, NForm, NFormItem, NInput, NSpace, useMessage, NImage, NEmpty, NResult } from 'naive-ui'
+import { NButton, NModal, NForm, NFormItem, NInput, NSpace, useMessage, NImage, NResult } from 'naive-ui'
+import type { FormInst, FormRules } from 'naive-ui'
 import { getShopProductsOnShelf, placeShopOrder } from '@/api/shop'
 import type { ShopProduct, ShopOrderVo, ShopOrderCreate } from '@/types/api'
 import { useAuthStore } from '@/store/auth'
+import StateError from '@/components/StateError.vue'
+import BrandEmpty from '@/components/BrandEmpty.vue'
+import SkeletonList from '@/components/SkeletonList.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -18,11 +22,16 @@ const loadError = ref(false)
 const orderVisible = ref(false)
 const orderProduct = ref<ShopProduct | null>(null)
 const orderSubmitting = ref(false)
-const buyerEmail = ref('')
-const emailError = ref('')
 const createdOrder = ref<ShopOrderVo | null>(null)
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+const orderFormRef = ref<FormInst | null>(null)
+const orderForm = reactive({ buyerEmail: '' })
+const orderRules: FormRules = {
+  buyerEmail: [
+    { required: true, message: '请输入邮箱', trigger: 'blur' },
+    { pattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/, message: '邮箱格式不正确', trigger: 'blur' },
+  ],
+}
 
 onMounted(load)
 
@@ -45,22 +54,24 @@ function openOrder(product: ShopProduct) {
   }
   orderProduct.value = product
   createdOrder.value = null
-  buyerEmail.value = ''
-  emailError.value = ''
+  orderForm.buyerEmail = ''
   orderVisible.value = true
 }
 
-async function submitOrder() {
-  if (!orderProduct.value) return
-  const email = buyerEmail.value.trim()
-  if (!EMAIL_RE.test(email)) {
-    emailError.value = '请输入正确的邮箱地址'
+async function submitOrder(e?: Event) {
+  e?.preventDefault()
+  try {
+    await orderFormRef.value?.validate()
+  } catch {
     return
   }
-  emailError.value = ''
+  if (!orderProduct.value) return
   orderSubmitting.value = true
   try {
-    const result = await placeShopOrder({ productId: orderProduct.value.id, buyerEmail: email } as ShopOrderCreate)
+    const result = await placeShopOrder({
+      productId: orderProduct.value.id,
+      buyerEmail: orderForm.buyerEmail.trim(),
+    } as ShopOrderCreate)
     createdOrder.value = result
     message.success('下单成功，等待后台确认支付后交付卡密到邮箱')
   } finally {
@@ -75,14 +86,18 @@ function goOrders() {
 </script>
 
 <template>
-  <div class="shop-products page-container page-enter">
-    <n-result v-if="loadError" status="error" title="加载失败" description="商品列表加载失败，请稍后重试">
-      <template #footer>
-        <n-button type="primary" @click="load">重试</n-button>
-      </template>
-    </n-result>
+  <div class="shop-products">
+    <StateError v-if="loadError" description="商品列表加载失败，请稍后重试" @retry="load" />
 
-    <n-empty v-else-if="!loading && products.length === 0" description="暂无上架商品" class="empty-block" />
+    <BrandEmpty
+      v-else-if="!loading && products.length === 0"
+      title="暂无上架商品"
+      description="店主上架商品后将在此展示"
+    />
+
+    <div v-else-if="loading" class="grid-skeleton">
+      <SkeletonList :rows="3" height="160px" />
+    </div>
 
     <div v-else class="grid">
       <n-card
@@ -115,28 +130,33 @@ function goOrders() {
     </div>
 
     <n-modal v-model:show="orderVisible" preset="card" :title="`下单 · ${orderProduct?.name || ''}`" style="width: min(92vw, 460px)">
-      <div v-if="createdOrder">
-        <n-empty description="下单成功" class="order-success">
-          <template #extra>
-            <div class="order-info">
-              <p>订单号：{{ createdOrder.orderNo }}</p>
-              <p>状态：待支付</p>
-              <p>卡密将交付至邮箱：{{ createdOrder.buyerEmail }}</p>
-            </div>
-            <n-space justify="center">
-              <n-button type="primary" @click="goOrders">查看我的订单</n-button>
-            </n-space>
-          </template>
-        </n-empty>
-      </div>
+      <!-- 下单成功：与兑换页统一用 NResult success -->
+      <n-result v-if="createdOrder" status="success" title="下单成功" description="等待后台确认支付后，卡密将发送至邮箱">
+        <template #footer>
+          <div class="order-info">
+            <p>订单号：{{ createdOrder.orderNo }}</p>
+            <p>状态：待支付</p>
+            <p>接收邮箱：{{ createdOrder.buyerEmail }}</p>
+          </div>
+          <n-space justify="center">
+            <n-button type="primary" @click="goOrders">查看我的订单</n-button>
+          </n-space>
+        </template>
+      </n-result>
 
-      <n-form v-else label-placement="top" @submit.prevent="submitOrder">
-        <n-form-item label="接收卡密的邮箱" :feedback="emailError" :validation-status="emailError ? 'error' : undefined">
-          <n-input v-model:value="buyerEmail" placeholder="用于接收交付的卡密钥" clearable :disabled="orderSubmitting" @keyup.enter="submitOrder" />
+      <n-form v-else ref="orderFormRef" :model="orderForm" :rules="orderRules" label-placement="top" @submit.prevent="submitOrder">
+        <n-form-item label="接收卡密的邮箱" path="buyerEmail">
+          <n-input
+            v-model:value="orderForm.buyerEmail"
+            placeholder="用于接收交付的卡密钥"
+            clearable
+            :disabled="orderSubmitting"
+            @keyup.enter="submitOrder"
+          />
         </n-form-item>
         <n-space justify="end">
           <n-button @click="orderVisible = false" :disabled="orderSubmitting">取消</n-button>
-          <n-button type="primary" :loading="orderSubmitting" @click="submitOrder">确认下单</n-button>
+          <n-button type="primary" :loading="orderSubmitting" attr-type="submit" @click="submitOrder">确认下单</n-button>
         </n-space>
       </n-form>
     </n-modal>
@@ -144,25 +164,46 @@ function goOrders() {
 </template>
 
 <style scoped>
-.page-container{
-  padding:24px;max-width:1100px;margin:0 auto;
+.shop-products {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
 }
-.grid { display: flex; flex-wrap: wrap; gap: 16px; }
+
+.grid { display: flex; flex-wrap: wrap; gap: var(--sp-4); }
 .product-card { width: 280px; }
+.head { display: flex; gap: var(--sp-3); align-items: center; margin-bottom: var(--sp-2); }
+.icon { border-radius: var(--r-sm); flex-shrink: 0; }
+.icon-fallback {
+  width: 48px;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-fill-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-3xl);
+  color: var(--c-brand);
+  font-weight: 600;
+}
+.meta { min-width: 0; }
+.name { font-weight: 600; font-size: var(--fs-lg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.stock { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: 2px; }
+.desc {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  min-height: 38px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.foot { display: flex; align-items: center; justify-content: space-between; margin-top: var(--sp-3); }
+.price { font-size: var(--fs-2xl); font-weight: 700; color: var(--c-brand); }
+.order-info { text-align: left; font-size: var(--fs-sm); color: var(--c-text-2); margin-bottom: var(--sp-4); }
+
 @media (max-width: 768px) {
   .grid { flex-direction: column; }
   .product-card { width: 100%; }
 }
-.head { display: flex; gap: 12px; align-items: center; margin-bottom: 10px; }
-.icon { border-radius: 8px; flex-shrink: 0; }
-.icon-fallback { width:48px;height:48px;display:flex;align-items:center;justify-content:center;background:var(--c-fill-2);border-radius:8px;font-size:20px;color:var(--c-brand);font-weight:600; }
-.meta { min-width: 0; }
-.name { font-weight: 600; font-size: 15px; overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.stock { font-size: 12px; color: var(--c-text-3); margin-top: 2px; }
-.desc { font-size: 13px; color: var(--c-text-2); min-height: 38px; display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden; }
-.foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
-.price { font-size: 17px; font-weight: 700; color: var(--c-brand); }
-.order-empty { margin-top: 8px; }
-.order-info { text-align: left; font-size: 13px; color: var(--c-text-2); }
-.empty-block { margin-top: 80px; }
 </style>

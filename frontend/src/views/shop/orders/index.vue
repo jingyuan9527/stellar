@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { onMounted, ref, h } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NEmpty, NResult, NDataTable, useMessage, NSpace, NTooltip } from 'naive-ui'
+import { NButton, NTag, NDataTable, useMessage, NSpace, NTooltip } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { getMyShopOrders } from '@/api/shop'
 import type { ShopOrderVo } from '@/types/api'
 import { formatTime } from '@/utils/format'
+import { useIsMobile } from '@/composables/useBreakpoint'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
+import StateError from '@/components/StateError.vue'
+import BrandEmpty from '@/components/BrandEmpty.vue'
 
 const router = useRouter()
 const message = useMessage()
+const isMobile = useIsMobile()
 
 const orders = ref<ShopOrderVo[]>([])
 const loading = ref(true)
@@ -27,11 +32,11 @@ function copyCard(cardNo: string) {
 
 function renderCard(no: string | null, status: number) {
   if (!no) {
-    return h('span', { style: 'color:var(--c-text-3);font-size:13px' }, status === 0 ? '待交付' : '已取消')
+    return h('span', { class: 'card-pending' }, status === 0 ? '待交付' : '已取消')
   }
   return h(NSpace, { align: 'center', size: 8 }, {
     default: () => [
-      h('code', { style: 'font-family:monospace;font-size:13px' }, no),
+      h('code', { class: 'card-code' }, no),
       h(NTooltip, null, {
         trigger: () => h(NButton, { quaternary: true, circle: true, size: 'small', onClick: () => copyCard(no) }, { default: () => '复制' }),
         default: () => '复制卡密',
@@ -40,7 +45,7 @@ function renderCard(no: string | null, status: number) {
   })
 }
 
-const columns: DataTableColumns<ShopOrderVo> = [
+const allColumns: DataTableColumns<ShopOrderVo> = [
   { title: '订单号', key: 'orderNo', width: 130 },
   { title: '商品', key: 'productName', width: 120 },
   { title: '金额', key: 'amount', width: 90 },
@@ -55,6 +60,8 @@ const columns: DataTableColumns<ShopOrderVo> = [
   { title: '交付时间', key: 'paidAt', width: 160, render: (row) => row.paidAt ? formatTime(row.paidAt) : '-' },
   { title: '下单时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
 ]
+// 移动端裁剪：金额/时间为辅助信息，卡密与状态保留
+const columns = useResponsiveColumns(allColumns, new Set(['amount', 'paidAt']), isMobile)
 
 onMounted(load)
 
@@ -72,35 +79,46 @@ async function load() {
 </script>
 
 <template>
-  <div class="shop-orders page-container page-enter">
-    <n-result v-if="loadError" status="error" title="加载失败" :style="{ marginTop: '60px' }">
-      <template #footer>
-        <n-button type="primary" @click="load">重试</n-button>
+  <div class="shop-orders">
+    <StateError v-if="loadError" @retry="load" />
+
+    <n-data-table
+      v-else
+      :columns="columns"
+      :data="orders"
+      :loading="loading"
+      :bordered="false"
+      size="small"
+      :scroll-x="880"
+    >
+      <template #empty>
+        <BrandEmpty
+          size="small"
+          title="暂无订单"
+          description="下单购买商品后订单将在此展示"
+          show-action
+          action-text="去逛逛商品"
+          @action="router.push('/shop/products')"
+        />
       </template>
-    </n-result>
-
-    <template v-else>
-      <n-empty v-if="!loading && orders.length === 0" description="暂无订单" class="empty-block">
-        <template #extra>
-          <n-button type="primary" @click="router.push('/shop/products')">去逛逛商品</n-button>
-        </template>
-      </n-empty>
-
-      <n-data-table
-        v-else
-        :columns="columns"
-        :data="orders"
-        :loading="loading"
-        :bordered="false"
-        size="small"
-        class="order-table"
-      />
-    </template>
+    </n-data-table>
   </div>
 </template>
 
 <style scoped>
-.page-container { padding: 24px; max-width: 1000px; margin: 0 auto; }
-.empty-block { margin-top: 80px; }
-.order-table :deep(.n-data-table-th) { font-size: 13px; }
+.shop-orders {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-4);
+}
+
+.card-code {
+  font-family: monospace;
+  font-size: var(--fs-sm);
+}
+
+.card-pending {
+  color: var(--c-text-3);
+  font-size: var(--fs-sm);
+}
 </style>
