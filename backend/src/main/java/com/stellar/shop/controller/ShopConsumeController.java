@@ -4,6 +4,7 @@ import cn.dev33.satoken.stp.StpUtil;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
 import com.stellar.common.annotation.AdminOnly;
+import com.stellar.common.annotation.RateLimit;
 import com.stellar.enums.OperationType;
 import com.stellar.shop.dto.ShopAdminConsumeDTO;
 import com.stellar.shop.dto.ShopConsumeDTO;
@@ -29,8 +30,9 @@ public class ShopConsumeController {
 
     private final ShopConsumeService consumeService;
 
-    /** 前台自助兑换（买家输入卡密 + 所得说明）。 */
+    /** 前台自助兑换（买家输入卡密 + 所得说明）。限流防猜卡密爆破。 */
     @PostMapping("/mine")
+    @RateLimit(daily = 20)
     @Log(title = "卡密兑换", type = OperationType.INSERT)
     public Result<ShopConsumeVO> consumeOwn(@Valid @RequestBody ShopConsumeDTO dto) {
         return Result.success(consumeService.consumeOwn(StpUtil.getLoginIdAsLong(), dto));

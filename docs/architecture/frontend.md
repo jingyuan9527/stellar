@@ -20,4 +20,4 @@
 - 文案/图片/视频/TTS：`AiGeneratorLayout.vue` 公共骨架（左 360 sticky + 右历史 + Drawer，<1024 栈叠），历史 remote 分页 + 抽屉回看
 - 文件管理 `/system/file`：分页+过滤+抽屉+批量删；来源列标注用途，删除被引用文件时弹窗展示引用明细可强制删除
 - TTS：Edge+AI Tab，`constants/tts-voices.ts`，`api/tts.ts`
-- 虚拟商品 `/shop`：`api/shop.ts`，商品浏览（游客卡片+下单弹窗需登录）/ 我的订单（卡密回看+复制+已核销订单展示商品兑换内容）/ 卡密兑换（自助表单，成功后展示商品兑换内容）/ 商品管理（admin Tab 页：商品 CRUD 含兑换内容文本+图片上传、卡密文本导入+订单交付+核销登记），NaiveUI auto-import；内容展示组件 `views/shop/components/ProductContent.vue`（兑换成功页与订单页共用）
+- 虚拟商品 `/shop`：`api/shop.ts`，商品浏览（游客卡片+下单弹窗需登录）/ 我的订单（卡密回看+复制+待支付订单可自助取消+已核销订单展示商品兑换内容）/ 卡密兑换（自助表单，成功后展示商品兑换内容）/ 商品管理（admin Tab 页：商品 CRUD 含兑换内容文本+图片上传、卡密文本导入+订单交付+核销登记），NaiveUI auto-import；内容展示组件 `views/shop/components/ProductContent.vue`（兑换成功页与订单页共用）

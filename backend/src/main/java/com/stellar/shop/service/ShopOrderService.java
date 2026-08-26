@@ -144,6 +144,29 @@ public class ShopOrderService {
                 product != null ? product.getName() : "", key.getCardNo());
     }
 
+    /**
+     * 买家取消自己的待支付订单。
+     * <p>行锁读订单：与 markPaid 并发时串行化，拿到锁后状态已非待支付直接拒绝，
+     * 防「取消与交付同时进行」各改一半状态。
+     */
+    @Transactional
+    public void cancelMine(Long userId, Long orderId) {
+        ShopOrder order = orderMapper.selectByIdForUpdate(orderId);
+        if (order == null) {
+            throw new BusinessException("订单不存在");
+        }
+        if (!order.getUserId().equals(userId)) {
+            throw new BusinessException("无权操作该订单");
+        }
+        if (order.getStatus() != ShopOrder.STATUS_PENDING) {
+            throw new BusinessException("仅待支付订单可取消");
+        }
+        order.setStatus(ShopOrder.STATUS_CANCELLED);
+        order.setUpdateTime(LocalDateTime.now());
+        orderMapper.updateById(order);
+        log.info("[订单] 买家自助取消 userId={} orderId={}", userId, orderId);
+    }
+
     /** 取消待支付订单（admin）。已交付/已核销订单不可取消。 */
     @Transactional
     public void cancel(Long orderId, Long operatorId) {

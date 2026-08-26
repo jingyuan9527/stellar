@@ -79,6 +79,11 @@ export function cancelShopOrder(id: number) {
   return request<void>({ url: `/shop/order/${id}/cancel`, method: 'post' })
 }
 
+/** 买家取消自己的待支付订单 */
+export function cancelMyShopOrder(id: number) {
+  return request<void>({ url: `/shop/order/${id}/cancel-mine`, method: 'post' })
+}
+
 export function getAllShopOrders() {
   return request<ShopOrderVo[]>({ url: '/shop/order', method: 'get' })
 }

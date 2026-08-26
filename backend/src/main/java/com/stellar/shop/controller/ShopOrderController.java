@@ -68,6 +68,14 @@ public class ShopOrderController {
         return Result.success();
     }
 
+    /** 买家取消自己的待支付订单。 */
+    @PostMapping("/{id}/cancel-mine")
+    @Log(title = "订单自助取消", type = OperationType.UPDATE)
+    public Result<Void> cancelMine(@PathVariable Long id) {
+        orderService.cancelMine(StpUtil.getLoginIdAsLong(), id);
+        return Result.success();
+    }
+
     /** admin 取消待支付订单。 */
     @PostMapping("/{id}/cancel")
     @AdminOnly

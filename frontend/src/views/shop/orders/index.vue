@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, ref, h } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NDataTable, useMessage, NSpace, NTooltip } from 'naive-ui'
+import { NButton, NTag, NDataTable, useMessage, NSpace, NTooltip, NPopconfirm } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
-import { getMyShopOrders } from '@/api/shop'
+import { getMyShopOrders, cancelMyShopOrder } from '@/api/shop'
 import type { ShopOrderVo } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
@@ -67,6 +67,15 @@ const allColumns: DataTableColumns<ShopOrderVo> = [
   },
   { title: '交付时间', key: 'paidAt', width: 160, render: (row) => row.paidAt ? formatTime(row.paidAt) : '-' },
   { title: '下单时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
+  {
+    title: '操作', key: 'action', width: 90,
+    render: (row) => row.status === 0
+      ? h(NPopconfirm, { onPositiveClick: () => cancelOrder(row) }, {
+          trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'error', loading: cancelling.value }, { default: () => '取消订单' }),
+          default: () => '确定取消该待支付订单？',
+        })
+      : null,
+  },
 ]
 // 移动端裁剪：金额/时间为辅助信息，卡密与状态保留
 const columns = useResponsiveColumns(allColumns, new Set(['amount', 'paidAt']), isMobile)
@@ -84,6 +93,22 @@ async function load() {
     loading.value = false
   }
 }
+
+const cancelling = ref(false)
+
+async function cancelOrder(row: ShopOrderVo) {
+  if (!row.id) return
+  cancelling.value = true
+  try {
+    await cancelMyShopOrder(row.id)
+    message.success('订单已取消')
+    await load()
+  } catch {
+    // 失败提示由请求层统一处理
+  } finally {
+    cancelling.value = false
+  }
+}
 </script>
 
 <template>
@@ -97,7 +122,7 @@ async function load() {
       :loading="loading"
       :bordered="false"
       size="small"
-      :scroll-x="1100"
+      :scroll-x="1190"
     >
       <template #empty>
         <BrandEmpty

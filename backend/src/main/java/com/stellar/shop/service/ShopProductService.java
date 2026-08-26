@@ -6,8 +6,10 @@ import com.stellar.shop.dto.ShopCardKeyGenerateDTO;
 import com.stellar.shop.dto.ShopCardKeyImportDTO;
 import com.stellar.shop.dto.ShopProductSaveDTO;
 import com.stellar.shop.entity.ShopCardKey;
+import com.stellar.shop.entity.ShopOrder;
 import com.stellar.shop.entity.ShopProduct;
 import com.stellar.shop.mapper.ShopCardKeyMapper;
+import com.stellar.shop.mapper.ShopOrderMapper;
 import com.stellar.shop.mapper.ShopProductMapper;
 import com.stellar.shop.vo.ShopProductVO;
 import lombok.RequiredArgsConstructor;
@@ -34,22 +36,21 @@ public class ShopProductService {
 
     private final ShopProductMapper productMapper;
     private final ShopCardKeyMapper cardKeyMapper;
+    private final ShopOrderMapper orderMapper;
 
     /** 游客可浏览的上架商品列表（附库存数）。兑换内容不暴露。 */
     public List<ShopProductVO> listOnShelf() {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .eq(ShopProduct::getStatus, 1)
                 .orderByAsc(ShopProduct::getId));
-        return products.stream()
-                .map(p -> toVO(p, countUnsold(p.getId()), false))
-                .collect(Collectors.toList());
+        return toVOs(products, false);
     }
 
     /** 后台商品全量列表（含下架），附库存，含兑换内容。 */
     public List<ShopProductVO> listAll() {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .orderByDesc(ShopProduct::getId));
-        return toVOs(products);
+        return toVOs(products, true);
     }
 
     public ShopProductVO get(Long id) {
@@ -68,8 +69,10 @@ public class ShopProductService {
 
     /**
      * 列表组装：未售余量一次 GROUP BY 预载，替代逐商品 COUNT 的 N+1。
+     *
+     * @param includeContent 兑换内容仅后台列表可见，游客上架列表传 false
      */
-    private List<ShopProductVO> toVOs(List<ShopProduct> products) {
+    private List<ShopProductVO> toVOs(List<ShopProduct> products, boolean includeContent) {
         if (products.isEmpty()) {
             return List.of();
         }
@@ -80,7 +83,7 @@ public class ShopProductService {
                         m -> ((Number) m.get("productId")).longValue(),
                         m -> ((Number) m.get("cnt")).longValue()));
         return products.stream()
-                .map(p -> toVO(p, unsoldMap.getOrDefault(p.getId(), 0L), true))
+                .map(p -> toVO(p, unsoldMap.getOrDefault(p.getId(), 0L), includeContent))
                 .collect(Collectors.toList());
     }
 
@@ -108,6 +111,14 @@ public class ShopProductService {
 
     @Transactional
     public void delete(Long id) {
+        // 存在非已取消订单（待支付/已交付/已核销）即禁删：防活订单 product_id 悬空。
+        // 纯已取消订单不阻断——死数据不值得永久锁死商品删除。
+        long activeOrders = orderMapper.selectCount(new LambdaQueryWrapper<ShopOrder>()
+                .eq(ShopOrder::getProductId, id)
+                .ne(ShopOrder::getStatus, ShopOrder.STATUS_CANCELLED));
+        if (activeOrders > 0) {
+            throw new BusinessException("该商品存在未取消的订单，禁止删除");
+        }
         // 该商品若已有售出卡密/订单则不可删，防订单联查悬空。
         long sold = cardKeyMapper.selectCount(new LambdaQueryWrapper<ShopCardKey>()
                 .eq(ShopCardKey::getProductId, id)
