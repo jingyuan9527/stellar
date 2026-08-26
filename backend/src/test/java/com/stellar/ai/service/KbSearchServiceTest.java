@@ -6,6 +6,7 @@ import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.entity.AiKnowledgeChunk;
 import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
+import com.stellar.ai.service.vector.RagVectorGateway;
 import com.stellar.common.BusinessException;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -18,6 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -43,7 +45,10 @@ class KbSearchServiceTest {
         kbMapper = mock(AiKnowledgeBaseMapper.class);
         chunkMapper = mock(AiKnowledgeChunkMapper.class);
         embeddingService = mock(AiEmbeddingService.class);
-        service = new KbSearchService(kbMapper, chunkMapper, embeddingService);
+        RagVectorGateway vectorGateway = mock(RagVectorGateway.class);
+        // 外部向量源未接入场景：search 返回 null（网关契约=回退内存余弦）
+        when(vectorGateway.search(any(), any(), any(), anyInt())).thenReturn(null);
+        service = new KbSearchService(kbMapper, chunkMapper, embeddingService, vectorGateway);
     }
 
     private AiKnowledgeBase kb(Long id, Long modelId) {

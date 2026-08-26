@@ -5,6 +5,8 @@ import com.stellar.ai.service.AiEmbeddingService;
 import com.stellar.ai.service.VectorOps;
 import com.stellar.ai.service.rag.Bm25Index;
 import com.stellar.ai.service.rag.RagIndexCache;
+import com.stellar.ai.service.vector.RagVectorGateway;
+import com.stellar.ai.service.vector.ScoredVectorPoint;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.CacheInvalidationEvent;
 import com.stellar.infra.CacheInvalidationMessage;
@@ -44,6 +46,7 @@ public class MemosRagService {
     private final MemosNoteMapper memosNoteMapper;
     private final AiEmbeddingService embeddingService;
     private final SysSettingService sysSettingService;
+    private final RagVectorGateway vectorGateway;
 
     private static final int EMBED_BATCH = 32;
     private static final String KEY_BASE_URL = MemosService.KEY_BASE_URL;
@@ -84,6 +87,7 @@ public class MemosRagService {
             }
             float[] vector = embeddingService.embed(content, null);
             memosNoteMapper.updateEmbedding(noteId, VectorOps.toVectorLiteral(vector));
+            upsertExternalQuietly(noteId, content, vector);
             invalidateCache();
             log.info("[备忘RAG] 单条向量化完成 noteId={} dim={}", noteId, vector.length);
         } catch (Exception e) {
@@ -118,6 +122,7 @@ public class MemosRagService {
                         memosNoteMapper.updateEmbedding(sub.get(j).getId(),
                                 VectorOps.toVectorLiteral(vectors.get(j)));
                     }
+                    upsertExternalBatchQuietly(sub, vectors);
                     success += sub.size();
                 } catch (Exception e) {
                     failed += sub.size();
@@ -193,8 +198,30 @@ public class MemosRagService {
         }
         String baseUrl = StringUtils.hasText(sysSettingService.get(KEY_BASE_URL, ""))
                 ? sysSettingService.get(KEY_BASE_URL, "") : null;
-        // 维度防御语义见 VectorOps.topKCosine：跳过不匹配维度保留可用向量，全部不匹配才返回空（提示重建索引）
         int k = topK > 0 ? topK : 4;
+        // 外部向量源优先（网关返回 null=未启用/失败 → 回退内存余弦；双写保证降级无损）。
+        // 外部点只存 ID 标量，命中后经内存缓存富化 uid/content/url（缓存未命中视为已删，跳过）
+        List<ScoredVectorPoint> external = vectorGateway.search(
+                RagVectorGateway.SOURCE_MEMOS, 0L, qvec, k);
+        if (external != null) {
+            Map<Long, CachedNote> byId = new LinkedHashMap<>();
+            for (CachedNote n : notes) {
+                byId.put(n.id(), n);
+            }
+            List<MemoHit> hits = new ArrayList<>(external.size());
+            for (ScoredVectorPoint p : external) {
+                long noteId = parseIdFromKey(p.pointKey());
+                CachedNote n = noteId < 0 ? null : byId.get(noteId);
+                if (n == null) {
+                    continue;
+                }
+                String url = baseUrl == null ? null : baseUrl + "/memos/" + n.uid();
+                hits.add(new MemoHit(n.id(), n.uid(), n.content(), firstLine(n.content()), url,
+                        p.score()));
+            }
+            return hits;
+        }
+        // 维度防御语义见 VectorOps.topKCosine：跳过不匹配维度保留可用向量，全部不匹配才返回空（提示重建索引）
         VectorOps.TopK top = VectorOps.topKCosine(qvec, notes.stream().map(CachedNote::vector).toList(), k);
         if (top.indices().length == 0) {
             if (top.dimSkipped() > 0) {
@@ -264,6 +291,38 @@ public class MemosRagService {
     }
 
     // ===== 内部 =====
+
+    /** 外部向量源单条写入（静默 best-effort；payload 带 uid/content 供检索还原命中）。 */
+    private void upsertExternalQuietly(Long noteId, String content, float[] vector) {
+        vectorGateway.upsertBatchQuietly(RagVectorGateway.SOURCE_MEMOS, 0L,
+                List.of("note:" + noteId), List.of(vector),
+                List.of(Map.of("note_id", noteId)));
+    }
+
+    private void upsertExternalBatchQuietly(List<MemosNote> notes, List<float[]> vectors) {
+        List<String> keys = new ArrayList<>(notes.size());
+        List<Map<String, Object>> payloads = new ArrayList<>(notes.size());
+        for (MemosNote n : notes) {
+            keys.add("note:" + n.getId());
+            payloads.add(Map.of("note_id", n.getId()));
+        }
+        vectorGateway.upsertBatchQuietly(RagVectorGateway.SOURCE_MEMOS, 0L, keys, vectors, payloads);
+    }
+
+    /** 笔记远端删除后从外部源剔除（静默；残留点不影响正确性，rebuild 全量覆盖可清）。 */
+    public void removeNoteExternal(Long noteId) {
+        vectorGateway.deletePointQuietly("note:" + noteId);
+    }
+
+    /** 外部点键 "note:5" → 业务 ID（非法返回 -1，调用方跳过）。 */
+    private static long parseIdFromKey(String pointKey) {
+        try {
+            return Long.parseLong(pointKey.substring(pointKey.indexOf(':') + 1));
+        } catch (Exception e) {
+            log.warn("[备忘RAG] 外部命中 pointKey 非法: {}", pointKey);
+            return -1;
+        }
+    }
 
     private List<CachedNote> getCachedNotes() {
         // 单飞加载：并发仅一次查库

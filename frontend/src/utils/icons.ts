@@ -61,6 +61,7 @@ import {
   KeyOutline,
   MailOutline,
   PersonAddOutline,
+  ServerOutline,
 } from '@vicons/ionicons5'
 
 export const iconMap: Record<string, Component> = {
@@ -125,4 +126,5 @@ export const iconMap: Record<string, Component> = {
   key: KeyOutline,
   mail: MailOutline,
   personAdd: PersonAddOutline,
+  server: ServerOutline,
 }

@@ -3,6 +3,7 @@ package com.stellar.memos.service;
 import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.stellar.ai.service.AiEmbeddingService;
+import com.stellar.ai.service.vector.RagVectorGateway;
 import com.stellar.common.BusinessException;
 import com.stellar.memos.entity.MemosNote;
 import com.stellar.memos.mapper.MemosNoteMapper;
@@ -22,6 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -51,7 +53,10 @@ class MemosRagServiceTest {
         memosNoteMapper = mock(MemosNoteMapper.class);
         embeddingService = mock(AiEmbeddingService.class);
         sysSettingService = mock(SysSettingService.class);
-        service = new MemosRagService(memosNoteMapper, embeddingService, sysSettingService);
+        RagVectorGateway vectorGateway = mock(RagVectorGateway.class);
+        // 外部向量源未接入场景：search 返回 null（网关契约=回退内存余弦）
+        when(vectorGateway.search(any(), any(), any(), anyInt())).thenReturn(null);
+        service = new MemosRagService(memosNoteMapper, embeddingService, sysSettingService, vectorGateway);
         when(sysSettingService.get(MemosService.KEY_BASE_URL, "")).thenReturn("https://memo.booksy.cf");
     }
 

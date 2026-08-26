@@ -9,6 +9,7 @@ import com.stellar.ai.entity.AiKnowledgeChunk;
 import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
 import com.stellar.ai.service.rag.TextChunker;
+import com.stellar.ai.service.vector.RagVectorGateway;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -19,6 +20,7 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -36,6 +38,7 @@ public class AiKnowledgeService {
     private final AiEmbeddingService embeddingService;
     private final PlatformTransactionManager transactionManager;
     private final KbSearchService searchService;
+    private final RagVectorGateway vectorGateway;
 
     private static final int EMBED_BATCH = 32;
 
@@ -80,6 +83,10 @@ public class AiKnowledgeService {
             // 换向量化模型：旧维度向量与新模型不兼容（cosine 维度不一致恒为 0，检索会静默返回垃圾），
             // 直接清空该 KB 全部分块向量，检索返回空（明确语义），重建索引后恢复。
             chunkMapper.clearEmbeddingByKbId(dto.getId());
+            // 外部向量源同步清点（旧维度集合与新维度隔离，但清 PG 列后外部点已无业务归属）
+            vectorGateway.deleteByFilterQuietly(Map.of(
+                    RagVectorGateway.FIELD_SOURCE_TYPE, RagVectorGateway.SOURCE_KB,
+                    RagVectorGateway.FIELD_SOURCE_KEY, dto.getId()));
             log.warn("[知识库] 切换 embedding 模型 {} -> {}，已清空全部分块向量，请重建索引",
                     kb.getEmbeddingModelId(), dto.getEmbeddingModelId());
             kb.setEmbeddingModelId(dto.getEmbeddingModelId());
@@ -94,6 +101,10 @@ public class AiKnowledgeService {
         chunkMapper.delete(new LambdaQueryWrapper<AiKnowledgeChunk>().eq(AiKnowledgeChunk::getKbId, id));
         kbMapper.deleteById(id);
         searchService.invalidate(id);
+        // 外部向量源按 payload 过滤清点（静默，残留可 rebuild 兜底）
+        vectorGateway.deleteByFilterQuietly(Map.of(
+                RagVectorGateway.FIELD_SOURCE_TYPE, RagVectorGateway.SOURCE_KB,
+                RagVectorGateway.FIELD_SOURCE_KEY, id));
         log.info("[知识库] 删除 id={} (含分块)", id);
     }
 
@@ -120,6 +131,7 @@ public class AiKnowledgeService {
         chunkMapper.deleteById(id);
         refreshChunkCount(chunk.getKbId());
         searchService.invalidate(chunk.getKbId());
+        vectorGateway.deletePointQuietly("kb:" + id);
     }
 
     /**
@@ -164,6 +176,11 @@ public class AiKnowledgeService {
                     }
                     return insertChunks(kbId, pieces, sourceName);
                 });
+        // 外部源旧点先删后写（同来源新分块即将 upsert，顺序反了会误删新点）
+        vectorGateway.deleteByFilterQuietly(Map.of(
+                RagVectorGateway.FIELD_SOURCE_TYPE, RagVectorGateway.SOURCE_KB,
+                RagVectorGateway.FIELD_SOURCE_KEY, kbId,
+                "source_name", sourceName));
         vectorizeChunks(kb, inserted);
         refreshChunkCount(kbId);
         searchService.invalidate(kbId);
@@ -219,6 +236,19 @@ public class AiKnowledgeService {
                 String literal = embeddingService.toVectorLiteral(vectors.get(j));
                 chunkMapper.updateEmbedding(sub.get(j).getId(), literal);
             }
+            // 外部向量源双写（静默 best-effort；PG 列已落库，失败 rebuild 可补）
+            List<String> keys = new ArrayList<>(sub.size());
+            List<Map<String, Object>> payloads = new ArrayList<>(sub.size());
+            for (int j = 0; j < sub.size() && j < vectors.size(); j++) {
+                AiKnowledgeChunk c = sub.get(j);
+                keys.add("kb:" + c.getId());
+                payloads.add(Map.of("text", c.getChunkText(),
+                        "source_name", c.getSourceName() == null ? "" : c.getSourceName()));
+            }
+            vectorGateway.upsertBatchQuietly(RagVectorGateway.SOURCE_KB, kb.getId(),
+                    keys,
+                    vectors.subList(0, Math.min(vectors.size(), sub.size())),
+                    payloads.subList(0, Math.min(vectors.size(), sub.size())));
         }
     }
 

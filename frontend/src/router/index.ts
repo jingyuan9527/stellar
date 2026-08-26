@@ -141,6 +141,12 @@ export const routes: RouteRecordRaw[] = [
                 component: () => import('@/views/ai/config/index.vue'),
                 meta: { title: 'AI 配置', icon: 'sparkles', order: 7, group: '管理' },
               },
+              {
+                path: '/ai/vector',
+                name: 'AiVectorStore',
+                component: () => import('@/views/ai/vector/index.vue'),
+                meta: { title: '向量库', icon: 'server', order: 8, group: '管理' },
+              },
             ],
           },
         ],

@@ -7,6 +7,8 @@ import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
 import com.stellar.ai.service.rag.Bm25Index;
 import com.stellar.ai.service.rag.RagIndexCache;
+import com.stellar.ai.service.vector.RagVectorGateway;
+import com.stellar.ai.service.vector.ScoredVectorPoint;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.CacheInvalidationEvent;
 import com.stellar.infra.CacheInvalidationMessage;
@@ -22,6 +24,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 知识库检索（读路径）：全量分块加载、稠密余弦 top-k、BM25 关键词检索、双缓存失效广播。
@@ -36,6 +39,7 @@ public class KbSearchService {
     private final AiKnowledgeBaseMapper kbMapper;
     private final AiKnowledgeChunkMapper chunkMapper;
     private final AiEmbeddingService embeddingService;
+    private final RagVectorGateway vectorGateway;
 
     private static final int DEFAULT_TOP_K = 4;
     private static final int VECTOR_CACHE_MAX_KB = 16;
@@ -79,12 +83,29 @@ public class KbSearchService {
         if (kb == null || qvec == null) {
             return List.of();
         }
+        int k = topK > 0 ? topK : DEFAULT_TOP_K;
+        // 外部向量源优先（网关返回 null=未启用/失败 → 回退内存余弦；双写保证降级无损）
+        List<ScoredVectorPoint> external = vectorGateway.search(
+                RagVectorGateway.SOURCE_KB, kb.getId(), qvec, k);
+        if (external != null) {
+            List<ScoredChunk> hits = new ArrayList<>(external.size());
+            for (ScoredVectorPoint p : external) {
+                Long chunkId = chunkIdFromKey(p.pointKey());
+                if (chunkId == null) {
+                    continue;
+                }
+                Map<String, Object> payload = p.payload();
+                hits.add(new ScoredChunk(chunkId,
+                        String.valueOf(payload.getOrDefault("text", "")),
+                        (String) payload.get("source_name"), p.score()));
+            }
+            return hits;
+        }
         List<CachedChunk> chunks = getCachedChunks(kb.getId());
         if (chunks.isEmpty()) {
             return List.of();
         }
         // 维度防御语义见 VectorOps.topKCosine：跳过不匹配维度保留可用向量，全部不匹配才返回空（提示重建索引）
-        int k = topK > 0 ? topK : DEFAULT_TOP_K;
         VectorOps.TopK top = VectorOps.topKCosine(qvec, chunks.stream().map(CachedChunk::vector).toList(), k);
         if (top.indices().length == 0) {
             if (top.dimSkipped() > 0) {
@@ -204,6 +225,16 @@ public class KbSearchService {
 
     /** 检索结果详情（含 chunkId/sourceName/score），供 RAG 管线使用。 */
     public record ScoredChunk(Long chunkId, String text, String sourceName, double score) {}
+
+    /** 外部点键 "kb:12" → 业务分块 ID（解析失败返回 null，调用方跳过）。 */
+    private static Long chunkIdFromKey(String pointKey) {
+        try {
+            return Long.valueOf(pointKey.substring(pointKey.indexOf(':') + 1));
+        } catch (Exception e) {
+            log.warn("[知识库] 外部命中 pointKey 非法: {}", pointKey);
+            return null;
+        }
+    }
 
     private record CachedChunk(long id, String text, String sourceName, float[] vector) {}
 }

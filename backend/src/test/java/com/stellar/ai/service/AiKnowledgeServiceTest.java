@@ -7,6 +7,7 @@ import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.entity.AiKnowledgeChunk;
 import com.stellar.ai.mapper.AiKnowledgeBaseMapper;
 import com.stellar.ai.mapper.AiKnowledgeChunkMapper;
+import com.stellar.ai.service.vector.RagVectorGateway;
 import com.stellar.common.BusinessException;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -62,7 +63,7 @@ class AiKnowledgeServiceTest {
         transactionManager = mock(PlatformTransactionManager.class);
         searchService = mock(KbSearchService.class);
         service = new AiKnowledgeService(kbMapper, chunkMapper, embeddingService,
-                transactionManager, searchService);
+                transactionManager, searchService, mock(RagVectorGateway.class));
     }
 
     private AiKnowledgeBase kb(Long id, Long modelId) {

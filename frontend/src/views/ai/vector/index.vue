@@ -1,0 +1,178 @@
+<script setup lang="ts">
+import { onMounted, ref } from 'vue'
+import {
+  NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber,
+  NSelect, NSpace, NSwitch, useMessage,
+} from 'naive-ui'
+import type { FormInst, FormRules } from 'naive-ui'
+import {
+  getVectorStoreConfig, saveVectorStoreConfig, testVectorStoreConfig,
+} from '@/api/vector-store'
+import type { VectorStoreConfig } from '@/api/vector-store'
+
+const message = useMessage()
+
+const providerOptions = [
+  { value: 'memory', label: '内存余弦（默认，无外部依赖）' },
+  { value: 'qdrant', label: '外部 Qdrant 向量数据库' },
+]
+
+const loading = ref(false)
+const loadError = ref(false)
+const saving = ref(false)
+const testing = ref(false)
+const formRef = ref<FormInst | null>(null)
+
+const form = ref<VectorStoreConfig>({
+  provider: 'memory',
+  host: '',
+  port: 6333,
+  https: false,
+  apiKey: null,
+  hasApiKey: false,
+})
+
+const rules: FormRules = {
+  host: [{
+    validator: (_r, _v: string) => form.value.provider !== 'qdrant' || !!form.value.host.trim(),
+    message: '启用 Qdrant 时主机地址不能为空',
+    trigger: ['blur', 'input'],
+  }],
+}
+
+async function load() {
+  loading.value = true
+  try {
+    const cfg = await getVectorStoreConfig()
+    form.value = { ...cfg, apiKey: null }
+    loadError.value = false
+  } catch {
+    // 页面级错误占位 + 重试
+    loadError.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+function payload(): VectorStoreConfig {
+  return {
+    ...form.value,
+    host: form.value.host.trim(),
+    // 空串输入归一为「保持不变」，显式清除走清空按钮语义（此处留空即不动）
+    apiKey: form.value.apiKey?.trim() ? form.value.apiKey.trim() : null,
+  }
+}
+
+async function handleSave() {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    await saveVectorStoreConfig(payload())
+    message.success('已保存')
+    await load()
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    saving.value = false
+  }
+}
+
+async function handleSaveAndTest() {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  testing.value = true
+  try {
+    const ok = await testVectorStoreConfig(payload())
+    if (ok) {
+      message.success('连通正常，配置已生效')
+      await load()
+    } else {
+      message.error('连通失败：检查服务是否启动、地址端口与 api-key 是否正确（详情见后端日志）')
+    }
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    testing.value = false
+  }
+}
+
+onMounted(load)
+</script>
+
+<template>
+  <div class="vector-store-page">
+    <NCard title="向量库配置" :bordered="false">
+      <NSpace vertical :size="12">
+        <NAlert type="info" :bordered="false">
+          RAG 稠密检索的存储源。默认内存余弦；切换到外部 Qdrant 后新写入的向量双写至外部库，
+          检索优先走外部源，外部故障自动降级回内存余弦（不阻断聊天）。
+          切换后建议对各知识库/备忘执行一次「重建索引」补齐历史向量。
+        </NAlert>
+
+        <StateError v-if="loadError" @retry="load" />
+
+        <NForm
+          v-else
+          ref="formRef"
+          :model="form"
+          :rules="rules"
+          label-placement="left"
+          label-width="110"
+          class="config-form"
+        >
+          <NFormItem label="存储源" path="provider">
+            <NSelect v-model:value="form.provider" :options="providerOptions" />
+          </NFormItem>
+          <template v-if="form.provider === 'qdrant'">
+            <NFormItem label="主机地址" path="host">
+              <NInput v-model:value="form.host" placeholder="如 127.0.0.1 或 qdrant.internal" />
+            </NFormItem>
+            <NFormItem label="HTTP 端口" path="port">
+              <NInputNumber v-model:value="form.port" :min="1" :max="65535" style="width: 160px" />
+            </NFormItem>
+            <NFormItem label="HTTPS" path="https">
+              <NSwitch v-model:value="form.https" />
+            </NFormItem>
+            <NFormItem label="API Key" path="apiKey">
+              <NInput
+                v-model:value="form.apiKey ?? ''"
+                type="password"
+                show-password-on="click"
+                :placeholder="form.hasApiKey ? '已配置（留空保持不变）' : '未配置（Qdrant 未设认证可留空）'"
+              />
+            </NFormItem>
+          </template>
+          <NSpace :size="8" wrap>
+            <NButton type="primary" :loading="saving" @click="handleSave">保存</NButton>
+            <NButton
+              v-if="form.provider === 'qdrant'"
+              :loading="testing"
+              @click="handleSaveAndTest"
+            >
+              保存并测试连通
+            </NButton>
+          </NSpace>
+        </NForm>
+      </NSpace>
+    </NCard>
+  </div>
+</template>
+
+<style scoped>
+.vector-store-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.config-form {
+  max-width: 560px;
+}
+</style>

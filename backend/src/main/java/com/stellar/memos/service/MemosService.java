@@ -231,8 +231,9 @@ public class MemosService {
             local.setRemoteDeleted(1);
             local.setUpdateTime(now);
             memosNoteMapper.updateById(local);
-            // 标记删除后应从检索剔除，清检索缓存
+            // 标记删除后应从检索剔除，清检索缓存并删外部向量点
             memosRagService.invalidateCache();
+            memosRagService.removeNoteExternal(local.getId());
             log.info("[备忘同步] Webhook 标记远端已删 uid={} id={}", rm.uid(), local.getId());
             return Map.of("status", "marked", "uid", rm.uid());
         }
@@ -287,8 +288,9 @@ public class MemosService {
                     local.setUpdateTime(now);
                     memosNoteMapper.updateById(local);
                     marked++;
-                    // 标记删除后应从检索剔除，清检索缓存
+                    // 标记删除后应从检索剔除，清检索缓存并删外部向量点
                     memosRagService.invalidateCache();
+                    memosRagService.removeNoteExternal(local.getId());
                     log.info("[备忘同步] 标记远端已删 uid={} id={}", local.getUid(), local.getId());
                 }
             }

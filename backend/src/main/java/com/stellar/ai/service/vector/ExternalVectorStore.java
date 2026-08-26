@@ -1,0 +1,35 @@
+package com.stellar.ai.service.vector;
+
+import java.util.List;
+import java.util.Map;
+
+/**
+ * 外部向量库端口：Qdrant 等实现的统一缝。collection 按向量维度隔离（外部库维度建后固定，
+ * 而系统多 embedding 模型维度不同），命名由实现方约定。
+ * <p>调用方经 {@link RagVectorGateway} 使用本端口，网关负责降级与静默写；
+ * 实现方法允许抛异常，由网关裁决吞或透传。
+ */
+public interface ExternalVectorStore {
+
+    /** 连通性探测（配置页"测试连接"与运行前健康检查）。 */
+    boolean ping();
+
+    /**
+     * 批量写入（upsert 语义）；collection 不存在时自动创建（COSINE 度量）。
+     *
+     * @param collection 集合名（按维度隔离）
+     */
+    void upsertBatch(String collection, List<VectorPoint> points);
+
+    /** 按 payload 标量等值过滤删除（如整 KB/整来源/单点 point_key 清理）。 */
+    void deleteByFilter(String collection, Map<String, Object> mustMatch);
+
+    /** 全部集合名（跨维度清理时枚举用，删除时目标维度未知）。 */
+    List<String> listCollections();
+
+    /**
+     * 相似度检索 top-k（带标量过滤）。
+     */
+    List<ScoredVectorPoint> search(String collection, float[] query, int topK,
+                                   Map<String, Object> mustMatch);
+}
