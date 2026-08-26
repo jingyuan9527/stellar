@@ -41,8 +41,23 @@ public class QdrantVectorStore implements ExternalVectorStore {
 
     @Override
     public boolean ping() {
-        request("GET", "/readyz", null);
-        return true;
+        // /readyz 返回纯文本 "all shards are ready"（非 JSON），单独发请求只看状态码
+        QdrantConfig cfg = connection.requireConfig();
+        try {
+            HttpRequest.Builder builder = HttpRequest.newBuilder()
+                    .uri(URI.create(cfg.baseUrl() + "/readyz"))
+                    .timeout(TIMEOUT)
+                    .GET();
+            if (cfg.apiKey() != null && !cfg.apiKey().isBlank()) {
+                builder.header("api-key", cfg.apiKey());
+            }
+            HttpResponse<String> resp = SharedHttpClient.CLIENT
+                    .send(builder.build(), HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            return resp.statusCode() == 200;
+        } catch (Exception e) {
+            log.warn("[Qdrant] 连通探测失败: {}", e.getMessage());
+            return false;
+        }
     }
 
     @Override
