@@ -26,10 +26,11 @@ public interface ShopCardKeyMapper extends BaseMapper<ShopCardKey> {
 
     /**
      * 按商品批量统计未售卡密（列表页一次 GROUP BY 替代逐商品 COUNT 的 N+1）。
+     * 别名加双引号：PG 会把未引用的别名折叠为全小写，camelCase 取值会拿到 null。
      *
-     * @return product_id / cnt 两列
+     * @return productId / cnt 两列
      */
-    @Select("<script>SELECT product_id AS productId, COUNT(*) AS cnt FROM shop_card_key " +
+    @Select("<script>SELECT product_id AS \"productId\", COUNT(*) AS \"cnt\" FROM shop_card_key " +
             "WHERE status = 0 AND product_id IN " +
             "<foreach collection='productIds' item='pid' open='(' separator=',' close=')'>#{pid}</foreach> " +
             "GROUP BY product_id</script>")

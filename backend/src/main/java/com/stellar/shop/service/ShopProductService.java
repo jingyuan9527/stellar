@@ -73,6 +73,7 @@ public class ShopProductService {
         }
         List<Long> ids = products.stream().map(ShopProduct::getId).toList();
         Map<Long, Long> unsoldMap = cardKeyMapper.countUnsoldGrouped(ids).stream()
+                .filter(m -> m.get("productId") != null && m.get("cnt") != null)
                 .collect(Collectors.toMap(
                         m -> ((Number) m.get("productId")).longValue(),
                         m -> ((Number) m.get("cnt")).longValue()));
