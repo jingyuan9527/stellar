@@ -1,6 +1,5 @@
 package com.stellar.ai.service.vector;
 
-import com.stellar.infra.AesTextCipher;
 import com.stellar.system.service.SysSettingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -9,8 +8,8 @@ import org.springframework.util.StringUtils;
 
 /**
  * 向量库全局配置读写：sys_setting KV 承载（单全局配置，不建专表）。
- * API key 经 {@link AesTextCipher} 加密落库，主密钥来自环境变量 STELLAR_AES_KEY；
- * 未配置主密钥时保存带 key 的配置直接报错（拒绝明文落库）。
+ * API key 与 AI 供应商（sys_ai_provider.api_key）同口径：库存明文、接口只写不读，
+ * 避免引入主密钥环境变量增加部署负担。
  */
 @Slf4j
 @Service
@@ -57,11 +56,9 @@ public class VectorStoreConfigService {
         setSetting(QdrantConnectionHolder.KEY_PORT, String.valueOf(port), "Qdrant 端口");
         setSetting(QdrantConnectionHolder.KEY_HTTPS,
                 Boolean.TRUE.equals(dto.getHttps()) ? "1" : "0", "Qdrant HTTPS 开关");
-        // null=本次未提交 key 保持原值；空串=显式清除；非空=加密覆盖
+        // null=本次未提交 key 保持原值；空串=显式清除；非空=覆盖（库存明文，接口不回显）
         if (dto.getApiKey() != null) {
-            String value = dto.getApiKey().isBlank() ? ""
-                    : AesTextCipher.encrypt(dto.getApiKey());
-            setSetting(QdrantConnectionHolder.KEY_API_KEY, value, "Qdrant API key(AES-GCM 加密)");
+            setSetting(QdrantConnectionHolder.KEY_API_KEY, dto.getApiKey(), "Qdrant API key");
         }
         connectionHolder.invalidate();
         log.info("[向量配置] 已保存 provider={} host={}", dto.getProvider(), dto.getHost());
@@ -87,10 +84,6 @@ public class VectorStoreConfigService {
                     dto.getPort() == null ? 6333 : dto.getPort(), Boolean.TRUE.equals(dto.getHttps()), null);
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException(e.getMessage());
-        }
-        if (dto.getApiKey() != null && !dto.getApiKey().isBlank() && !AesTextCipher.available()) {
-            throw new IllegalStateException(
-                    "环境变量 STELLAR_AES_KEY 未配置，无法加密 API key（生成方式见 docs/guide/env-secrets.md）");
         }
     }
 

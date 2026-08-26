@@ -1,6 +1,5 @@
 package com.stellar.ai.service.vector;
 
-import com.stellar.infra.AesTextCipher;
 import com.stellar.system.service.SysSettingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -13,8 +12,8 @@ import java.util.Set;
 import java.util.concurrent.CopyOnWriteArraySet;
 
 /**
- * Qdrant 连接配置持有者：从 sys_setting 读配置（30s 本地缓存，改配置最迟 30s 生效），
- * 解密 API key；已确认存在的集合名缓存（进程内）减少 exists 查询。
+ * Qdrant 连接配置持有者：从 sys_setting 读配置（30s 本地缓存，改配置最迟 30s 生效）。
+ * API key 库存明文（与 AI 供应商同口径），进程内存短暂存在，禁止日志输出。
  */
 @Slf4j
 @Component
@@ -59,11 +58,11 @@ public class QdrantConnectionHolder {
             } catch (NumberFormatException e) {
                 port = 6333;
             }
-            String encryptedKey = sysSettingService.get(KEY_API_KEY, "");
-            String apiKey = StringUtils.hasText(encryptedKey) ? AesTextCipher.decrypt(encryptedKey) : null;
+            String apiKey = sysSettingService.get(KEY_API_KEY, "");
             cachedConfig = new QdrantConfig(
                     sysSettingService.get(KEY_HOST, "").trim(), port,
-                    "1".equals(sysSettingService.get(KEY_HTTPS, "0")), apiKey);
+                    "1".equals(sysSettingService.get(KEY_HTTPS, "0")),
+                    StringUtils.hasText(apiKey) ? apiKey : null);
             configLoadedAt = System.nanoTime();
             log.info("[Qdrant] 加载连接配置 host={} port={} https={}",
                     cachedConfig.host(), cachedConfig.port(), cachedConfig.https());

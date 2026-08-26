@@ -1,8 +1,6 @@
 package com.stellar.ai.service.vector;
 
-import com.stellar.infra.AesTextCipher;
 import com.stellar.system.service.SysSettingService;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -19,7 +17,7 @@ import static org.mockito.Mockito.when;
 
 /**
  * {@link VectorStoreConfigService} 单测：provider 校验、Qdrant 参数校验、
- * API key 加密落库与只写不读回显。
+ * API key 明文落库（与 AI 供应商同口径）与只写不读回显。
  */
 class VectorStoreConfigServiceTest {
 
@@ -34,11 +32,6 @@ class VectorStoreConfigServiceTest {
         gateway = mock(RagVectorGateway.class);
         holder = mock(QdrantConnectionHolder.class);
         service = new VectorStoreConfigService(sysSettingService, gateway, holder);
-    }
-
-    @AfterEach
-    void clearKey() {
-        AesTextCipher.seedKeyForTest(null);
     }
 
     private VectorStoreConfigDTO qdrantDto() {
@@ -65,14 +58,18 @@ class VectorStoreConfigServiceTest {
     }
 
     @Test
-    void save_带apiKey但主密钥未配置_拒绝明文落库() {
-        // 测试环境无 STELLAR_AES_KEY（available=false），提交 apiKey 必须报错
-        if (AesTextCipher.available()) {
-            return;
-        }
+    void save_host含URL注入字符拒绝() {
+        VectorStoreConfigDTO dto = qdrantDto();
+        dto.setHost("evil.com/..");
+        assertThrows(IllegalArgumentException.class, () -> service.save(dto));
+    }
+
+    @Test
+    void save_带apiKey明文落库_无需环境变量() {
         VectorStoreConfigDTO dto = qdrantDto();
         dto.setApiKey("plain-key");
-        assertThrows(IllegalStateException.class, () -> service.save(dto));
+        service.save(dto);
+        verify(sysSettingService).set(eq(QdrantConnectionHolder.KEY_API_KEY), eq("plain-key"), anyString());
     }
 
     @Test
@@ -103,7 +100,7 @@ class VectorStoreConfigServiceTest {
         when(sysSettingService.get(QdrantConnectionHolder.KEY_HOST, "")).thenReturn("");
         when(sysSettingService.get(QdrantConnectionHolder.KEY_PORT, "6333")).thenReturn("6333");
         when(sysSettingService.get(QdrantConnectionHolder.KEY_HTTPS, "0")).thenReturn("0");
-        when(sysSettingService.get(QdrantConnectionHolder.KEY_API_KEY, "")).thenReturn("enc:abc");
+        when(sysSettingService.get(QdrantConnectionHolder.KEY_API_KEY, "")).thenReturn("stored-key");
         VectorStoreConfigDTO dto = service.get();
         assertEquals("memory", dto.getProvider());
         assertTrue(dto.getHasApiKey());
