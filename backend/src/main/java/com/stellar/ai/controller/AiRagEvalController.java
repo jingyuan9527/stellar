@@ -3,6 +3,7 @@ package com.stellar.ai.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.ai.dto.RagEvalCaseDTO;
 import com.stellar.ai.entity.RagEvalCase;
 import com.stellar.ai.entity.RagEvalResult;
@@ -26,7 +27,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * RAG 数据飞轮（需登录）：评估集 CRUD（golden set）、离线跑分（纯检索 recall@k）、
+ * RAG 数据飞轮（仅管理员）：评估集 CRUD（golden set）、离线跑分（纯检索 recall@k）、
  * 反馈复盘分页（bad case 原料）。跑分不改写/不重排/不调 LLM，纯检索路径。
  */
 @Slf4j
@@ -38,6 +39,7 @@ public class AiRagEvalController {
     private final RagEvalService ragEvalService;
 
     @GetMapping("/case")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.QUERY)
     public Result<Page<RagEvalCase>> pageCases(
             @RequestParam(defaultValue = "1") int pageNum,
@@ -46,6 +48,7 @@ public class AiRagEvalController {
     }
 
     @PostMapping("/case")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.INSERT)
     public Result<Void> createCase(@Valid @RequestBody RagEvalCaseDTO dto) {
         ragEvalService.createCase(dto);
@@ -53,6 +56,7 @@ public class AiRagEvalController {
     }
 
     @PutMapping("/case")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.UPDATE)
     public Result<Void> updateCase(@Valid @RequestBody RagEvalCaseDTO dto) {
         ragEvalService.updateCase(dto);
@@ -60,6 +64,7 @@ public class AiRagEvalController {
     }
 
     @DeleteMapping("/case/{id}")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.DELETE)
     public Result<Void> deleteCase(@PathVariable Long id) {
         ragEvalService.deleteCase(id);
@@ -71,6 +76,7 @@ public class AiRagEvalController {
      * 返回本次 run 汇总 + 明细。
      */
     @PostMapping("/run")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.OTHER)
     public Result<RagEvalRunVO> run(@RequestParam(defaultValue = "retrieval") String mode) {
         return Result.success(ragEvalService.runEvaluation(mode));
@@ -78,6 +84,7 @@ public class AiRagEvalController {
 
     /** 某次跑分批次的全部结果（按 runId 回看/回归对比）。 */
     @GetMapping("/run/{runId}")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.QUERY)
     public Result<List<RagEvalResult>> runResults(@PathVariable String runId) {
         return Result.success(ragEvalService.getRunResults(runId));
@@ -85,6 +92,7 @@ public class AiRagEvalController {
 
     /** 最近的跑分批次列表（回看历史跑分用）。 */
     @GetMapping("/run")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.QUERY)
     public Result<List<String>> recentRuns(@RequestParam(defaultValue = "20") int limit) {
         return Result.success(ragEvalService.listRecentRuns(limit));
@@ -95,6 +103,7 @@ public class AiRagEvalController {
      * 联查消息 content 与 RAG 引用。
      */
     @GetMapping("/feedback")
+    @AdminOnly
     @Log(title = "RAG评估", type = OperationType.QUERY)
     public Result<Page<RagFeedbackVO>> feedback(
             @RequestParam(required = false) Integer value,

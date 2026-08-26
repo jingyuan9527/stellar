@@ -4,6 +4,7 @@ import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.BusinessException;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.enums.OperationType;
 import com.stellar.memos.dto.MemosConfigDTO;
@@ -39,7 +40,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 备忘同步接口（需登录）：
+ * 备忘同步接口（仅管理员）：
  * 配置（域名/Token/提示词模板）、立即同步（拉取备份+标记远端已删）、
  * AI 打标签、标签写回 Memos、笔记分页与统计、本地编辑正文、冲突裁决（以远端/以本地为准）。
  * <p>同步/打标签/写回均为同步耗时操作，前端调用时加大超时。
@@ -53,12 +54,14 @@ public class MemosController {
     private final MemosService memosService;
 
     @GetMapping("/config")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<MemosConfigVO> getConfig() {
         return Result.success(memosService.getConfig());
     }
 
     @PutMapping("/config")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.UPDATE)
     public Result<Void> saveConfig(@Valid @RequestBody MemosConfigDTO dto) {
         memosService.saveConfig(dto);
@@ -66,36 +69,42 @@ public class MemosController {
     }
 
     @PostMapping("/pull")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.OTHER)
     public Result<MemosSyncResultVO> pull() {
         return Result.success(memosService.syncPullManual());
     }
 
     @GetMapping("/sync-log/page")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<Page<MemosSyncLogVO>> syncLogPage(@ModelAttribute @Valid MemosQueryDTO query) {
         return Result.success(memosService.pageSyncLog(query));
     }
 
     @GetMapping("/sync-log/latest")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<MemosSyncLogVO> latestSyncLog() {
         return Result.success(memosService.latestSyncLog());
     }
 
     @PostMapping("/tag")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.OTHER)
     public Result<MemosJobResultVO> tag(@RequestBody @Valid MemosTagDTO dto) {
         return Result.success(memosService.aiTag(dto.getIds(), dto.getModelId()));
     }
 
     @PostMapping("/push-tags")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.OTHER)
     public Result<MemosJobResultVO> pushTags() {
         return Result.success(memosService.pushTags());
     }
 
     @GetMapping("/page")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<Page<MemosNoteVO>> page(@ModelAttribute @Valid MemosQueryDTO query) {
         return Result.success(memosService.page(query));
@@ -105,6 +114,7 @@ public class MemosController {
 
     /** 本地编辑笔记正文：仅更新本地备份，置待同步；远端也有变更时下次同步转冲突。 */
     @PutMapping("/note/{id}/content")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.UPDATE)
     public Result<Void> updateContent(@PathVariable Long id, @Valid @RequestBody MemosContentUpdateDTO dto) {
         memosService.updateLocalContent(id, dto.getContent());
@@ -113,6 +123,7 @@ public class MemosController {
 
     /** 单条以远端为准：拉取远端最新覆盖本地，丢弃全部本地标签与未同步编辑 */
     @PostMapping("/note/{id}/apply-remote")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.UPDATE)
     public Result<MemosNoteVO> applyRemote(@PathVariable Long id) {
         return Result.success(memosService.applyRemoteById(id));
@@ -120,6 +131,7 @@ public class MemosController {
 
     /** 冲突待裁决列表（双向变更，自动同步已跳过） */
     @GetMapping("/conflicts")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<List<MemosNoteVO>> conflicts() {
         return Result.success(memosService.listConflicts());
@@ -127,12 +139,14 @@ public class MemosController {
 
     /** 批量解决冲突：逐条指定以本地为准（写回覆盖远端）/ 以远端为准（远端覆盖本地） */
     @PostMapping("/conflict/resolve")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.UPDATE)
     public Result<MemosJobResultVO> resolveConflicts(@Valid @RequestBody MemosConflictResolveDTO dto) {
         return Result.success(memosService.resolveConflicts(dto.getItems()));
     }
 
     @GetMapping("/stats")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<MemosStatsVO> stats() {
         return Result.success(memosService.stats());
@@ -141,12 +155,14 @@ public class MemosController {
     // ===== Webhook =====
 
     @GetMapping("/webhook/config")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.QUERY)
     public Result<MemosWebhookConfigVO> getWebhookConfig() {
         return Result.success(memosService.getWebhookConfig());
     }
 
     @PutMapping("/webhook/config")
+    @AdminOnly
     @Log(title = "备忘同步", type = OperationType.UPDATE)
     public Result<Void> saveWebhookSecret(@Valid @RequestBody MemosWebhookConfigDTO dto) {
         memosService.saveWebhookSecret(dto.getSecret());

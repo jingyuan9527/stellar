@@ -2,6 +2,7 @@ package com.stellar.ai.controller;
 
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.ai.dto.AiModelBatchDTO;
 import com.stellar.ai.dto.AiModelDTO;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * AI 模型管理接口（需登录）。
+ * AI 模型管理接口（仅管理员；按类型查启用模型对游客开放）。
  */
 @Slf4j
 @RestController
@@ -38,6 +39,7 @@ public class AiModelController {
      * 查全部模型（带供应商名称）。传 providerId 则只查该供应商下模型。
      */
     @GetMapping
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.QUERY)
     public Result<List<AiModelVO>> list(@RequestParam(required = false) Long providerId) {
         if (providerId != null) {
@@ -57,6 +59,7 @@ public class AiModelController {
     }
 
     @PostMapping
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.INSERT)
     public Result<Void> create(@Valid @RequestBody AiModelDTO dto) {
         aiModelService.create(dto);
@@ -64,6 +67,7 @@ public class AiModelController {
     }
 
     @PutMapping
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.UPDATE)
     public Result<Void> update(@Valid @RequestBody AiModelDTO dto) {
         aiModelService.update(dto);
@@ -71,6 +75,7 @@ public class AiModelController {
     }
 
     @DeleteMapping("/{id}")
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.DELETE)
     public Result<Void> delete(@PathVariable Long id) {
         aiModelService.delete(id);
@@ -81,6 +86,7 @@ public class AiModelController {
      * 批量删除模型。
      */
     @DeleteMapping("/batch")
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.DELETE)
     public Result<Void> deleteBatch(@Valid @RequestBody AiModelBatchDTO dto) {
         aiModelService.deleteBatch(dto.getIds());
@@ -91,6 +97,7 @@ public class AiModelController {
      * 批量启用/停用模型。
      */
     @PutMapping("/batch-enabled")
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.UPDATE)
     public Result<Void> toggleEnabledBatch(@Valid @RequestBody AiModelBatchDTO dto) {
         aiModelService.toggleEnabledBatch(dto.getIds(), dto.getEnabled());
@@ -98,6 +105,7 @@ public class AiModelController {
     }
 
     @PutMapping("/{id}/enabled")
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.UPDATE)
     public Result<Void> toggleEnabled(@PathVariable Long id, @RequestParam Integer enabled) {
         aiModelService.toggleEnabled(id, enabled);
@@ -108,6 +116,7 @@ public class AiModelController {
      * 设为该类型默认（同类型互斥）。
      */
     @PutMapping("/{id}/default")
+    @AdminOnly
     @Log(title = "AI模型", type = OperationType.UPDATE)
     public Result<Void> setDefault(@PathVariable Long id) {
         aiModelService.setDefault(id);

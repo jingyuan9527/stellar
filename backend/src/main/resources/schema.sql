@@ -18,6 +18,21 @@ ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS must_change_password SMALLINT DEFA
 -- 老库补列（幂等）：邮箱（注册填写/自助绑定），用于邮箱验证码找回密码
 ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS email VARCHAR(128);
 
+-- sys_user 扩展：角色。管理员单一来源，@AdminOnly 切面按此判定（替代旧 shop.admin.users 名单）
+ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS role VARCHAR(20);
+COMMENT ON COLUMN sys_user.role IS '角色: admin管理员 / user普通用户';
+
+-- 存量回填（仅 NULL 行，一次性）：旧 shop.admin.users 名单中的账号升为 admin，其余补 user。
+-- 只在首次加列时执行，此后角色以本列为准，改名单不再影响角色（避免每次启动覆盖手工调整）。
+UPDATE sys_user SET role = 'admin'
+WHERE role IS NULL
+  AND username IN (
+    SELECT trim(t) FROM unnest(string_to_array(
+        COALESCE((SELECT setting_value FROM sys_setting WHERE setting_key = 'shop.admin.users'), 'admin'),
+        ',')) AS t
+    WHERE trim(t) <> '');
+UPDATE sys_user SET role = 'user' WHERE role IS NULL;
+
 COMMENT ON TABLE  sys_user IS '系统用户表';
 COMMENT ON COLUMN sys_user.id IS '主键';
 COMMENT ON COLUMN sys_user.username IS '用户名';

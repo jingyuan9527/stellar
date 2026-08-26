@@ -25,6 +25,8 @@ export interface CreateUserPayload {
   password?: string
   nickname?: string
   email?: string
+  /** 角色可空默认 user，仅允许 admin/user */
+  role?: 'admin' | 'user'
 }
 
 export function createUser(data: CreateUserPayload) {
@@ -33,6 +35,11 @@ export function createUser(data: CreateUserPayload) {
 
 export function updateUserStatus(id: number, status: 0 | 1) {
   return request<void>({ url: `/user/${id}/status/${status}`, method: 'put' })
+}
+
+/** 调整用户角色（admin/user）：不能改自己，降级最后一个可用管理员被拒 */
+export function updateUserRole(id: number, role: 'admin' | 'user') {
+  return request<void>({ url: `/user/${id}/role/${role}`, method: 'put' })
 }
 
 /** 重置为系统初始密码并强制改密，返回明文口令供一次性展示 */

@@ -30,6 +30,9 @@ public class SysUser {
 
     private Integer status;
 
+    /** 角色：admin=管理员（@AdminOnly 接口唯一判定来源） user=普通用户 */
+    private String role;
+
     /** 是否强制改密：1=默认口令首次登录需强制改密，改密成功后清 0 */
     private Integer mustChangePassword;
 

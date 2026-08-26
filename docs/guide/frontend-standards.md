@@ -50,7 +50,7 @@
 
 ## 五、路由驱动与导航
 
-- 导航项 / 工具卡 / 菜单均由 `router meta` 生成：公开页标 `requiresAuth: false`，隐藏页标 `hidden: true`，工具卡需 `description`。
+- 导航项 / 工具卡 / 菜单均由 `router meta` 生成：公开页标 `requiresAuth: false`，管理员页标 `requiresAdmin: true`（非管理员菜单隐藏 + 守卫拦截），隐藏页标 `hidden: true`，工具卡需 `description`。
 - 游客顶栏 `PublicHeader.vue` 从路由收集公开叶子并按一级类目分组；高亮用前缀最长匹配。
 - 禁止在组件中硬编码路由清单或导航数组。
 

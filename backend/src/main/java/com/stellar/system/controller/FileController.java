@@ -5,6 +5,7 @@ import com.stellar.annotation.Log;
 import com.stellar.common.BusinessException;
 import com.stellar.common.Result;
 import com.stellar.common.ResultCode;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.system.dto.SysFileBatchDeleteDTO;
 import com.stellar.system.dto.SysFileQueryDTO;
@@ -86,9 +87,10 @@ public class FileController {
     }
 
     /**
-     * 文件分页（管理后台，不含二进制）。
+     * 文件分页（管理后台，不含二进制，仅管理员）。
      */
     @GetMapping("/page")
+    @AdminOnly
     @Log(title = "文件管理", type = OperationType.QUERY)
     public Result<Page<SysFileVO>> page(@Valid @ModelAttribute SysFileQueryDTO query) {
         return Result.success(fileService.page(query));
@@ -98,6 +100,7 @@ public class FileController {
      * 删除单条（引用校验）：被引用且未强制时 deleted=false 返回引用明细，前端二次确认后带 force 重试。
      */
     @DeleteMapping("/{id}")
+    @AdminOnly
     @Log(title = "文件管理", type = OperationType.DELETE)
     public Result<SysFileDeleteVO> remove(@PathVariable Long id,
                                           @RequestParam(value = "force", required = false, defaultValue = "false")
@@ -109,6 +112,7 @@ public class FileController {
      * 批量删除（引用校验）：任一被引用即整体阻断，明细见返回值。
      */
     @DeleteMapping("/batch")
+    @AdminOnly
     @Log(title = "文件管理", type = OperationType.DELETE)
     public Result<SysFileDeleteVO> removeBatch(@Valid @RequestBody SysFileBatchDeleteDTO dto) {
         return Result.success(fileService.removeBatch(dto.getIds(), dto.isForce()));

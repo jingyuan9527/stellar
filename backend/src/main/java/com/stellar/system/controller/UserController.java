@@ -59,7 +59,16 @@ public class UserController {
         return Result.success();
     }
 
-    // ---------- 以下为管理员操作（@AdminOnly 切面校验 shop.admin.users 名单） ----------
+    // ---------- 以下为管理员操作（@AdminOnly 切面校验 sys_user.role） ----------
+
+    /** 调整用户角色（admin/user）：不能改自己，降级最后一个可用管理员被拒 */
+    @PutMapping("/{id}/role/{role}")
+    @AdminOnly
+    @Log(title = "用户管理", type = OperationType.UPDATE)
+    public Result<Void> updateRole(@PathVariable Long id, @PathVariable String role) {
+        userService.updateRole(id, role);
+        return Result.success();
+    }
 
     @PostMapping("/create")
     @AdminOnly

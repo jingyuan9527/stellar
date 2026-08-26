@@ -31,7 +31,7 @@ const authStore = useAuthStore()
 const menuStore = useMenuStore()
 
 const menuOptions = computed<MenuOption[]>(() =>
-  generateMenus(authStore.isLogin, menuStore.publicKeys) as MenuOption[],
+  generateMenus(authStore.isLogin, menuStore.publicKeys, authStore.isAdmin) as MenuOption[],
 )
 
 onMounted(() => {

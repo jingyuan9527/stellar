@@ -16,13 +16,10 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -31,8 +28,9 @@ public class UserService {
 
     /** 与 AuthService.LOGIN_FAIL_PREFIX 同口径：重置密码后清失败锁定 */
     private static final String LOGIN_FAIL_PREFIX = "stellar:login-fail:";
-    /** 与 ShopMailConfigService.KEY_ADMIN_USERS / AuthService.KEY_REGISTER_ENABLED 同 key，避免跨模块依赖 */
-    private static final String KEY_ADMIN_USERS = "shop.admin.users";
+    /** 角色常量：admin/user，sys_user.role 唯一取值（AdminOnlyAspect 同源判定） */
+    public static final String ROLE_ADMIN = "admin";
+    public static final String ROLE_USER = "user";
     static final String KEY_INIT_PASSWORD = "system.user.init-password";
     private static final String DEFAULT_INIT_PASSWORD = "Stellar@123456";
 
@@ -124,6 +122,8 @@ public class UserService {
                 ? dto.getNickname() : dto.getUsername());
         user.setEmail(dto.getEmail());
         user.setStatus(1);
+        // 建号即定角色：仅管理员可调本接口，允许直接建管理员
+        user.setRole(ROLE_ADMIN.equals(dto.getRole()) ? ROLE_ADMIN : ROLE_USER);
         // 初始密码是可预测口令，必须强制首登修改
         user.setMustChangePassword(useInitPassword ? 1 : 0);
         user.setCreateTime(LocalDateTime.now());
@@ -226,24 +226,45 @@ public class UserService {
     }
 
     /**
-     * 目标是「管理员名单中最后一个仍可用的账号」时禁止禁用/删除，防止管理入口自锁。
-     * 管理员名单读 sys_setting shop.admin.users（与 AdminOnlyAspect 同源，key 复制以避免模块环）。
+     * 目标是「最后一个仍可用的管理员」时禁止禁用/删除，防止管理入口自锁。
+     * 管理员判定读 sys_user.role（单一来源）。
      */
     private void ensureNotLastAdmin(SysUser target, String action) {
-        Set<String> admins = Arrays.stream(
-                        settingService.get(KEY_ADMIN_USERS, "admin").split(","))
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .collect(Collectors.toSet());
-        if (!admins.contains(target.getUsername())) {
+        if (!ROLE_ADMIN.equals(target.getRole())) {
             return;
         }
-        List<SysUser> all = sysUserMapper.selectList(
-                new LambdaQueryWrapper<SysUser>().eq(SysUser::getStatus, 1));
-        long liveAdminCount = all.stream().filter(u -> admins.contains(u.getUsername())).count();
-        if (liveAdminCount <= 1) {
+        Long liveAdminCount = sysUserMapper.selectCount(
+                new LambdaQueryWrapper<SysUser>()
+                        .eq(SysUser::getRole, ROLE_ADMIN)
+                        .eq(SysUser::getStatus, 1));
+        if (liveAdminCount != null && liveAdminCount <= 1) {
             throw new BusinessException(target.getUsername() + " 是最后一个可用管理员，不能" + action);
         }
+    }
+
+    /**
+     * 调整用户角色。不能改自己；降级最后一个可用管理员拒绝，防自锁；
+     * 降级即时生效：踢掉该账号全部会话。
+     */
+    public void updateRole(Long userId, String role) {
+        if (!ROLE_ADMIN.equals(role) && !ROLE_USER.equals(role)) {
+            throw new BusinessException("非法角色值");
+        }
+        SysUser user = requireUser(userId);
+        ensureNotSelf(userId, "变更角色");
+        if (ROLE_USER.equals(role)) {
+            ensureNotLastAdmin(user, "降级");
+        }
+        SysUser update = new SysUser();
+        update.setId(userId);
+        update.setRole(role);
+        update.setUpdateTime(LocalDateTime.now());
+        sysUserMapper.updateById(update);
+        if (ROLE_USER.equals(role)) {
+            StpUtil.logout(userId);
+        }
+        log.info("[用户管理] 变更角色 userId={} username={} role={} 操作人={}",
+                userId, user.getUsername(), role, StpUtil.getLoginIdAsLong());
     }
 
     /** 在用账号内邮箱唯一（软删不占用）；excludeUserId 用于自助改绑场景排除自身 */

@@ -2,6 +2,7 @@ package com.stellar.ai.controller;
 
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.ai.dto.AiProviderDTO;
 import com.stellar.enums.OperationType;
 import com.stellar.ai.service.AiProviderService;
@@ -24,7 +25,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.List;
 
 /**
- * AI 供应商管理接口（需登录）。
+ * AI 供应商管理接口（仅管理员）：全局端点/API Key/模型清单，普通用户不可见。
  */
 @Slf4j
 @RestController
@@ -36,12 +37,14 @@ public class AiProviderController {
     private final AiProviderService aiProviderService;
 
     @GetMapping
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.QUERY)
     public Result<List<AiProviderVO>> list() {
         return Result.success(aiProviderService.list());
     }
 
     @PostMapping
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.INSERT)
     public Result<Void> create(@Valid @RequestBody AiProviderDTO dto) {
         aiProviderService.create(dto);
@@ -49,6 +52,7 @@ public class AiProviderController {
     }
 
     @PutMapping
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.UPDATE)
     public Result<Void> update(@Valid @RequestBody AiProviderDTO dto) {
         aiProviderService.update(dto);
@@ -56,6 +60,7 @@ public class AiProviderController {
     }
 
     @DeleteMapping("/{id}")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.DELETE)
     public Result<Void> delete(@PathVariable Long id) {
         aiProviderService.delete(id);
@@ -63,6 +68,7 @@ public class AiProviderController {
     }
 
     @PutMapping("/{id}/enabled")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.UPDATE)
     public Result<Void> toggleEnabled(@PathVariable Long id, @RequestParam Integer enabled) {
         aiProviderService.toggleEnabled(id, enabled);
@@ -73,6 +79,7 @@ public class AiProviderController {
      * 预览供应商端点支持的模型列表（仅查询不落库），供前端弹窗勾选。
      */
     @GetMapping("/{id}/models/preview")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.QUERY)
     public Result<List<String>> previewModels(@PathVariable Long id) {
         return Result.success(aiProviderService.previewModels(id));
@@ -82,6 +89,7 @@ public class AiProviderController {
      * 覆盖式保存勾选的模型：清空该供应商旧模型后按勾选写入。
      */
     @PostMapping("/{id}/models")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.UPDATE)
     public Result<Void> saveModels(@PathVariable Long id,
                                    @Size(max = 500, message = "模型数量过多")
@@ -94,6 +102,7 @@ public class AiProviderController {
      * 清空该供应商下全部模型。
      */
     @DeleteMapping("/{id}/models")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.DELETE)
     public Result<Void> clearModels(@PathVariable Long id) {
         aiProviderService.clearModels(id);
@@ -104,6 +113,7 @@ public class AiProviderController {
      * 测试供应商连通性。model 可选，未传则取该供应商下任一启用模型。
      */
     @GetMapping("/{id}/test")
+    @AdminOnly
     @Log(title = "AI供应商", type = OperationType.OTHER)
     public Result<Void> test(@PathVariable Long id,
                               @RequestParam(required = false) String model) {

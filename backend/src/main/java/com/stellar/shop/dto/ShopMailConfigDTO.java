@@ -5,16 +5,13 @@ import jakarta.validation.constraints.Min;
 import lombok.Data;
 
 /**
- * 商城邮件配置 DTO：页面可编辑的 SMTP + 管理员设置。
+ * 商城邮件配置 DTO：页面可编辑的 SMTP 设置（管理员由 sys_user.role 承担，不再在此配置）。
  */
 @Data
 public class ShopMailConfigDTO {
 
     /** 邮件交付总开关 */
     private Boolean mailEnabled;
-
-    /** 管理员用户名（逗号分隔） */
-    private String adminUsers;
 
     /** SMTP 服务器地址 */
     private String mailHost;

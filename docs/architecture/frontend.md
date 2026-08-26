@@ -6,7 +6,7 @@
 - Messages：组件外 `window.$message/$dialog`（`utils/discrete.ts`），组件内 `useMessage()`；错误统一 axios 拦截器处理（页面仍需 StateError 三态占位）
 - 主题：`store/theme.ts` 单一来源；NaiveUI 覆盖统一 `utils/themeOverrides.ts`（App.vue 与 discrete 共用）；默认主色 `#6366f1`
 - 全局错误兜底：`utils/clientError.ts` + `components/ErrorBoundary.vue` → `POST /system/client-error` 落 `sys_log`
-- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys)` 按 `requiresAuth` + `/public/menu-config` 过滤；守卫 `loadPublicConfig` 后放行；游客顶栏导航同样由 meta 驱动（`PublicHeader.vue`）
+- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys, isAdmin)` 三层过滤——游客按 `requiresAuth:false` + `/public/menu-config`，登录非管理员再滤掉 `meta.requiresAdmin:true`；守卫对应三态：游客命中 publicKeys 放行否则跳登录、非管理员访问 requiresAdmin 跳 `/home`（后端 `@AdminOnly` 兜底）；游客顶栏导航同样由 meta 驱动（`PublicHeader.vue`）
 - Icons：`meta.icon` 字符串 → `utils/icons.ts` `@vicons/ionicons5`
 - Mobile：768/1024 双断点（`useBreakpoint.ts`）；游客态移动端为汉堡 + Drawer
 - 富文本：`v-html` 前必过 `utils/sanitize.ts` 白名单净化

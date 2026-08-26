@@ -13,6 +13,8 @@ export const useAuthStore = defineStore('auth', () => {
   const userInfo = ref<SysUser | null>(null)
 
   const isLogin = computed(() => !!token.value)
+  /** 管理员：以 userInfo.role 为准，未加载完前按非管理员处理 */
+  const isAdmin = computed(() => userInfo.value?.role === 'admin')
 
   function setToken(value: string) {
     token.value = value
@@ -65,6 +67,7 @@ export const useAuthStore = defineStore('auth', () => {
     token,
     userInfo,
     isLogin,
+    isAdmin,
     setToken,
     login,
     fetchUserInfo,

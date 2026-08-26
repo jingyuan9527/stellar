@@ -3,6 +3,7 @@ package com.stellar.game.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.common.annotation.RateLimit;
 import com.stellar.game.dto.ConchAnswerDTO;
@@ -32,7 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 /**
  * 神奇海螺接口。
- * <p>提问与音频读取对游客开放（@PublicAccess + @RateLimit）；预设管理需登录。
+ * <p>提问与音频读取对游客开放（@PublicAccess + @RateLimit）；预设管理仅管理员。
  */
 @Slf4j
 @RestController
@@ -74,6 +75,7 @@ public class ConchController {
      * 预设回答分页（管理后台）。
      */
     @GetMapping("/answer/page")
+    @AdminOnly
     @Log(title = "海螺预设", type = OperationType.QUERY)
     public Result<Page<ConchAnswerVO>> answerPage(@Valid @ModelAttribute ConchAnswerQueryDTO query) {
         return Result.success(conchService.answerPage(query));
@@ -83,6 +85,7 @@ public class ConchController {
      * 新增预设回答（先上传音频拿 fileId，再调此接口）。
      */
     @PostMapping("/answer")
+    @AdminOnly
     @Log(title = "海螺预设", type = OperationType.INSERT)
     public Result<Void> createAnswer(@Valid @RequestBody ConchAnswerDTO dto) {
         conchService.createAnswer(dto);
@@ -93,6 +96,7 @@ public class ConchController {
      * 编辑预设回答。
      */
     @PutMapping("/answer")
+    @AdminOnly
     @Log(title = "海螺预设", type = OperationType.UPDATE)
     public Result<Void> updateAnswer(@Valid @RequestBody ConchAnswerDTO dto) {
         conchService.updateAnswer(dto);
@@ -103,6 +107,7 @@ public class ConchController {
      * 删除预设回答（逻辑删除）。
      */
     @DeleteMapping("/answer/{id}")
+    @AdminOnly
     @Log(title = "海螺预设", type = OperationType.DELETE)
     public Result<Void> deleteAnswer(@PathVariable Long id) {
         conchService.deleteAnswer(id);
@@ -113,6 +118,7 @@ public class ConchController {
      * 切换预设启用状态。
      */
     @PutMapping("/answer/{id}/enabled")
+    @AdminOnly
     @Log(title = "海螺预设", type = OperationType.UPDATE)
     public Result<Void> toggleEnabled(@PathVariable Long id, @RequestParam Integer enabled) {
         conchService.toggleEnabled(id, enabled);
@@ -123,6 +129,7 @@ public class ConchController {
      * 提问历史分页（管理后台）。
      */
     @GetMapping("/record/page")
+    @AdminOnly
     @Log(title = "海螺提问历史", type = OperationType.QUERY)
     public Result<Page<ConchRecordVO>> recordPage(
             @RequestParam(defaultValue = "1") Integer pageNum,

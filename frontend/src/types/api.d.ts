@@ -11,6 +11,8 @@ export interface SysUser {
   avatar: string
   email?: string | null
   status: number
+  /** 角色：admin=管理员 user=普通用户 */
+  role: 'admin' | 'user'
   mustChangePassword: number
   createTime: string
   updateTime: string
@@ -777,7 +779,6 @@ export interface ShopAdminConsumeDto {
 
 export interface ShopMailConfigVO {
   mailEnabled: boolean
-  adminUsers: string
   mailHost: string
   mailPort: number
   mailUsername: string

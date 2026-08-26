@@ -109,13 +109,13 @@ export const routes: RouteRecordRaw[] = [
                 path: '/ai/sessions',
                 name: 'AiSessions',
                 component: () => import('@/views/ai/sessions/index.vue'),
-                meta: { title: '会话管理', icon: 'timer', order: 2, group: '管理' },
+                meta: { title: '会话管理', icon: 'timer', order: 2, group: '管理', requiresAdmin: true },
               },
               {
                 path: '/ai/memory',
                 name: 'AiMemory',
                 component: () => import('@/views/ai/memory/index.vue'),
-                meta: { title: '长期记忆', icon: 'bulb', order: 3, group: '管理' },
+                meta: { title: '长期记忆', icon: 'bulb', order: 3, group: '管理', requiresAdmin: true },
               },
               {
                 path: '/ai/knowledge',
@@ -133,19 +133,19 @@ export const routes: RouteRecordRaw[] = [
                 path: '/ai/rag-eval',
                 name: 'AiRagEval',
                 component: () => import('@/views/ai/rag-eval/index.vue'),
-                meta: { title: 'RAG评估', icon: 'trophy', order: 6, group: '管理' },
+                meta: { title: 'RAG评估', icon: 'trophy', order: 6, group: '管理', requiresAdmin: true },
               },
               {
                 path: '/ai/config',
                 name: 'AiConfig',
                 component: () => import('@/views/ai/config/index.vue'),
-                meta: { title: 'AI 配置', icon: 'sparkles', order: 7, group: '管理' },
+                meta: { title: 'AI 配置', icon: 'sparkles', order: 7, group: '管理', requiresAdmin: true },
               },
               {
                 path: '/ai/vector',
                 name: 'AiVectorStore',
                 component: () => import('@/views/ai/vector/index.vue'),
-                meta: { title: '向量库', icon: 'server', order: 8, group: '管理' },
+                meta: { title: '向量库', icon: 'server', order: 8, group: '管理', requiresAdmin: true },
               },
             ],
           },
@@ -193,7 +193,7 @@ export const routes: RouteRecordRaw[] = [
             path: 'conch-admin',
             name: 'GameConchAdmin',
             component: () => import('@/views/game/conch-admin/index.vue'),
-            meta: { title: '海螺管理', icon: 'conch', order: 3 },
+            meta: { title: '海螺管理', icon: 'conch', order: 3, requiresAdmin: true },
           },
         ],
       },
@@ -225,7 +225,7 @@ export const routes: RouteRecordRaw[] = [
             path: 'admin',
             name: 'ShopAdmin',
             component: () => import('@/views/shop/admin/index.vue'),
-            meta: { title: '商品管理', icon: 'settings', order: 4, description: '商品/卡密/订单/核销管理' },
+            meta: { title: '商品管理', icon: 'settings', order: 4, description: '商品/卡密/订单/核销管理', requiresAdmin: true },
           },
         ],
       },
@@ -233,7 +233,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'memos',
         name: 'Memos',
         component: () => import('@/views/memos/index.vue'),
-        meta: { title: 'Memos 管理', icon: 'sync', order: 7 },
+        meta: { title: 'Memos 管理', icon: 'sync', order: 7, requiresAdmin: true },
       },
       {
         path: 'system',
@@ -258,37 +258,37 @@ export const routes: RouteRecordRaw[] = [
             path: 'log',
             name: 'SystemLog',
             component: () => import('@/views/system/log/index.vue'),
-            meta: { title: '日志管理', icon: 'log', order: 2 },
+            meta: { title: '日志管理', icon: 'log', order: 2, requiresAdmin: true },
           },
           {
             path: 'menu-visibility',
             name: 'SystemMenuVisibility',
             component: () => import('@/views/system/menu-visibility/index.vue'),
-            meta: { title: '游客访问配置', icon: 'eye', order: 3 },
+            meta: { title: '游客访问配置', icon: 'eye', order: 3, requiresAdmin: true },
           },
           {
             path: 'profile',
             name: 'SystemProfile',
             component: () => import('@/views/system/profile/index.vue'),
-            meta: { title: '个人主页', icon: 'info', order: 4 },
+            meta: { title: '个人主页', icon: 'info', order: 4, requiresAdmin: true },
           },
           {
             path: 'file',
             name: 'SystemFile',
             component: () => import('@/views/system/file/index.vue'),
-            meta: { title: '文件管理', icon: 'folder', order: 5 },
+            meta: { title: '文件管理', icon: 'folder', order: 5, requiresAdmin: true },
           },
           {
             path: 'monitor',
             name: 'SystemMonitor',
             component: () => import('@/views/system/monitor/index.vue'),
-            meta: { title: '系统监控', icon: 'pulse', order: 6 },
+            meta: { title: '系统监控', icon: 'pulse', order: 6, requiresAdmin: true },
           },
           {
             path: 'users',
             name: 'SystemUsers',
             component: () => import('@/views/system/user/index.vue'),
-            meta: { title: '用户管理', icon: 'personAdd', order: 7 },
+            meta: { title: '用户管理', icon: 'personAdd', order: 7, requiresAdmin: true },
           },
         ],
       },
@@ -374,6 +374,12 @@ router.beforeEach(async (to, _from, next) => {
       authStore.handleUnauthorized()
       return
     }
+  }
+
+  // 管理员路由：非管理员登录用户跳回首页（后端 @AdminOnly 接口兜底）
+  if (to.meta.requiresAdmin && !authStore.isAdmin) {
+    next('/home')
+    return
   }
 
   tabStore.addTab(to)

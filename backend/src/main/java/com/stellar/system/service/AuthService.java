@@ -132,6 +132,7 @@ public class AuthService {
                 ? request.getNickname() : request.getUsername());
         user.setEmail(request.getEmail());
         user.setStatus(1);
+        user.setRole(UserService.ROLE_USER);
         user.setMustChangePassword(0);
         user.setCreateTime(LocalDateTime.now());
         user.setUpdateTime(LocalDateTime.now());

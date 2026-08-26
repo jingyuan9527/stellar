@@ -26,4 +26,8 @@ public class CreateUserDTO {
     @Email(message = "邮箱格式不正确")
     @Size(max = 128, message = "邮箱最长 128 字符")
     private String email;
+
+    /** 角色可空，默认 user；仅允许 admin/user */
+    @Pattern(regexp = "^(admin|user)$", message = "角色仅支持 admin/user")
+    private String role;
 }

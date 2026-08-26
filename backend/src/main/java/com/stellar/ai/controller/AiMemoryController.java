@@ -3,6 +3,7 @@ package com.stellar.ai.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.ai.dto.AiMemoryCreateDTO;
 import com.stellar.ai.dto.AiMemoryUpdateDTO;
 import com.stellar.enums.OperationType;
@@ -23,7 +24,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.Map;
 
 /**
- * AI 长期记忆管理：分页查看/编辑/删除 + 手动触发某会话整理。
+ * AI 长期记忆管理（仅管理员）：跨用户分页查看/编辑/删除 + 手动触发某会话整理。
  */
 @Slf4j
 @RestController
@@ -34,6 +35,7 @@ public class AiMemoryController {
     private final AiMemoryService memoryService;
 
     @GetMapping
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.QUERY)
     public Result<Page<Map<String, Object>>> pageAll(
             @RequestParam(defaultValue = "1") int pageNum,
@@ -42,6 +44,7 @@ public class AiMemoryController {
     }
 
     @GetMapping("/user/{userId}")
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.QUERY)
     public Result<Page<Map<String, Object>>> pageByUser(@PathVariable Long userId,
                                                          @RequestParam(defaultValue = "1") int pageNum,
@@ -50,6 +53,7 @@ public class AiMemoryController {
     }
 
     @PutMapping("/{id}")
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.UPDATE)
     public Result<Void> update(@PathVariable Long id, @Valid @RequestBody AiMemoryUpdateDTO body) {
         memoryService.update(id, body.getContent());
@@ -57,6 +61,7 @@ public class AiMemoryController {
     }
 
     @DeleteMapping("/{id}")
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.DELETE)
     public Result<Void> delete(@PathVariable Long id) {
         memoryService.delete(id);
@@ -67,6 +72,7 @@ public class AiMemoryController {
      * 手动新增长期记忆（管理员指定用户与内容）。
      */
     @PostMapping
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.INSERT)
     public Result<Void> create(@Valid @RequestBody AiMemoryCreateDTO body) {
         memoryService.create(body.getUserId(), body.getContent());
@@ -77,6 +83,7 @@ public class AiMemoryController {
      * 手动触发某会话整理为长期记忆（定时任务每日 3 点自动跑，此为手动补跑）。
      */
     @PostMapping("/summarize/{sessionId}")
+    @AdminOnly
     @Log(title = "长期记忆", type = OperationType.OTHER)
     public Result<Integer> summarizeSession(@PathVariable Long sessionId) {
         return Result.success(memoryService.summarizeSession(sessionId));

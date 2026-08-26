@@ -9,6 +9,7 @@ import {
   NInput,
   NModal,
   NPopconfirm,
+  NSelect,
   NSpace,
   NTag,
   useDialog,
@@ -16,7 +17,7 @@ import {
 } from 'naive-ui'
 import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
-import { getUserList, createUser, updateUserStatus, resetUserPassword, deleteUser } from '@/api/user'
+import { getUserList, createUser, updateUserStatus, updateUserRole, resetUserPassword, deleteUser } from '@/api/user'
 import type { SysUser } from '@/types/api'
 import StateError from '@/components/StateError.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
@@ -61,11 +62,20 @@ const columns: DataTableColumns<SysUser> = [
         r.status === 1 ? '启用' : '禁用',
       ),
   },
+  {
+    title: '角色',
+    key: 'role',
+    width: 90,
+    render: (r) =>
+      h(NTag, { type: r.role === 'admin' ? 'warning' : 'default', size: 'small', bordered: false }, () =>
+        r.role === 'admin' ? '管理员' : '用户',
+      ),
+  },
   { title: '创建时间', key: 'createTime', width: 170, render: (r) => formatTime(r.createTime) },
   {
     title: '操作',
     key: 'actions',
-    width: 260,
+    width: 300,
     render: (r) => {
       const isSelf = authStore.userInfo?.id === r.id
       return h(NSpace, { size: 'small', wrap: false }, () => [
@@ -78,6 +88,17 @@ const columns: DataTableColumns<SysUser> = [
             onClick: () => handleToggleStatus(r),
           },
           () => (r.status === 1 ? '禁用' : '启用'),
+        ),
+        h(
+          NButton,
+          {
+            size: 'tiny',
+            tertiary: true,
+            type: 'info',
+            disabled: isSelf,
+            onClick: () => handleToggleRole(r),
+          },
+          () => (r.role === 'admin' ? '降为用户' : '设为管理员'),
         ),
         h(
           NButton,
@@ -103,6 +124,17 @@ async function handleToggleStatus(r: SysUser) {
   try {
     await updateUserStatus(r.id, next)
     message.success(next === 1 ? '已启用' : '已禁用并踢出会话')
+    await loadData()
+  } catch {
+    // 错误已由拦截器提示
+  }
+}
+
+async function handleToggleRole(r: SysUser) {
+  const next: 'admin' | 'user' = r.role === 'admin' ? 'user' : 'admin'
+  try {
+    await updateUserRole(r.id, next)
+    message.success(next === 'admin' ? `已将 ${r.username} 设为管理员` : `已将 ${r.username} 降为普通用户（会话已踢出）`)
     await loadData()
   } catch {
     // 错误已由拦截器提示
@@ -150,6 +182,7 @@ const createForm = reactive({
   nickname: '',
   email: '',
   password: '',
+  role: 'user' as 'admin' | 'user',
 })
 const createRules: FormRules = {
   username: [
@@ -164,6 +197,7 @@ function openCreate() {
   createForm.nickname = ''
   createForm.email = ''
   createForm.password = ''
+  createForm.role = 'user'
   showCreate.value = true
 }
 
@@ -181,6 +215,7 @@ async function submitCreate(e: Event) {
       nickname: createForm.nickname.trim() || undefined,
       email: createForm.email.trim() || undefined,
       password: createForm.password || undefined,
+      role: createForm.role,
     })
     message.success(createForm.password ? '用户已创建' : '用户已创建（初始口令登录后强制修改）')
     showCreate.value = false
@@ -202,7 +237,7 @@ onMounted(loadData)
         <NButton type="primary" @click="openCreate">新建用户</NButton>
       </template>
       <div class="user-tip">
-        管理员名单在「商城管理 → 邮件配置」的 shop.admin.users 中维护；不能对当前登录账号执行禁用/删除，
+        管理员由「角色」列控制（sys_user.role），不能对当前登录账号执行禁用/删除/角色变更，
         最后一个可用管理员受保护。
       </div>
       <StateError v-if="loadError" @retry="loadData" />
@@ -213,7 +248,7 @@ onMounted(loadData)
         :loading="loading"
         :bordered="false"
         size="small"
-        :scroll-x="900"
+        :scroll-x="1000"
       >
         <template #empty>
           <BrandEmpty size="small" title="暂无用户" description="创建用户后可在此管理" />
@@ -244,6 +279,15 @@ onMounted(loadData)
             type="password"
             show-password-on="click"
             placeholder="留空则使用系统初始口令并强制首登修改"
+          />
+        </NFormItem>
+        <NFormItem label="角色" path="role">
+          <NSelect
+            v-model:value="createForm.role"
+            :options="[
+              { label: '普通用户', value: 'user' },
+              { label: '管理员', value: 'admin' },
+            ]"
           />
         </NFormItem>
         <NSpace justify="end">

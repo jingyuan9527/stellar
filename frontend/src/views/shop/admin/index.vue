@@ -347,7 +347,6 @@ const consumeColumns = useResponsiveColumns(allConsumeColumns, new Set(['id', 'c
 // ---------- 邮件配置 ----------
 const mailConfig = ref<ShopMailConfigVO>({
   mailEnabled: false,
-  adminUsers: 'admin',
   mailHost: 'smtp.qq.com',
   mailPort: 465,
   mailUsername: '',
@@ -466,9 +465,6 @@ function onTabChange(name: string | number) {
               <n-form-item label="邮件交付">
                 <n-switch v-model:value="mailConfig.mailEnabled" />
                 <span class="form-hint">{{ mailConfig.mailEnabled ? '已开启（真实发送）' : '已关闭（仅日志）' }}</span>
-              </n-form-item>
-              <n-form-item label="管理员账号">
-                <n-input v-model:value="mailConfig.adminUsers" placeholder="逗号分隔，如 admin,root" />
               </n-form-item>
               <n-form-item label="SMTP 服务器">
                 <n-input v-model:value="mailConfig.mailHost" placeholder="如 smtp.qq.com、smtp.163.com" />

@@ -3,6 +3,7 @@ package com.stellar.config;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysUserMapper;
+import com.stellar.system.service.UserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.CommandLineRunner;
@@ -33,6 +34,7 @@ public class DataInitializer implements CommandLineRunner {
         user.setNickname("管理员");
         user.setAvatar("");
         user.setStatus(1);
+        user.setRole(UserService.ROLE_ADMIN);
         user.setMustChangePassword(1);
         user.setCreateTime(LocalDateTime.now());
         user.setUpdateTime(LocalDateTime.now());

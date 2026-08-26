@@ -4,6 +4,7 @@ import cn.idev.excel.FastExcel;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.system.dto.SysLogQueryDTO;
 import com.stellar.system.entity.SysLog;
 import com.stellar.enums.OperationType;
@@ -33,18 +34,21 @@ public class SysLogController {
     private final SysLogService sysLogService;
 
     @GetMapping("/page")
+    @AdminOnly
     @Log(title = "日志管理", type = OperationType.QUERY)
     public Result<Page<SysLog>> page(@Valid @ModelAttribute SysLogQueryDTO query) {
         return Result.success(sysLogService.page(query));
     }
 
     @GetMapping("/{id}")
+    @AdminOnly
     @Log(title = "日志管理", type = OperationType.QUERY)
     public Result<SysLog> detail(@PathVariable Long id) {
         return Result.success(sysLogService.getById(id));
     }
 
     @GetMapping("/export")
+    @AdminOnly
     @Log(title = "日志管理", type = OperationType.EXPORT)
     public void export(@Valid @ModelAttribute SysLogQueryDTO query, HttpServletResponse response) {
         try {

@@ -27,7 +27,6 @@ public class ShopMailConfigService {
     // ---------- 配置 key 常量 ----------
 
     private static final String KEY_MAIL_ENABLED = "shop.mail.enabled";
-    private static final String KEY_ADMIN_USERS = "shop.admin.users";
     private static final String KEY_MAIL_HOST = "shop.mail.host";
     private static final String KEY_MAIL_PORT = "shop.mail.port";
     private static final String KEY_MAIL_USERNAME = "shop.mail.username";
@@ -46,16 +45,10 @@ public class ShopMailConfigService {
         return settingService.getAsBoolean(KEY_MAIL_ENABLED, false);
     }
 
-    /** 获取管理员用户名列表（逗号分隔）。 */
-    public String getAdminUsers() {
-        return settingService.get(KEY_ADMIN_USERS, "admin");
-    }
-
     /** 读取完整邮件配置（密码掩码）。 */
     public ShopMailConfigDTO getMailConfig() {
         ShopMailConfigDTO dto = new ShopMailConfigDTO();
         dto.setMailEnabled(isMailEnabled());
-        dto.setAdminUsers(getAdminUsers());
         dto.setMailHost(settingService.get(KEY_MAIL_HOST, "smtp.qq.com"));
         dto.setMailPort(Integer.parseInt(settingService.get(KEY_MAIL_PORT, "465")));
         dto.setMailUsername(settingService.get(KEY_MAIL_USERNAME, ""));
@@ -109,7 +102,6 @@ public class ShopMailConfigService {
     /** 保存邮件配置（密码为空串则不更新原值）。保存后自动重建 JavaMailSender。 */
     public void saveMailConfig(ShopMailConfigDTO dto) {
         settingService.set(KEY_MAIL_ENABLED, String.valueOf(dto.getMailEnabled()), "商城邮件交付开关");
-        settingService.set(KEY_ADMIN_USERS, dto.getAdminUsers(), "商城管理员用户名");
         settingService.set(KEY_MAIL_HOST, dto.getMailHost(), "SMTP服务器地址");
         settingService.set(KEY_MAIL_PORT, String.valueOf(dto.getMailPort()), "SMTP端口");
         settingService.set(KEY_MAIL_USERNAME, dto.getMailUsername(), "SMTP发件人账号");

@@ -3,6 +3,7 @@ package com.stellar.ai.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.common.annotation.RateLimit;
 import com.stellar.ai.dto.AiChatFeedbackDTO;
@@ -64,9 +65,10 @@ public class AiChatSessionController {
     }
 
     /**
-     * 管理后台分页查所有会话（需登录）。
+     * 管理后台分页查所有会话（仅管理员）。
      */
     @GetMapping("/session/all")
+    @AdminOnly
     @Log(title = "AI聊天会话", type = OperationType.QUERY)
     public Result<Page<Map<String, Object>>> pageAllSessions(
             @RequestParam(defaultValue = "1") int pageNum,
@@ -102,18 +104,20 @@ public class AiChatSessionController {
     }
 
     /**
-     * 管理员查看任意会话消息（需登录，无归属校验）。
+     * 管理员查看任意会话消息（仅管理员，无归属校验）。
      */
     @GetMapping("/session/{id}/messages/admin")
+    @AdminOnly
     @Log(title = "AI聊天消息", type = OperationType.QUERY)
     public Result<List<AiChatMessage>> getMessagesAdmin(@PathVariable Long id) {
         return Result.success(sessionService.getMessagesAdmin(id));
     }
 
     /**
-     * 管理员删除任意会话（需登录，无归属校验）。
+     * 管理员删除任意会话（仅管理员，无归属校验）。
      */
     @DeleteMapping("/session/{id}/admin")
+    @AdminOnly
     @Log(title = "AI聊天会话", type = OperationType.DELETE)
     public Result<Void> deleteSessionAdmin(@PathVariable Long id) {
         sessionService.deleteSessionAdmin(id);
