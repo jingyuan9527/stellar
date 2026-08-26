@@ -80,6 +80,14 @@ public class VectorStoreConfigService {
         if (!StringUtils.hasText(dto.getHost())) {
             throw new IllegalArgumentException("Qdrant host 不能为空");
         }
+        // host/port 合法性在 QdrantConfig 构造器强校验（SSRF 防线：禁路径/userinfo 字符注入 baseUrl），
+        // 此处提前构造一次把非法配置挡在保存入口
+        try {
+            new QdrantConfig(dto.getHost().trim(),
+                    dto.getPort() == null ? 6333 : dto.getPort(), Boolean.TRUE.equals(dto.getHttps()), null);
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException(e.getMessage());
+        }
         if (dto.getApiKey() != null && !dto.getApiKey().isBlank() && !AesTextCipher.available()) {
             throw new IllegalStateException(
                     "环境变量 STELLAR_AES_KEY 未配置，无法加密 API key（生成方式见 docs/guide/env-secrets.md）");

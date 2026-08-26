@@ -36,7 +36,9 @@ public class UserController {
         return Result.success(userService.getCurrentUser());
     }
 
+    /** 全量用户列表（含邮箱）：管理员用户管理页与记忆管理下拉专用，非管理员禁读。 */
     @GetMapping("/list")
+    @AdminOnly
     @Log(title = "用户管理", type = OperationType.QUERY)
     public Result<List<SysUser>> list() {
         return Result.success(userService.listAll());
