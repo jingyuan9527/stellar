@@ -65,12 +65,15 @@ onBeforeUnmount(() => {
         :content-style="isMobile ? 'padding: 12px;' : 'padding: 16px;'"
         :native-scrollbar="false"
       >
-        <RouterView v-slot="{ Component }">
-          <Transition name="page" mode="out-in">
-            <component :is="Component" :key="refreshKey" />
-          </Transition>
-        </RouterView>
-        <AppFooter />
+        <!-- flex 列容器：内容不足一屏时页脚贴底，超出时自然下推 -->
+        <div class="guest-content">
+          <RouterView v-slot="{ Component }">
+            <Transition name="page" mode="out-in">
+              <component :is="Component" :key="refreshKey" />
+            </Transition>
+          </RouterView>
+          <AppFooter />
+        </div>
         <NBackTop :right="isMobile ? 16 : 40" :bottom="isMobile ? 16 : 40" />
       </NLayoutContent>
     </NLayout>
@@ -130,6 +133,12 @@ onBeforeUnmount(() => {
 .public-content {
   --content-height: calc(100vh - 56px);
   background: var(--c-bg);
+}
+
+.guest-content {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
 }
 
 .layout-content:not(.public-content) {
