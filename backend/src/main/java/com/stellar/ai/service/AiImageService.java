@@ -85,6 +85,7 @@ public class AiImageService {
             file.setContentType("image/png");
             file.setSize((long) imageBytes.length);
             file.setData(imageBytes);
+            file.setSource("ai-image");
             file.setCreateTime(LocalDateTime.now());
             fileService.create(file);
 

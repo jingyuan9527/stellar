@@ -212,7 +212,7 @@ async function customUpload({ file, onFinish, onError }: UploadCustomRequestOpti
   }
   try {
     // 海螺预设音频游客可播放，需标记公开
-    const url = await uploadFile(f, true)
+    const url = await uploadFile(f, true, 'conch-audio')
     editing.value!.fileId = parseFileId(url)
     message.success('音频上传成功')
     onFinish()

@@ -28,5 +28,8 @@ public class SysFileVO {
     /** 是否游客可见（true 时 /file/{id} 无需登录可读） */
     private Boolean isPublic;
 
+    /** 来源用途（avatar/conch-audio/shop-content/ai-image 等，历史数据可能为空） */
+    private String source;
+
     private LocalDateTime createTime;
 }

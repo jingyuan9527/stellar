@@ -6,10 +6,12 @@ import com.stellar.common.BusinessException;
 import com.stellar.common.Result;
 import com.stellar.common.ResultCode;
 import com.stellar.common.annotation.PublicAccess;
+import com.stellar.system.dto.SysFileBatchDeleteDTO;
 import com.stellar.system.dto.SysFileQueryDTO;
 import com.stellar.system.entity.SysFile;
 import com.stellar.enums.OperationType;
 import com.stellar.system.service.FileService;
+import com.stellar.system.vo.SysFileDeleteVO;
 import com.stellar.system.vo.SysFileVO;
 import cn.dev33.satoken.stp.StpUtil;
 import jakarta.validation.Valid;
@@ -28,7 +30,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartFile;
 
-import java.util.List;
 import java.util.Objects;
 
 /**
@@ -47,8 +48,10 @@ public class FileController {
     @Log(title = "文件上传", type = OperationType.OTHER)
     public Result<String> upload(@RequestParam("file") MultipartFile file,
                                  @RequestParam(value = "isPublic", required = false, defaultValue = "false")
-                                 boolean isPublic) {
-        return Result.success(fileService.upload(file, isPublic));
+                                 boolean isPublic,
+                                 @RequestParam(value = "source", required = false, defaultValue = "")
+                                 String source) {
+        return Result.success(fileService.upload(file, isPublic, source));
     }
 
     /**
@@ -92,22 +95,22 @@ public class FileController {
     }
 
     /**
-     * 硬删除单条（引用方需自行承担悬空风险）。
+     * 删除单条（引用校验）：被引用且未强制时 deleted=false 返回引用明细，前端二次确认后带 force 重试。
      */
     @DeleteMapping("/{id}")
     @Log(title = "文件管理", type = OperationType.DELETE)
-    public Result<Void> remove(@PathVariable Long id) {
-        fileService.remove(id);
-        return Result.success();
+    public Result<SysFileDeleteVO> remove(@PathVariable Long id,
+                                          @RequestParam(value = "force", required = false, defaultValue = "false")
+                                          boolean force) {
+        return Result.success(fileService.remove(id, force));
     }
 
     /**
-     * 批量硬删除。
+     * 批量删除（引用校验）：任一被引用即整体阻断，明细见返回值。
      */
     @DeleteMapping("/batch")
     @Log(title = "文件管理", type = OperationType.DELETE)
-    public Result<Void> removeBatch(@RequestBody List<Long> ids) {
-        fileService.removeBatch(ids);
-        return Result.success();
+    public Result<SysFileDeleteVO> removeBatch(@Valid @RequestBody SysFileBatchDeleteDTO dto) {
+        return Result.success(fileService.removeBatch(dto.getIds(), dto.isForce()));
     }
 }

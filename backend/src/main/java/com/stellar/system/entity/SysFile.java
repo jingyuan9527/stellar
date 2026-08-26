@@ -40,6 +40,9 @@ public class SysFile {
     /** 游客可见：true 时 /file/{id} 免登录可读；默认私有仅上传者本人可读（防 IDOR 枚举下载） */
     private Boolean isPublic;
 
+    /** 来源用途：profile-avatar/conch-audio/shop-content/ai-image 等，上传时由调用方标注 */
+    private String source;
+
     /** 上传时间 */
     private LocalDateTime createTime;
 }

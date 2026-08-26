@@ -186,6 +186,7 @@ public class AiVideoService {
                         file.setContentType("video/mp4");
                         file.setSize((long) videoBytes.length);
                         file.setData(videoBytes);
+                        file.setSource("ai-video");
                         file.setCreateTime(LocalDateTime.now());
                         fileService.create(file);
                         vo.setVideoUrl("/file/" + file.getId());

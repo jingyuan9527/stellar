@@ -10,6 +10,7 @@ import com.stellar.system.entity.SysFile;
 import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysFileMapper;
 import com.stellar.system.mapper.SysUserMapper;
+import com.stellar.system.vo.SysFileDeleteVO;
 import com.stellar.system.vo.SysFileVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -27,9 +28,9 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
- * 文件服务：上传、分页（联查上传者用户名）、硬删除（单条/批量）。
- * <p>上传记录登录者 user_id；分页不加载 data 二进制（@TableField(select=false)）；
- * 删除为硬删除，引用方（头像/海螺音频/AI 产物）需自行承担悬空风险。
+ * 文件服务：上传、分页（联查上传者用户名）、删除（引用校验+可强制）。
+ * <p>上传记录登录者 user_id 与来源 source；分页不加载 data 二进制（@TableField(select=false)）；
+ * 删除前经 FileReferenceProvider SPI 汇总各业务模块引用，被引用时阻断，force=true 才硬删。
  */
 @Slf4j
 @Service
@@ -38,6 +39,11 @@ public class FileService {
 
     private final SysFileMapper fileMapper;
     private final SysUserMapper sysUserMapper;
+    /** 各业务模块注册的文件引用提供者（头像/海螺/AI产物/商品内容等） */
+    private final List<FileReferenceProvider> referenceProviders;
+
+    /** 来源标注最大长度（与 sys_file.source 列宽一致） */
+    private static final int SOURCE_MAX_LEN = 32;
 
     /**
      * 仪表盘文件统计专用：仅取 ext/size/createTime 三列（不含 data 二进制与全字段），
@@ -52,8 +58,9 @@ public class FileService {
      * 上传文件（图片/音频），二进制存库，返回相对 URL 如 /file/123。
      *
      * @param isPublic 游客可见（头像/海螺预设等落地页素材传 true；默认私有仅本人可读）
+     * @param source   来源用途标注（profile-avatar/conch-audio/shop-content 等，供文件管理与删删引用提示）
      */
-    public String upload(MultipartFile file, boolean isPublic) {
+    public String upload(MultipartFile file, boolean isPublic, String source) {
         if (file == null || file.isEmpty()) {
             throw new BusinessException("上传文件为空");
         }
@@ -78,11 +85,13 @@ public class FileService {
         }
         entity.setUserId(StpUtil.getLoginIdAsLong());
         entity.setIsPublic(isPublic);
+        entity.setSource(source != null && source.length() > SOURCE_MAX_LEN
+                ? source.substring(0, SOURCE_MAX_LEN) : source);
         entity.setCreateTime(LocalDateTime.now());
         fileMapper.insert(entity);
         String url = "/file/" + entity.getId();
-        log.info("[文件上传] 成功 orig={} size={} user={} public={} -> {}",
-                original, file.getSize(), entity.getUserId(), isPublic, url);
+        log.info("[文件上传] 成功 orig={} size={} user={} public={} source={} -> {}",
+                original, file.getSize(), entity.getUserId(), isPublic, source, url);
         return url;
     }
 
@@ -160,6 +169,7 @@ public class FileService {
             vo.setUserId(f.getUserId());
             vo.setUploaderName(f.getUserId() != null ? nameMap.get(f.getUserId()) : null);
             vo.setIsPublic(Boolean.TRUE.equals(f.getIsPublic()));
+            vo.setSource(f.getSource());
             vo.setCreateTime(f.getCreateTime());
             return vo;
         }).collect(Collectors.toList()));
@@ -167,29 +177,68 @@ public class FileService {
     }
 
     /**
-     * 硬删除单条。
+     * 删除单条（引用校验）：被引用且未强制时返回引用明细不删除，供前端二次确认。
      */
-    public void remove(Long id) {
+    public SysFileDeleteVO remove(Long id, boolean force) {
         SysFile file = fileMapper.selectById(id);
         if (file == null) {
             throw new BusinessException("文件不存在");
         }
+        List<String> refs = findReferences(List.of(id));
+        if (!refs.isEmpty() && !force) {
+            log.info("[文件管理] 删除阻断 id={} orig={} 引用={}", id, file.getOriginalName(), refs);
+            return blocked(refs);
+        }
         fileMapper.deleteById(id);
-        log.info("[文件管理] 删除 id={} orig={} size={}", id, file.getOriginalName(), file.getSize());
+        log.info("[文件管理] 删除 id={} orig={} size={} force={} 引用={}",
+                id, file.getOriginalName(), file.getSize(), force, refs);
+        return deleted();
     }
 
     /**
-     * 硬删除批量。
+     * 批量删除（引用校验）：任一文件被引用即整体阻断（避免半删状态），返回全部明细。
      */
-    public void removeBatch(List<Long> ids) {
+    public SysFileDeleteVO removeBatch(List<Long> ids, boolean force) {
         if (ids == null || ids.isEmpty()) {
             throw new BusinessException("未选择要删除的文件");
         }
         List<SysFile> files = fileMapper.selectBatchIds(ids);
+        if (files.size() != ids.size()) {
+            throw new BusinessException("部分文件不存在，请刷新后重试");
+        }
+        List<String> refs = findReferences(ids);
+        if (!refs.isEmpty() && !force) {
+            log.info("[文件管理] 批量删除阻断 ids={} 引用={}", ids, refs);
+            return blocked(refs);
+        }
         fileMapper.deleteBatchIds(ids);
         String names = files.stream()
                 .map(f -> f.getId() + ":" + f.getOriginalName())
                 .collect(Collectors.joining(","));
-        log.info("[文件管理] 批量删除 count={} ids={} names={}", ids.size(), ids, names);
+        log.info("[文件管理] 批量删除 count={} ids={} names={} force={} 引用={}", ids.size(), ids, names, force, refs);
+        return deleted();
+    }
+
+    /** 汇总各业务模块的引用描述 */
+    private List<String> findReferences(List<Long> ids) {
+        Set<Long> idSet = Set.copyOf(ids);
+        return referenceProviders.stream()
+                .map(p -> p.findReferences(idSet))
+                .flatMap(List::stream)
+                .toList();
+    }
+
+    private SysFileDeleteVO blocked(List<String> refs) {
+        SysFileDeleteVO vo = new SysFileDeleteVO();
+        vo.setDeleted(false);
+        vo.setReferences(refs);
+        return vo;
+    }
+
+    private SysFileDeleteVO deleted() {
+        SysFileDeleteVO vo = new SysFileDeleteVO();
+        vo.setDeleted(true);
+        vo.setReferences(List.of());
+        return vo;
     }
 }

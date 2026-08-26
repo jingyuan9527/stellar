@@ -3,18 +3,32 @@ import { computed, h, onMounted, reactive, ref } from 'vue'
 import {
   NCard, NForm, NFormItem, NInput, NSelect, NDatePicker, NButton, NSpace,
   NDataTable, NTag, NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem,
-  NIcon, NPopconfirm, useMessage,
+  NIcon, NPopconfirm, useDialog, useMessage,
 } from 'naive-ui'
 import type { DataTableColumns, SelectOption } from 'naive-ui'
 import { getFilePage, deleteFile, deleteFileBatch } from '@/api/file'
-import type { SysFile, SysFileQuery } from '@/types/api'
+import type { SysFile, SysFileDeleteResult, SysFileQuery } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
 
 const message = useMessage()
+const dialog = useDialog()
 const isMobile = useIsMobile()
 const drawerWidth = computed(() => (isMobile.value ? '100%' : 560))
+
+// 来源标注 → 展示文案（与后端上传调用方约定一致）
+const SOURCE_LABELS: Record<string, string> = {
+  'profile-avatar': '主页头像',
+  'conch-audio': '海螺音频',
+  'shop-content': '商品内容',
+  'ai-chat': 'AI 对话',
+  'ai-image': 'AI 绘图',
+  'ai-video': 'AI 视频',
+}
+function sourceLabel(source?: string | null) {
+  return source ? (SOURCE_LABELS[source] || source) : ''
+}
 
 const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'])
 const AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg'])
@@ -92,6 +106,12 @@ const allColumns: DataTableColumns<SysFile> = [
     render: (row) => formatSize(row.size),
   },
   {
+    title: '来源', key: 'source', width: 100,
+    render: (row) => sourceLabel(row.source)
+      ? h(NTag, { size: 'small', bordered: false }, { default: () => sourceLabel(row.source) })
+      : h('span', { style: 'color:var(--c-text-3)' }, '-'),
+  },
+  {
     title: '上传者', key: 'uploaderName', width: 120,
     render: (row) => row.uploaderName || h('span', { style: 'color:var(--c-text-3)' }, '-'),
   },
@@ -107,7 +127,7 @@ const allColumns: DataTableColumns<SysFile> = [
             {
               trigger: () => h(NButton, { size: 'small', text: true, type: 'error' },
                 { icon: () => h(NIcon, null, { default: () => h(iconMap.trash) }), default: () => '删除' }),
-              default: () => `确认删除「${row.originalName || row.id}」？引用方（头像/海螺/AI 产物）将悬空。`,
+              default: () => `确认删除「${row.originalName || row.id}」？`,
             }),
         ],
       }),
@@ -180,7 +200,11 @@ function handleReset() {
 
 async function handleDelete(id: number) {
   try {
-    await deleteFile(id)
+    const res = await deleteFile(id)
+    if (!res.deleted) {
+      confirmForceDelete(`文件仍被以下内容引用：${res.references.join('、')}`, () => deleteFile(id, true), [id])
+      return
+    }
     message.success('删除成功')
     if (detail.value?.id === id) detailShow.value = false
     if (checkedKeys.value.includes(id)) {
@@ -194,14 +218,40 @@ async function handleDelete(id: number) {
 
 async function handleBatchDelete() {
   if (checkedKeys.value.length === 0) return
+  const ids = [...checkedKeys.value]
   try {
-    await deleteFileBatch(checkedKeys.value)
-    message.success(`已删除 ${checkedKeys.value.length} 个文件`)
+    const res = await deleteFileBatch(ids)
+    if (!res.deleted) {
+      confirmForceDelete(`所选文件仍被以下内容引用：${res.references.join('、')}`, () => deleteFileBatch(ids, true), ids)
+      return
+    }
+    message.success(`已删除 ${ids.length} 个文件`)
     checkedKeys.value = []
     loadData()
   } catch {
     // 错误已由拦截器提示
   }
+}
+
+/** 引用阻断二次确认：强制删除将导致引用处悬空（裂图/失效） */
+function confirmForceDelete(tip: string, run: () => Promise<SysFileDeleteResult>, ids: number[]) {
+  const d = dialog.warning({
+    title: '文件被引用',
+    content: `${tip}。强制删除将使这些位置裂图/失效，确定强删？`,
+    positiveText: '强制删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      try {
+        await run()
+        message.success('已强制删除')
+        if (detail.value && ids.includes(detail.value.id)) detailShow.value = false
+        checkedKeys.value = checkedKeys.value.filter((k) => !ids.includes(k))
+        loadData()
+      } finally {
+        d.destroy()
+      }
+    },
+  })
 }
 
 const detailShow = ref(false)
@@ -248,7 +298,7 @@ onMounted(loadData)
               批量删除<template v-if="checkedKeys.length">({{ checkedKeys.length }})</template>
             </NButton>
           </template>
-          确认删除选中的 {{ checkedKeys.length }} 个文件？引用方将悬空。
+          确认删除选中的 {{ checkedKeys.length }} 个文件？
         </NPopconfirm>
       </div>
       <StateError v-if="loadError" @retry="loadData" />
@@ -289,6 +339,7 @@ onMounted(loadData)
             <NDescriptionsItem label="扩展名">{{ (detail.ext || '-').toUpperCase() }}</NDescriptionsItem>
             <NDescriptionsItem label="MIME">{{ detail.contentType || '-' }}</NDescriptionsItem>
             <NDescriptionsItem label="大小">{{ formatSize(detail.size) }}</NDescriptionsItem>
+            <NDescriptionsItem label="来源">{{ sourceLabel(detail.source) || '-' }}</NDescriptionsItem>
             <NDescriptionsItem label="上传者">{{ detail.uploaderName || '-' }}</NDescriptionsItem>
             <NDescriptionsItem label="上传时间">{{ formatTime(detail.createTime) }}</NDescriptionsItem>
           </NDescriptions>

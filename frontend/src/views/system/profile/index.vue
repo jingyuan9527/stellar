@@ -56,7 +56,7 @@ async function customUpload({ file, onFinish, onError }: UploadCustomRequestOpti
   }
   try {
     // 头像在落地页对游客展示，需标记公开
-    form.value.avatar = await uploadFile(f, true)
+    form.value.avatar = await uploadFile(f, true, 'profile-avatar')
     message.success('头像上传成功')
     onFinish()
   } catch {

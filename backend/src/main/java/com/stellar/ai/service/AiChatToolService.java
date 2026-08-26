@@ -208,6 +208,7 @@ public class AiChatToolService {
         file.setContentType(contentType);
         file.setSize((long) audio.length);
         file.setData(audio);
+        file.setSource("ai-chat");
         file.setCreateTime(LocalDateTime.now());
         fileService.create(file);
         ttsRecordService.saveChatTts(text, voice, audio, ext, subjectType, subjectId);
