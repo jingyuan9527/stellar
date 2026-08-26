@@ -11,6 +11,7 @@ import com.stellar.system.entity.SysFile;
 import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysFileMapper;
 import com.stellar.system.mapper.SysUserMapper;
+import com.stellar.system.vo.SysFileDeleteVO;
 import com.stellar.system.vo.SysFileVO;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.junit.jupiter.api.BeforeAll;
@@ -52,7 +53,8 @@ class FileServiceTest {
 
     @BeforeEach
     void setUp() {
-        fileService = new FileService(fileMapper, sysUserMapper);
+        // 默认无引用提供者；引用阻断用例单独构造带 provider 的实例
+        fileService = new FileService(fileMapper, sysUserMapper, List.of());
     }
 
     private MultipartFile mockFile(String name, String contentType, long size, byte[] bytes) {
@@ -74,7 +76,7 @@ class FileServiceTest {
     @Test
     void upload_null_抛异常() {
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
-            assertThrows(BusinessException.class, () -> fileService.upload(null, false));
+            assertThrows(BusinessException.class, () -> fileService.upload(null, false, ""));
         }
     }
 
@@ -83,7 +85,7 @@ class FileServiceTest {
         MultipartFile f = mock(MultipartFile.class);
         when(f.isEmpty()).thenReturn(true);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
-            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false));
+            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false, ""));
             assertTrue(ex.getMessage().contains("为空"));
         }
     }
@@ -92,7 +94,7 @@ class FileServiceTest {
     void upload_非法扩展名_抛异常() {
         MultipartFile f = mockFile("malware.exe", "application/octet-stream", 10, new byte[10]);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
-            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false));
+            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false, ""));
             assertTrue(ex.getMessage().contains("不支持的文件类型"));
         }
         verify(fileMapper, never()).insert(any(SysFile.class));
@@ -109,7 +111,7 @@ class FileServiceTest {
         } catch (java.io.IOException ignored) {
         }
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
-            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false));
+            BusinessException ex = assertThrows(BusinessException.class, () -> fileService.upload(f, false, ""));
             assertTrue(ex.getMessage().contains("文件读取失败"));
         }
     }
@@ -119,7 +121,7 @@ class FileServiceTest {
         MultipartFile f = mockFile("photo.JPG", "image/jpeg", 1024, new byte[1024]);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getLoginIdAsLong).thenReturn(7L);
-            String url = fileService.upload(f, false);
+            String url = fileService.upload(f, false, "");
             assertTrue(url.startsWith("/file/"));
         }
         verify(fileMapper).insert(any(SysFile.class));
@@ -130,7 +132,7 @@ class FileServiceTest {
         MultipartFile f = mockFile("voice.mp3", "audio/mpeg", 2048, new byte[2048]);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
-            assertDoesNotThrow(() -> fileService.upload(f, false));
+            assertDoesNotThrow(() -> fileService.upload(f, false, ""));
         }
         verify(fileMapper).insert(any(SysFile.class));
     }
@@ -140,7 +142,7 @@ class FileServiceTest {
         MultipartFile f = mockFile("avatar.png", "image/png", 100, new byte[100]);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getLoginIdAsLong).thenReturn(7L);
-            fileService.upload(f, true);
+            fileService.upload(f, true, "");
         }
         verify(fileMapper).insert(argThat((SysFile sf) -> Boolean.TRUE.equals(sf.getIsPublic())));
     }
@@ -204,7 +206,7 @@ class FileServiceTest {
     @Test
     void remove_文件不存在_抛异常() {
         when(fileMapper.selectById(9L)).thenReturn(null);
-        BusinessException ex = assertThrows(BusinessException.class, () -> fileService.remove(9L));
+        BusinessException ex = assertThrows(BusinessException.class, () -> fileService.remove(9L, false));
         assertTrue(ex.getMessage().contains("文件不存在"));
         verify(fileMapper, never()).deleteById(any(Long.class));
     }
@@ -214,7 +216,32 @@ class FileServiceTest {
         SysFile sf = new SysFile();
         sf.setId(9L);
         when(fileMapper.selectById(9L)).thenReturn(sf);
-        fileService.remove(9L);
+        fileService.remove(9L, false);
+        verify(fileMapper).deleteById(9L);
+    }
+
+    @Test
+    void remove_被引用且未强制_阻断返回明细() {
+        SysFile sf = new SysFile();
+        sf.setId(9L);
+        when(fileMapper.selectById(9L)).thenReturn(sf);
+        FileReferenceProvider refProvider = ids -> List.of("海螺回答#3");
+        FileService withRefs = new FileService(fileMapper, sysUserMapper, List.of(refProvider));
+        SysFileDeleteVO vo = withRefs.remove(9L, false);
+        assertFalse(vo.getDeleted());
+        assertEquals(List.of("海螺回答#3"), vo.getReferences());
+        verify(fileMapper, never()).deleteById(any(Long.class));
+    }
+
+    @Test
+    void remove_被引用但强制_仍删除() {
+        SysFile sf = new SysFile();
+        sf.setId(9L);
+        when(fileMapper.selectById(9L)).thenReturn(sf);
+        FileReferenceProvider refProvider = ids -> List.of("商品「x」兑换内容图");
+        FileService withRefs = new FileService(fileMapper, sysUserMapper, List.of(refProvider));
+        SysFileDeleteVO vo = withRefs.remove(9L, true);
+        assertTrue(vo.getDeleted());
         verify(fileMapper).deleteById(9L);
     }
 
@@ -223,17 +250,19 @@ class FileServiceTest {
     @Test
     void removeBatch_空列表_抛异常() {
         BusinessException ex = assertThrows(BusinessException.class,
-                () -> fileService.removeBatch(List.of()));
+                () -> fileService.removeBatch(List.of(), false));
         assertTrue(ex.getMessage().contains("未选择"));
         verify(fileMapper, never()).deleteBatchIds(any());
     }
 
     @Test
     void removeBatch_正常_批量删除() {
-        SysFile sf = new SysFile();
-        sf.setId(1L);
-        when(fileMapper.selectBatchIds(List.of(1L, 2L))).thenReturn(List.of(sf));
-        fileService.removeBatch(List.of(1L, 2L));
+        SysFile a = new SysFile();
+        a.setId(1L);
+        SysFile b = new SysFile();
+        b.setId(2L);
+        when(fileMapper.selectBatchIds(List.of(1L, 2L))).thenReturn(List.of(a, b));
+        fileService.removeBatch(List.of(1L, 2L), false);
         verify(fileMapper).deleteBatchIds(List.of(1L, 2L));
     }
 }

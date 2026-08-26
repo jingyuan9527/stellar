@@ -3,9 +3,11 @@ package com.stellar.system.controller;
 import cn.dev33.satoken.stp.StpUtil;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.common.BusinessException;
+import com.stellar.system.dto.SysFileBatchDeleteDTO;
 import com.stellar.system.dto.SysFileQueryDTO;
 import com.stellar.system.entity.SysFile;
 import com.stellar.system.service.FileService;
+import com.stellar.system.vo.SysFileDeleteVO;
 import com.stellar.system.vo.SysFileVO;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -42,15 +44,15 @@ class FileControllerTest {
     @Test
     void upload_正常_返回路径() {
         MockMultipartFile f = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
-        when(fileService.upload(f, false)).thenReturn("/file/9");
-        assertEquals("/file/9", controller.upload(f, false).getData());
+        when(fileService.upload(f, false, "")).thenReturn("/file/9");
+        assertEquals("/file/9", controller.upload(f, false, "").getData());
     }
 
     @Test
     void upload_公开标记_透传service() {
         MockMultipartFile f = new MockMultipartFile("file", "a.png", "image/png", new byte[]{1});
-        when(fileService.upload(f, true)).thenReturn("/file/10");
-        assertEquals("/file/10", controller.upload(f, true).getData());
+        when(fileService.upload(f, true, "profile-avatar")).thenReturn("/file/10");
+        assertEquals("/file/10", controller.upload(f, true, "profile-avatar").getData());
     }
 
     private SysFile publicFile() {
@@ -142,13 +144,24 @@ class FileControllerTest {
 
     @Test
     void remove_正常() {
-        controller.remove(1L);
-        verify(fileService).remove(1L);
+        SysFileDeleteVO vo = new SysFileDeleteVO();
+        vo.setDeleted(true);
+        vo.setReferences(List.of());
+        when(fileService.remove(1L, false)).thenReturn(vo);
+        assertTrue(controller.remove(1L, false).getData().getDeleted());
+        verify(fileService).remove(1L, false);
     }
 
     @Test
     void removeBatch_正常() {
-        controller.removeBatch(List.of(1L, 2L));
-        verify(fileService).removeBatch(List.of(1L, 2L));
+        SysFileDeleteVO vo = new SysFileDeleteVO();
+        vo.setDeleted(true);
+        vo.setReferences(List.of());
+        SysFileBatchDeleteDTO dto = new SysFileBatchDeleteDTO();
+        dto.setIds(List.of(1L, 2L));
+        dto.setForce(false);
+        when(fileService.removeBatch(dto.getIds(), false)).thenReturn(vo);
+        assertNotNull(controller.removeBatch(dto).getData());
+        verify(fileService).removeBatch(List.of(1L, 2L), false);
     }
 }
