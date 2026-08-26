@@ -112,11 +112,6 @@ async function load() {
   gap: var(--sp-4);
 }
 
-.card-code {
-  font-family: monospace;
-  font-size: var(--fs-sm);
-}
-
 .card-pending {
   color: var(--c-text-3);
   font-size: var(--fs-sm);

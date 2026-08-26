@@ -45,6 +45,8 @@
 | `--card-title-size / -weight` | `15px / 600` | 卡片标题尺度 |
 | `--card-meta-size` | `13px` | 卡片元信息尺度 |
 | `--modal-sm / -md / -lg` | `420 / 560 / 720px` | 弹窗宽度档（保留 `maxWidth:90vw` + 移动端 `isMobile?'92%':var(--modal-*)`） |
+| `--fs-xs…5xl` | `12/13/14/15/16/18/20/24/32px` | **字号阶梯：全站唯一字号来源，禁止裸 px 字号**。xs 角标 · sm 弱/元信息 · md 正文 · lg 卡片标题 · xl 区块标题 · 2xl 大数字/价格 · 3xl 页标题 · 4xl 认证页标题 · 5xl 超大标题 |
+| `--lh-tight / -snug / -normal` | `1.25 / 1.5 / 1.75` | 行高三档，配合字号阶梯使用 |
 
 ---
 
@@ -55,6 +57,7 @@
 | `.section-title` | `16px / 700` `var(--c-text-1)` `padding-left:4px` | **所有区块标题**统一调用，各页只保留间距覆盖 |
 | `.card-title` | `var(--card-title-size) / var(--card-title-weight)` `var(--c-text-1)` | 卡片标题 |
 | `.card-meta` | `var(--card-meta-size)` `var(--c-text-2)` `line-height:1.6` | 卡片元信息 / 描述 |
+| `.card-code` | `var(--mono-font)` `var(--fs-sm)` `var(--c-text-1)` | 卡密钥/码等宽展示；全站唯一定义，禁止各页重复写 `monospace` |
 | `.alert-error` | `--c-error-bg` 底 + `--c-error` 字 + 25% 描边 + `--r-md` | 收敛自各页自造 `.alert/.bubble.error` |
 | `.skeleton-line` | 渐变 sweep 动效（`skeleton-shimmer`） | 配合 `SkeletonList` |
 | `.n-modal .n-card` | `border-radius: var(--r-lg)` | 所有 `preset="card"` 弹窗圆角统一 |
@@ -111,9 +114,10 @@
 2. 链接色 → `var(--c-info)`；品牌色 → `var(--c-brand)`；状态 → `--c-success/warning/error`（及 `-bg`）。
 3. 圆角走 `--r-*`、间距走 `--sp-*`、阴影走 `--sh-card`、弹窗宽度走 `--modal-sm/md/lg`。
 4. 暗色模式**只靠 token 自动生效**，不要为暗色另写一套颜色覆盖（除 `prefers-reduced-motion`）。
-5. 标题用 `.section-title`；卡片标题用 `.card-title`、元信息用 `.card-meta`。
+5. 标题用 `.section-title`；卡片标题用 `.card-title`、元信息用 `.card-meta`；卡密钥/码用 `.card-code`（等宽，禁止裸 `monospace`）。
 6. 三态反馈：加载 → `SkeletonList` / 按钮表格用 `:loading`；空 → `BrandEmpty`（紧凑位 `NEmpty size="small"`）；区块错误 → `StateError`；图表 → `Chart` + `getChartColors()`。
 7. 图标统一 `iconMap`（NIcon）。
+8. **字号一律 `--fs-*`、禁止裸 px 字号**；行高用 `--lh-tight/snug/normal`（见 1.2）。间距走 `--sp-*`、圆角走 `--r-*`、阴影走 `--sh-card`、弹窗宽度走 `--modal-sm/md/lg`。
 
 ---
 
@@ -165,6 +169,7 @@ rg -n 'rgba\(\s*12[0-9],\s*12[0-9],\s*12[0-9]' src --glob '!src/views/tools/cove
 - [ ] 数据页：dashboard 统计卡、近 7 日趋势、monitor echarts 配色
 - [ ] 工具页：chat 气泡、memos 卡片、json 编辑器(pane/title/empty)、menu-visibility 分组线
 - [ ] 三态：SkeletonList / BrandEmpty / StateError 在暗色下可读
+- [ ] 认证页（登录/注册/找回密码）：**亮色品牌渐变壳（`auth-layout.css`），不受暗色切换影响**，属有意设计（独立视觉语言）；白光斑 `rgba(255,255,255,.12)` 为景深装饰，豁免
 
 ---
 

@@ -562,10 +562,6 @@ function onTabChange(name: string | number) {
   color: var(--c-text-3);
 }
 
-.card-code {
-  font-size: var(--fs-xs);
-}
-
 .form-hint {
   font-size: var(--fs-xs);
   color: var(--c-text-3);

@@ -169,7 +169,7 @@ onMounted(load)
 .vector-store-page {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: var(--sp-4);
 }
 
 .config-form {

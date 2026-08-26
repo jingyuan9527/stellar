@@ -49,6 +49,12 @@ a {
   color: var(--c-text-2);
   line-height: 1.6;
 }
+/* 卡密钥/码等宽展示：统一等宽字体 + 文本色，避免各页重复定义且裸 monospace 不跟随字体栈 */
+.card-code {
+  font-family: var(--mono-font);
+  font-size: var(--fs-sm);
+  color: var(--c-text-1);
+}
 
 /* 弹窗/抽屉样式统一：圆角对齐 --r-lg，标题对齐 .section-title 语言 */
 .n-modal .n-card {
