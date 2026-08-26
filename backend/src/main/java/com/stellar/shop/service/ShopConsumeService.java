@@ -6,9 +6,11 @@ import com.stellar.shop.dto.ShopConsumeDTO;
 import com.stellar.shop.entity.ShopCardKey;
 import com.stellar.shop.entity.ShopConsume;
 import com.stellar.shop.entity.ShopOrder;
+import com.stellar.shop.entity.ShopProduct;
 import com.stellar.shop.mapper.ShopCardKeyMapper;
 import com.stellar.shop.mapper.ShopConsumeMapper;
 import com.stellar.shop.mapper.ShopOrderMapper;
+import com.stellar.shop.mapper.ShopProductMapper;
 import com.stellar.shop.vo.ShopConsumeVO;
 import com.stellar.system.service.UserService;
 import lombok.RequiredArgsConstructor;
@@ -36,6 +38,7 @@ public class ShopConsumeService {
     private final ShopCardKeyMapper cardKeyMapper;
     private final ShopOrderMapper orderMapper;
     private final ShopConsumeMapper consumeMapper;
+    private final ShopProductMapper productMapper;
     private final UserService userService;
 
     /**
@@ -103,7 +106,14 @@ public class ShopConsumeService {
         orderMapper.updateById(order);
 
         log.info("[核销] operatorId={} orderId={} cardKeyId={} note={}", operatorId, order.getId(), key.getId(), note);
-        return toVO(consume, order);
+        ShopProduct product = productMapper.selectById(order.getProductId());
+        ShopConsumeVO vo = toVO(consume, order);
+        // 核销成功才交付商品内容（文本/图片）
+        if (product != null) {
+            vo.setContentText(product.getContentText());
+            vo.setContentImage(product.getContentImage());
+        }
+        return vo;
     }
 
     /**

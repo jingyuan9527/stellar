@@ -35,15 +35,17 @@ public class ShopProductService {
     private final ShopProductMapper productMapper;
     private final ShopCardKeyMapper cardKeyMapper;
 
-    /** 游客可浏览的上架商品列表（附库存数）。 */
+    /** 游客可浏览的上架商品列表（附库存数）。兑换内容不暴露。 */
     public List<ShopProductVO> listOnShelf() {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .eq(ShopProduct::getStatus, 1)
                 .orderByAsc(ShopProduct::getId));
-        return toVOs(products);
+        return products.stream()
+                .map(p -> toVO(p, countUnsold(p.getId()), false))
+                .collect(Collectors.toList());
     }
 
-    /** 后台商品全量列表（含下架），附库存。 */
+    /** 后台商品全量列表（含下架），附库存，含兑换内容。 */
     public List<ShopProductVO> listAll() {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .orderByDesc(ShopProduct::getId));
@@ -55,7 +57,7 @@ public class ShopProductService {
         if (product == null) {
             throw new BusinessException("商品不存在");
         }
-        return toVO(product, countUnsold(id));
+        return toVO(product, countUnsold(id), true);
     }
 
     public long countUnsold(Long productId) {
@@ -78,7 +80,7 @@ public class ShopProductService {
                         m -> ((Number) m.get("productId")).longValue(),
                         m -> ((Number) m.get("cnt")).longValue()));
         return products.stream()
-                .map(p -> toVO(p, unsoldMap.getOrDefault(p.getId(), 0L)))
+                .map(p -> toVO(p, unsoldMap.getOrDefault(p.getId(), 0L), true))
                 .collect(Collectors.toList());
     }
 
@@ -223,9 +225,14 @@ public class ShopProductService {
         product.setDescription(dto.getDescription());
         product.setPrice(dto.getPrice());
         product.setStatus(dto.getStatus());
+        product.setContentText(dto.getContentText());
+        product.setContentImage(dto.getContentImage());
     }
 
-    private ShopProductVO toVO(ShopProduct p, long stock) {
+    /**
+     * @param includeContent 兑换内容仅后台可见；游客上架列表传 false 脱敏（未核销前不可泄露交付物）
+     */
+    private ShopProductVO toVO(ShopProduct p, long stock, boolean includeContent) {
         ShopProductVO vo = new ShopProductVO();
         vo.setId(p.getId());
         vo.setName(p.getName());
@@ -234,6 +241,10 @@ public class ShopProductService {
         vo.setPrice(p.getPrice());
         vo.setStatus(p.getStatus());
         vo.setStock(stock);
+        if (includeContent) {
+            vo.setContentText(p.getContentText());
+            vo.setContentImage(p.getContentImage());
+        }
         return vo;
     }
 }

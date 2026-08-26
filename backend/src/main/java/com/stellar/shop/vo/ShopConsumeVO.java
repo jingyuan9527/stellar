@@ -18,4 +18,8 @@ public class ShopConsumeVO {
     private Long operatorId;
     private String operatorName;
     private LocalDateTime createTime;
+    /** 商品兑换内容：文本(如链接)，核销成功后返回 */
+    private String contentText;
+    /** 商品兑换内容：图片URL，核销成功后返回 */
+    private String contentImage;
 }

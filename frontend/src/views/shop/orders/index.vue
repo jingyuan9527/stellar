@@ -10,6 +10,7 @@ import { useIsMobile } from '@/composables/useBreakpoint'
 import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 import StateError from '@/components/StateError.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
+import ProductContent from '../components/ProductContent.vue'
 
 const router = useRouter()
 const message = useMessage()
@@ -57,6 +58,13 @@ const allColumns: DataTableColumns<ShopOrderVo> = [
     title: '卡密钥', key: 'cardNo', minWidth: 180,
     render: (row) => renderCard(row.cardNo, row.status),
   },
+  {
+    title: '兑换内容', key: 'content', minWidth: 220,
+    // 商品内容仅核销后由后端下发，未核销/待支付订单该列为空
+    render: (row) => (row.contentText || row.contentImage)
+      ? h(ProductContent, { text: row.contentText, image: row.contentImage })
+      : h('span', { class: 'card-pending' }, '-'),
+  },
   { title: '交付时间', key: 'paidAt', width: 160, render: (row) => row.paidAt ? formatTime(row.paidAt) : '-' },
   { title: '下单时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
 ]
@@ -89,7 +97,7 @@ async function load() {
       :loading="loading"
       :bordered="false"
       size="small"
-      :scroll-x="880"
+      :scroll-x="1100"
     >
       <template #empty>
         <BrandEmpty

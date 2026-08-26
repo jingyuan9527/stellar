@@ -3,14 +3,16 @@ import { h, onMounted, reactive, ref } from 'vue'
 import {
   NButton, NDataTable, NDrawer, NDrawerContent, NForm, NFormItem, NInput, NInputNumber,
   NSpace, NSwitch, NSpin, NTabPane, NTabs, NTag, useMessage, NPopconfirm, NModal, NAlert,
+  NUpload, NImage,
 } from 'naive-ui'
-import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
+import type { DataTableColumns, FormInst, FormRules, UploadCustomRequestOptions } from 'naive-ui'
 import {
   getShopProducts, createShopProduct, updateShopProduct, deleteShopProduct, importShopCardKeys, generateShopCardKeys,
   getAllShopOrders, markShopOrderPaid, cancelShopOrder, resendShopOrderEmail, getShopConsumeList, consumeShopByAdmin,
   getShopMailConfig, updateShopMailConfig,
 } from '@/api/shop'
 import type { ShopProduct, ShopProductSave, ShopOrderVo, ShopConsumeVo, ShopMailConfigVO } from '@/types/api'
+import { uploadFile } from '@/api/file'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
@@ -29,9 +31,10 @@ const productsError = ref(false)
 
 const productDrawer = ref(false)
 const editingProduct = ref<ShopProduct | null>(null)
-const productForm = reactive<ShopProductSave>({ name: '', icon: '', description: '', price: 0, status: 1 })
+const productForm = reactive<ShopProductSave>({ name: '', icon: '', description: '', price: 0, status: 1, contentText: '', contentImage: '' })
 const productFormRef = ref<FormInst | null>(null)
 const productSaving = ref(false)
+const contentUploading = ref(false)
 
 const productRules: FormRules = {
   name: [{ required: true, message: '请输入商品名', trigger: 'blur' }],
@@ -60,7 +63,7 @@ async function loadProducts() {
 
 function openCreate() {
   editingProduct.value = null
-  Object.assign(productForm, { name: '', icon: '', description: '', price: 0, status: 1 })
+  Object.assign(productForm, { name: '', icon: '', description: '', price: 0, status: 1, contentText: '', contentImage: '' })
   productDrawer.value = true
 }
 
@@ -72,8 +75,33 @@ function openEdit(p: ShopProduct) {
     description: p.description || '',
     price: Number(p.price),
     status: p.status,
+    contentText: p.contentText || '',
+    contentImage: p.contentImage || '',
   })
   productDrawer.value = true
+}
+
+// 兑换内容图片：买家核销后可见，需公开可读，故 isPublic=true
+async function uploadContentImage({ file, onFinish, onError }: UploadCustomRequestOptions) {
+  const f = file.file as File
+  if (!f) {
+    onError()
+    return
+  }
+  contentUploading.value = true
+  try {
+    productForm.contentImage = await uploadFile(f, true, 'shop-content')
+    message.success('图片上传成功')
+    onFinish()
+  } catch {
+    onError()
+  } finally {
+    contentUploading.value = false
+  }
+}
+
+function removeContentImage() {
+  productForm.contentImage = ''
 }
 
 async function saveProduct(e: Event) {
@@ -481,6 +509,26 @@ function onTabChange(name: string | number) {
           </n-form-item>
           <n-form-item label="商品描述">
             <n-input v-model:value="productForm.description" type="textarea" :rows="3" placeholder="可留空" clearable />
+          </n-form-item>
+          <n-form-item label="兑换内容 · 文本">
+            <n-input
+              v-model:value="productForm.contentText"
+              type="textarea"
+              :rows="2"
+              placeholder="核销成功后展示给买家，如链接地址；可留空"
+              clearable
+            />
+          </n-form-item>
+          <n-form-item label="兑换内容 · 图片">
+            <n-space vertical :size="8" style="width: 100%">
+              <n-space align="center" :size="12">
+                <n-upload :custom-request="uploadContentImage" :show-file-list="false" accept="image/*">
+                  <n-button :loading="contentUploading">{{ productForm.contentImage ? '重新上传' : '上传图片' }}</n-button>
+                </n-upload>
+                <n-button v-if="productForm.contentImage" quaternary type="error" size="small" @click="removeContentImage">移除</n-button>
+              </n-space>
+              <n-image v-if="productForm.contentImage" :src="productForm.contentImage" width="160" object-fit="contain" />
+            </n-space>
           </n-form-item>
           <n-form-item label="单价">
             <n-input-number v-model:value="productForm.price" :min="0" :precision="2" style="width: 100%" />

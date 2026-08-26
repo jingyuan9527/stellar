@@ -4,6 +4,7 @@ import { NButton, NCard, NForm, NFormItem, NInput, NSpace, NTag, useMessage, NRe
 import type { FormInst, FormRules } from 'naive-ui'
 import { consumeShopCard } from '@/api/shop'
 import type { ShopConsumeVo } from '@/types/api'
+import ProductContent from '../components/ProductContent.vue'
 
 const message = useMessage()
 
@@ -46,6 +47,13 @@ function reset() {
         <n-space justify="center">
           <n-tag size="small" type="success">所得：{{ result.exchangeNote || '未填写' }}</n-tag>
         </n-space>
+        <div v-if="result.contentText || result.contentImage" class="content-gap" />
+        <ProductContent
+          v-if="result.contentText || result.contentImage"
+          :text="result.contentText"
+          :image="result.contentImage"
+          class="result-content"
+        />
         <div class="reset-gap" />
         <n-space justify="center">
           <n-button @click="reset">再兑换一张</n-button>
@@ -91,4 +99,10 @@ function reset() {
 
 .consume-card { margin-top: var(--sp-2); }
 .reset-gap { height: var(--sp-3); }
+.content-gap { height: var(--sp-4); }
+.result-content {
+  max-width: 420px;
+  margin: 0 auto;
+  text-align: left;
+}
 </style>

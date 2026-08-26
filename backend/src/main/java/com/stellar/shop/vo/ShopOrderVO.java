@@ -18,6 +18,10 @@ public class ShopOrderVO {
     private Integer status;
     /** 交付的卡密钥（已交付后可见，待支付为 null） */
     private String cardNo;
+    /** 商品兑换内容：仅核销后返回，文本(如链接) */
+    private String contentText;
+    /** 商品兑换内容：仅核销后返回，图片URL */
+    private String contentImage;
     private LocalDateTime paidAt;
     private LocalDateTime createTime;
 }

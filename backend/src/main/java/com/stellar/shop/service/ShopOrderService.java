@@ -72,7 +72,7 @@ public class ShopOrderService {
                 userId, order.getId(), order.getOrderNo(), product.getName(), dto.getBuyerEmail());
         // 邮件发送失败不阻断下单主流程（EmailSender 内部捕获）
         notifyService.sendOrderPlaced(order.getBuyerEmail(), order.getOrderNo(), product.getName(), product.getPrice().toString());
-        return toVO(order, product.getName(), null);
+        return toVO(order, product, null);
     }
 
     /** 生成订单号：SO + 时间戳 + 4位随机，保证插入时不违背 order_no NOT NULL。 */
@@ -116,7 +116,7 @@ public class ShopOrderService {
         log.info("[交付] operatorId={} orderId={} cardKeyId={} 已交付", operatorId, orderId, key.getId());
         notifyService.sendDelivered(order.getBuyerEmail(), order.getOrderNo(),
                 product != null ? product.getName() : "", key.getCardNo());
-        return toVO(order, product != null ? product.getName() : null, key.getCardNo());
+        return toVO(order, product, key.getCardNo());
     }
 
     /**
@@ -189,7 +189,7 @@ public class ShopOrderService {
         ShopProduct product = productMapper.selectById(order.getProductId());
         String cardNo = order.getCardKeyId() == null ? null
                 : cardKeyMapper.selectById(order.getCardKeyId()).getCardNo();
-        return toVO(order, product != null ? product.getName() : null, cardNo);
+        return toVO(order, product, cardNo);
     }
 
     /**
@@ -203,28 +203,33 @@ public class ShopOrderService {
                 .filter(Objects::nonNull).collect(Collectors.toSet());
         Set<Long> cardKeyIds = orders.stream().map(ShopOrder::getCardKeyId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
-        Map<Long, String> productNames = productIds.isEmpty() ? Map.of()
+        Map<Long, ShopProduct> products = productIds.isEmpty() ? Map.of()
                 : productMapper.selectBatchIds(productIds).stream()
-                        .collect(Collectors.toMap(ShopProduct::getId, ShopProduct::getName));
+                        .collect(Collectors.toMap(ShopProduct::getId, p -> p));
         Map<Long, String> cardNos = cardKeyIds.isEmpty() ? Map.of()
                 : cardKeyMapper.selectBatchIds(cardKeyIds).stream()
                         .collect(Collectors.toMap(ShopCardKey::getId, ShopCardKey::getCardNo));
         return orders.stream()
                 .map(o -> toVO(o,
-                        productNames.get(o.getProductId()),
+                        products.get(o.getProductId()),
                         o.getCardKeyId() == null ? null : cardNos.get(o.getCardKeyId())))
                 .collect(Collectors.toList());
     }
 
-    private ShopOrderVO toVO(ShopOrder o, String productName, String cardNo) {
+    private ShopOrderVO toVO(ShopOrder o, ShopProduct product, String cardNo) {
         ShopOrderVO vo = new ShopOrderVO();
         vo.setId(o.getId());
         vo.setOrderNo(o.getOrderNo());
         vo.setProductId(o.getProductId());
-        vo.setProductName(productName);
+        vo.setProductName(product != null ? product.getName() : null);
         vo.setBuyerEmail(o.getBuyerEmail());
         vo.setStatus(o.getStatus());
         vo.setCardNo(cardNo);
+        // 兑换内容仅核销后可见（交付物在核销前不随订单泄露）
+        if (o.getStatus() != null && o.getStatus() == ShopOrder.STATUS_CONSUMED && product != null) {
+            vo.setContentText(product.getContentText());
+            vo.setContentImage(product.getContentImage());
+        }
         vo.setPaidAt(o.getPaidAt());
         vo.setCreateTime(o.getCreateTime());
         return vo;

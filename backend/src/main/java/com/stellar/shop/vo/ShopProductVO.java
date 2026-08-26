@@ -17,4 +17,7 @@ public class ShopProductVO {
     private BigDecimal price;
     private Integer status;
     private Long stock;
+    /** 兑换后展示内容：仅后台/详情接口返回，游客列表脱敏为 null */
+    private String contentText;
+    private String contentImage;
 }

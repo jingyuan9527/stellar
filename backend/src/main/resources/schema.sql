@@ -262,6 +262,10 @@ CREATE INDEX IF NOT EXISTS idx_sys_file_create_time ON sys_file (create_time DES
 ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS is_public SMALLINT DEFAULT 0;
 COMMENT ON COLUMN sys_file.is_public IS '游客可见: 0私有(仅上传者可读) 1公开';
 
+-- sys_file 扩展：来源用途标注（上传时由调用方传入，便于文件管理与删除引用提示）
+ALTER TABLE sys_file ADD COLUMN IF NOT EXISTS source VARCHAR(32) DEFAULT '';
+COMMENT ON COLUMN sys_file.source IS '来源: profile-avatar头像 conch-audio海螺音频 shop-content商品兑换内容 ai-chat/ai-image/ai-video等AI产物';
+
 -- 神奇海螺预设回答表（管理员上传音频+文本，AI 按问题语义匹配）
 CREATE TABLE IF NOT EXISTS conch_answer (
     id                BIGSERIAL PRIMARY KEY,
@@ -888,15 +892,20 @@ CREATE INDEX IF NOT EXISTS idx_ai_task_request_time ON ai_task (request_time DES
 
 -- 商品表
 CREATE TABLE IF NOT EXISTS shop_product (
-    id          BIGSERIAL PRIMARY KEY,
-    name        VARCHAR(128)    NOT NULL,
-    icon        VARCHAR(500)    DEFAULT '',
-    description TEXT,
-    price       NUMERIC(12,2)   NOT NULL DEFAULT 0,
-    status      SMALLINT        NOT NULL DEFAULT 1,
-    create_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
-    update_time TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
+    id            BIGSERIAL PRIMARY KEY,
+    name          VARCHAR(128)    NOT NULL,
+    icon          VARCHAR(500)    DEFAULT '',
+    description   TEXT,
+    price         NUMERIC(12,2)   NOT NULL DEFAULT 0,
+    status        SMALLINT        NOT NULL DEFAULT 1,
+    content_text  TEXT,
+    content_image VARCHAR(500),
+    create_time   TIMESTAMP       DEFAULT CURRENT_TIMESTAMP,
+    update_time   TIMESTAMP       DEFAULT CURRENT_TIMESTAMP
 );
+-- 存量表补列（兑换后交付内容：文本如链接 / 图片）
+ALTER TABLE shop_product ADD COLUMN IF NOT EXISTS content_text  TEXT;
+ALTER TABLE shop_product ADD COLUMN IF NOT EXISTS content_image VARCHAR(500);
 COMMENT ON TABLE  shop_product IS '虚拟商品表';
 COMMENT ON COLUMN shop_product.id IS '主键';
 COMMENT ON COLUMN shop_product.name IS '商品名';
@@ -904,6 +913,8 @@ COMMENT ON COLUMN shop_product.icon IS '图标URL';
 COMMENT ON COLUMN shop_product.description IS '商品描述';
 COMMENT ON COLUMN shop_product.price IS '单价';
 COMMENT ON COLUMN shop_product.status IS '状态: 1上架 0下架';
+COMMENT ON COLUMN shop_product.content_text IS '兑换后展示的文本内容(如链接地址)，核销前不对游客暴露';
+COMMENT ON COLUMN shop_product.content_image IS '兑换后展示的图片URL，核销前不对游客暴露';
 COMMENT ON COLUMN shop_product.create_time IS '创建时间';
 COMMENT ON COLUMN shop_product.update_time IS '更新时间';
 

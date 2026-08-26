@@ -26,4 +26,10 @@ public class ShopProductSaveDTO {
 
     @NotNull(message = "状态不能为空")
     private Integer status;
+
+    /** 兑换后展示的文本内容(如链接)，可空 */
+    private String contentText;
+
+    /** 兑换后展示的图片URL，可空 */
+    private String contentImage;
 }

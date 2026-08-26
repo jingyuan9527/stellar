@@ -373,7 +373,15 @@ export interface SysFile {
   size: number | null
   userId: number | null
   uploaderName: string | null
+  /** 来源用途（profile-avatar/conch-audio/shop-content/ai-image 等，历史数据可能为空） */
+  source?: string | null
   createTime: string
+}
+
+/** 文件删除结果：被引用阻断时 deleted=false，references 给出引用明细 */
+export interface SysFileDeleteResult {
+  deleted: boolean
+  references: string[]
 }
 
 export interface SysFileQuery {
@@ -706,6 +714,9 @@ export interface ShopProduct {
   price: string
   status: number
   stock: number
+  /** 兑换后展示内容：游客列表接口不返回 */
+  contentText?: string | null
+  contentImage?: string | null
 }
 
 export interface ShopProductSave {
@@ -714,6 +725,10 @@ export interface ShopProductSave {
   description?: string
   price: number
   status: number
+  /** 兑换后展示的文本内容(如链接)，可空 */
+  contentText?: string
+  /** 兑换后展示的图片URL，可空 */
+  contentImage?: string
 }
 
 export interface ShopOrderVo {
@@ -724,6 +739,9 @@ export interface ShopOrderVo {
   buyerEmail: string
   status: number
   cardNo: string | null
+  /** 商品兑换内容：仅已核销订单返回 */
+  contentText?: string | null
+  contentImage?: string | null
   paidAt: string | null
   createTime: string
 }
@@ -742,6 +760,9 @@ export interface ShopConsumeVo {
   operatorId: number | null
   operatorName: string | null
   createTime: string
+  /** 商品兑换内容：核销成功后返回 */
+  contentText?: string | null
+  contentImage?: string | null
 }
 
 export interface ShopConsumeDto {

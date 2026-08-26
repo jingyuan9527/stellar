@@ -36,6 +36,12 @@ public class ShopProduct {
     /** 状态: 1上架 0下架 */
     private Integer status;
 
+    /** 兑换后展示的文本内容(如链接地址)，核销前不对游客暴露 */
+    private String contentText;
+
+    /** 兑换后展示的图片URL，核销前不对游客暴露 */
+    private String contentImage;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;
