@@ -35,17 +35,22 @@ public class RagVectorGateway {
 
     /**
      * 稠密检索。返回 null 表示走内存回退；非 null 为外部检索结果（score 已由 Qdrant COSINE 归一）。
+     * <p>外部源"未就绪"（目标维度集合尚未创建=数据未灌过）同样返回 null 回退内存——
+     * 切换到外部源后无需立即重建索引，灌数据前检索零感知。
      */
     public List<ScoredVectorPoint> search(String sourceType, Long sourceKey, float[] query, int topK) {
         if (query == null || !connection.externalEnabled()) {
             return null;
         }
         try {
+            String collection = collectionName(sourceType, query.length);
+            if (!store.collectionExists(collection)) {
+                return null;
+            }
             Map<String, Object> filter = new HashMap<>();
             filter.put(FIELD_SOURCE_TYPE, sourceType);
             filter.put(FIELD_SOURCE_KEY, sourceKey);
-            List<ScoredVectorPoint> hits =
-                    store.search(collectionName(sourceType, query.length), query, topK, filter);
+            List<ScoredVectorPoint> hits = store.search(collection, query, topK, filter);
             if (log.isDebugEnabled()) {
                 log.debug("[向量网关] 外部检索 source={}/{} topK={} 命中={}", sourceType, sourceKey, topK,
                         hits.size());

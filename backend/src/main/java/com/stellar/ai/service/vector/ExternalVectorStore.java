@@ -14,6 +14,9 @@ public interface ExternalVectorStore {
     /** 连通性探测（配置页"测试连接"与运行前健康检查）。 */
     boolean ping();
 
+    /** 集合是否已创建（网关判定"外部源是否就绪"：未建集合=数据未灌，读路径应回退内存）。 */
+    boolean collectionExists(String collection);
+
     /**
      * 批量写入（upsert 语义）；collection 不存在时自动创建（COSINE 度量）。
      *

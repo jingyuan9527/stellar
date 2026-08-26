@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import {
   NAlert, NButton, NCard, NForm, NFormItem, NInput, NInputNumber,
-  NSelect, NSpace, NSwitch, useMessage,
+  NRadioButton, NRadioGroup, NSpace, NSwitch, useMessage,
 } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import {
@@ -11,11 +11,6 @@ import {
 import type { VectorStoreConfig } from '@/api/vector-store'
 
 const message = useMessage()
-
-const providerOptions = [
-  { value: 'memory', label: '内存余弦（默认，无外部依赖）' },
-  { value: 'qdrant', label: '外部 Qdrant 向量数据库' },
-]
 
 const loading = ref(false)
 const loadError = ref(false)
@@ -114,9 +109,9 @@ onMounted(load)
     <NCard title="向量库配置" :bordered="false">
       <NSpace vertical :size="12">
         <NAlert type="info" :bordered="false">
-          RAG 稠密检索的存储源。默认内存余弦；切换到外部 Qdrant 后新写入的向量双写至外部库，
-          检索优先走外部源，外部故障自动降级回内存余弦（不阻断聊天）。
-          切换后建议对各知识库/备忘执行一次「重建索引」补齐历史向量。
+          RAG 稠密检索的存储源。默认内存余弦；切换到 Qdrant 后新写入的向量双写至外部库，
+          检索优先走外部源。外部集合尚未灌数据或故障时自动回退内存余弦，切换零感知、不阻断聊天。
+          切换后建议对各知识库/备忘执行一次「重建索引」把历史向量灌入外部库。
         </NAlert>
 
         <StateError v-if="loadError" @retry="load" />
@@ -131,7 +126,12 @@ onMounted(load)
           class="config-form"
         >
           <NFormItem label="存储源" path="provider">
-            <NSelect v-model:value="form.provider" :options="providerOptions" />
+            <NRadioGroup v-model:value="form.provider" name="provider">
+              <NSpace :size="8" wrap>
+                <NRadioButton value="memory">内存余弦</NRadioButton>
+                <NRadioButton value="qdrant">Qdrant</NRadioButton>
+              </NSpace>
+            </NRadioGroup>
           </NFormItem>
           <template v-if="form.provider === 'qdrant'">
             <NFormItem label="主机地址" path="host">

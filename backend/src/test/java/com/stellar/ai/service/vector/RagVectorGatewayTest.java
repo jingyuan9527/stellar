@@ -52,6 +52,14 @@ class RagVectorGatewayTest {
     }
 
     @Test
+    void search_集合未创建视为未就绪回退内存() {
+        when(connection.externalEnabled()).thenReturn(true);
+        when(store.collectionExists(anyString())).thenReturn(false);
+        assertNull(gateway.search("kb", 1L, new float[]{1f, 2f}, 4));
+        verify(store, never()).search(anyString(), any(), anyInt(), any());
+    }
+
+    @Test
     void search_查询向量为空直接回退() {
         when(connection.externalEnabled()).thenReturn(true);
         assertNull(gateway.search("kb", 1L, null, 4));
@@ -68,6 +76,7 @@ class RagVectorGatewayTest {
     @Test
     void search_命中按维度集合过滤来源() {
         when(connection.externalEnabled()).thenReturn(true);
+        when(store.collectionExists(anyString())).thenReturn(true);
         when(store.search(anyString(), any(), anyInt(), any()))
                 .thenReturn(List.of(hit("kb:11", 0.9)));
         List<ScoredVectorPoint> hits = gateway.search("kb", 1L, new float[]{1f, 2f}, 4);

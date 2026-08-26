@@ -167,7 +167,8 @@ public class QdrantVectorStore implements ExternalVectorStore {
         }
     }
 
-    private boolean collectionExists(String name) {
+    @Override
+    public boolean collectionExists(String name) {
         try {
             JsonNode resp = request("GET", "/collections/" + name + "/exists", null);
             return resp != null && resp.path("result").path("exists").asBoolean(false);
