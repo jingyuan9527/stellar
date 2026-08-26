@@ -94,7 +94,7 @@ class ShopOrderServiceTest {
         order.setBuyerEmail("buyer@example.com");
         order.setOrderNo("SO00000005");
         order.setStatus(ShopOrder.STATUS_PENDING);
-        when(orderMapper.selectById(5L)).thenReturn(order);
+        when(orderMapper.selectByIdForUpdate(5L)).thenReturn(order);
         when(productMapper.selectById(1L)).thenReturn(product(1L, 1, "9.90"));
         ShopCardKey key = new ShopCardKey();
         key.setId(9L);
@@ -120,7 +120,7 @@ class ShopOrderServiceTest {
         order.setId(5L);
         order.setProductId(1L);
         order.setStatus(ShopOrder.STATUS_PENDING);
-        when(orderMapper.selectById(5L)).thenReturn(order);
+        when(orderMapper.selectByIdForUpdate(5L)).thenReturn(order);
         when(productMapper.selectById(1L)).thenReturn(product(1L, 1, "10"));
         when(cardKeyMapper.selectOneUnsoldForUpdate(1L)).thenReturn(null);
 
@@ -135,7 +135,7 @@ class ShopOrderServiceTest {
         order.setId(5L);
         order.setProductId(1L);
         order.setStatus(ShopOrder.STATUS_CONSUMED);
-        when(orderMapper.selectById(5L)).thenReturn(order);
+        when(orderMapper.selectByIdForUpdate(5L)).thenReturn(order);
         assertThrows(BusinessException.class, () -> service.markPaid(5L, 1L));
         verify(cardKeyMapper, never()).selectOneUnsoldForUpdate(any());
     }

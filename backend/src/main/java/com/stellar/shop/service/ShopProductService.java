@@ -19,6 +19,7 @@ import java.security.SecureRandom;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -39,18 +40,14 @@ public class ShopProductService {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .eq(ShopProduct::getStatus, 1)
                 .orderByAsc(ShopProduct::getId));
-        return products.stream()
-                .map(p -> toVO(p, countUnsold(p.getId())))
-                .collect(Collectors.toList());
+        return toVOs(products);
     }
 
     /** 后台商品全量列表（含下架），附库存。 */
     public List<ShopProductVO> listAll() {
         List<ShopProduct> products = productMapper.selectList(new LambdaQueryWrapper<ShopProduct>()
                 .orderByDesc(ShopProduct::getId));
-        return products.stream()
-                .map(p -> toVO(p, countUnsold(p.getId())))
-                .collect(Collectors.toList());
+        return toVOs(products);
     }
 
     public ShopProductVO get(Long id) {
@@ -65,6 +62,23 @@ public class ShopProductService {
         return cardKeyMapper.selectCount(new LambdaQueryWrapper<ShopCardKey>()
                 .eq(ShopCardKey::getProductId, productId)
                 .eq(ShopCardKey::getStatus, ShopCardKey.STATUS_UNSOLD));
+    }
+
+    /**
+     * 列表组装：未售余量一次 GROUP BY 预载，替代逐商品 COUNT 的 N+1。
+     */
+    private List<ShopProductVO> toVOs(List<ShopProduct> products) {
+        if (products.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = products.stream().map(ShopProduct::getId).toList();
+        Map<Long, Long> unsoldMap = cardKeyMapper.countUnsoldGrouped(ids).stream()
+                .collect(Collectors.toMap(
+                        m -> ((Number) m.get("productId")).longValue(),
+                        m -> ((Number) m.get("cnt")).longValue()));
+        return products.stream()
+                .map(p -> toVO(p, unsoldMap.getOrDefault(p.getId(), 0L)))
+                .collect(Collectors.toList());
     }
 
     @Transactional

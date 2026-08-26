@@ -15,4 +15,24 @@ public interface ShopCardKeyMapper extends BaseMapper<ShopCardKey> {
             "WHERE product_id = #{productId} AND status = 0 " +
             "ORDER BY id LIMIT 1 FOR UPDATE")
     ShopCardKey selectOneUnsoldForUpdate(@Param("productId") Long productId);
+
+    /** 行锁读卡密（按卡号，核销入口用）：串行化同一张卡的并发核销，防双插 shop_consume。 */
+    @Select("SELECT * FROM shop_card_key WHERE card_no = #{cardNo} LIMIT 1 FOR UPDATE")
+    ShopCardKey selectByCardNoForUpdate(@Param("cardNo") String cardNo);
+
+    /** 行锁读卡密（按 id，后台核销登记用）。 */
+    @Select("SELECT * FROM shop_card_key WHERE id = #{id} FOR UPDATE")
+    ShopCardKey selectByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * 按商品批量统计未售卡密（列表页一次 GROUP BY 替代逐商品 COUNT 的 N+1）。
+     *
+     * @return product_id / cnt 两列
+     */
+    @Select("<script>SELECT product_id AS productId, COUNT(*) AS cnt FROM shop_card_key " +
+            "WHERE status = 0 AND product_id IN " +
+            "<foreach collection='productIds' item='pid' open='(' separator=',' close=')'>#{pid}</foreach> " +
+            "GROUP BY product_id</script>")
+    java.util.List<java.util.Map<String, Object>> countUnsoldGrouped(
+            @Param("productIds") java.util.Collection<Long> productIds);
 }

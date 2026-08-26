@@ -17,7 +17,11 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -40,9 +44,13 @@ public class ShopConsumeService {
      */
     @Transactional
     public ShopConsumeVO consumeOwn(Long userId, ShopConsumeDTO dto) {
-        ShopCardKey key = findByNo(dto.getCardNo());
+        // 行锁读卡密：并发核销同一张卡时后者排队，拿到锁后状态已 CONSUMED 直接拒绝，防双插核销单据
+        ShopCardKey key = cardKeyMapper.selectByCardNoForUpdate(dto.getCardNo());
+        if (key == null) {
+            throw new BusinessException("卡密钥不存在");
+        }
         if (key.getStatus() == ShopCardKey.STATUS_UNSOLD) {
-            throw new BusinessException("该卡密钥尚未交付，无法兑换");
+            throw new BusinessException("该卡密钥尚未出售，无法兑换");
         }
         if (key.getStatus() == ShopCardKey.STATUS_CONSUMED) {
             throw new BusinessException("该卡密钥已兑换过");
@@ -70,7 +78,8 @@ public class ShopConsumeService {
         if (order.getStatus() != ShopOrder.STATUS_PAID) {
             throw new BusinessException("订单尚未交付，无法核销");
         }
-        ShopCardKey key = cardKeyMapper.selectById(order.getCardKeyId());
+        // 行锁读卡密：与前台自兑路径互斥（同卡并发时后者拿到锁即见 CONSUMED 拒绝）
+        ShopCardKey key = cardKeyMapper.selectByIdForUpdate(order.getCardKeyId());
         if (key == null || key.getStatus() == ShopCardKey.STATUS_CONSUMED) {
             throw new BusinessException("卡密已核销或不存在");
         }
@@ -97,22 +106,30 @@ public class ShopConsumeService {
         return toVO(consume, order);
     }
 
-    private ShopCardKey findByNo(String cardNo) {
-        ShopCardKey key = cardKeyMapper.selectOne(new LambdaQueryWrapper<ShopCardKey>()
-                .eq(ShopCardKey::getCardNo, cardNo)
-                .last("LIMIT 1"));
-        if (key == null) {
-            throw new BusinessException("卡密钥不存在");
-        }
-        return key;
-    }
-
-    /** 后台兑换单据列表。 */
+    /**
+     * 后台兑换单据列表：订单/操作人各一次 IN 预载，替代逐单两次查询（列表页 N+1）。
+     */
     public List<ShopConsumeVO> listAll() {
-        return consumeMapper.selectList(new LambdaQueryWrapper<ShopConsume>()
-                        .orderByDesc(ShopConsume::getId))
-                .stream().map(c -> toVO(c, orderMapper.selectById(c.getOrderId())))
-                .collect(Collectors.toList());
+        List<ShopConsume> consumes = consumeMapper.selectList(new LambdaQueryWrapper<ShopConsume>()
+                .orderByDesc(ShopConsume::getId));
+        if (consumes.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Set<Long> orderIds = consumes.stream().map(ShopConsume::getOrderId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> operatorIds = consumes.stream().map(ShopConsume::getOperatorId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> orderNos = orderIds.isEmpty() ? Map.of()
+                : orderMapper.selectBatchIds(orderIds).stream()
+                        .collect(Collectors.toMap(ShopOrder::getId, ShopOrder::getOrderNo));
+        Map<Long, String> operatorNames = operatorIds.isEmpty() ? Map.of()
+                : userService.getUsernameMap(operatorIds);
+        return consumes.stream().map(c -> {
+            ShopConsumeVO vo = toVO(c, null);
+            vo.setOrderNo(c.getOrderId() == null ? null : orderNos.get(c.getOrderId()));
+            vo.setOperatorName(c.getOperatorId() == null ? null : operatorNames.get(c.getOperatorId()));
+            return vo;
+        }).collect(Collectors.toList());
     }
 
     private ShopConsumeVO toVO(ShopConsume c, ShopOrder order) {

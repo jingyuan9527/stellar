@@ -17,7 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.stream.Collectors;
 
@@ -83,7 +87,9 @@ public class ShopOrderService {
      */
     @Transactional
     public ShopOrderVO markPaid(Long orderId, Long operatorId) {
-        ShopOrder order = orderMapper.selectById(orderId);
+        // 先锁订单行：并发交付同一订单时后者在此排队，拿到锁后状态已非待支付直接拒绝，
+        // 防两事务各取一张未售卡密（一单卖两张、重复发卡）
+        ShopOrder order = orderMapper.selectByIdForUpdate(orderId);
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
@@ -156,17 +162,15 @@ public class ShopOrderService {
 
     /** 买家我的订单列表（仅本人）。 */
     public List<ShopOrderVO> listMine(Long userId) {
-        return orderMapper.selectList(new LambdaQueryWrapper<ShopOrder>()
-                        .eq(ShopOrder::getUserId, userId)
-                        .orderByDesc(ShopOrder::getId))
-                .stream().map(o -> buildVO(o)).collect(Collectors.toList());
+        return buildVOs(orderMapper.selectList(new LambdaQueryWrapper<ShopOrder>()
+                .eq(ShopOrder::getUserId, userId)
+                .orderByDesc(ShopOrder::getId)));
     }
 
     /** 后台全部订单列表。 */
     public List<ShopOrderVO> listAll() {
-        return orderMapper.selectList(new LambdaQueryWrapper<ShopOrder>()
-                        .orderByDesc(ShopOrder::getId))
-                .stream().map(o -> buildVO(o)).collect(Collectors.toList());
+        return buildVOs(orderMapper.selectList(new LambdaQueryWrapper<ShopOrder>()
+                .orderByDesc(ShopOrder::getId)));
     }
 
     /** 订单详情：买家仅可看自己的，admin 可看全部。 */
@@ -186,6 +190,30 @@ public class ShopOrderService {
         String cardNo = order.getCardKeyId() == null ? null
                 : cardKeyMapper.selectById(order.getCardKeyId()).getCardNo();
         return toVO(order, product != null ? product.getName() : null, cardNo);
+    }
+
+    /**
+     * 列表批量组装：商品/卡密各一次 IN 预载，替代逐单两次查询（列表页 N+1）。
+     */
+    private List<ShopOrderVO> buildVOs(List<ShopOrder> orders) {
+        if (orders.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Set<Long> productIds = orders.stream().map(ShopOrder::getProductId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Set<Long> cardKeyIds = orders.stream().map(ShopOrder::getCardKeyId)
+                .filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, String> productNames = productIds.isEmpty() ? Map.of()
+                : productMapper.selectBatchIds(productIds).stream()
+                        .collect(Collectors.toMap(ShopProduct::getId, ShopProduct::getName));
+        Map<Long, String> cardNos = cardKeyIds.isEmpty() ? Map.of()
+                : cardKeyMapper.selectBatchIds(cardKeyIds).stream()
+                        .collect(Collectors.toMap(ShopCardKey::getId, ShopCardKey::getCardNo));
+        return orders.stream()
+                .map(o -> toVO(o,
+                        productNames.get(o.getProductId()),
+                        o.getCardKeyId() == null ? null : cardNos.get(o.getCardKeyId())))
+                .collect(Collectors.toList());
     }
 
     private ShopOrderVO toVO(ShopOrder o, String productName, String cardNo) {
