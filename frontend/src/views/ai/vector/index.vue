@@ -32,6 +32,9 @@ const form = ref<VectorStoreConfig>({
   hasApiKey: false,
 })
 
+// API key 输入框独立承载（v-model 不可写表达式；null 语义=保持不变，空输入即保持）
+const apiKeyInput = ref('')
+
 const rules: FormRules = {
   host: [{
     validator: (_r, _v: string) => form.value.provider !== 'qdrant' || !!form.value.host.trim(),
@@ -45,6 +48,7 @@ async function load() {
   try {
     const cfg = await getVectorStoreConfig()
     form.value = { ...cfg, apiKey: null }
+    apiKeyInput.value = ''
     loadError.value = false
   } catch {
     // 页面级错误占位 + 重试
@@ -58,8 +62,7 @@ function payload(): VectorStoreConfig {
   return {
     ...form.value,
     host: form.value.host.trim(),
-    // 空串输入归一为「保持不变」，显式清除走清空按钮语义（此处留空即不动）
-    apiKey: form.value.apiKey?.trim() ? form.value.apiKey.trim() : null,
+    apiKey: apiKeyInput.value.trim() ? apiKeyInput.value.trim() : null,
   }
 }
 
@@ -142,7 +145,7 @@ onMounted(load)
             </NFormItem>
             <NFormItem label="API Key" path="apiKey">
               <NInput
-                v-model:value="form.apiKey ?? ''"
+                v-model:value="apiKeyInput"
                 type="password"
                 show-password-on="click"
                 :placeholder="form.hasApiKey ? '已配置（留空保持不变）' : '未配置（Qdrant 未设认证可留空）'"
