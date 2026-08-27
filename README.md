@@ -29,12 +29,6 @@ Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与
 [![Docker](https://img.shields.io/badge/Docker-2496ed?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
 [![Nginx](https://img.shields.io/badge/Nginx-009639?style=flat-square&logo=nginx&logoColor=white)](https://nginx.org/)
 
-**贡献统计**
-
-[![GitHub Stats](https://github-readme-stats.vercel.app/api?username=jingyuan9527&show_icons=true&theme=default&locale=cn)](https://github.com/jingyuan9527)
-
-[![活动热力图](https://github-readme-activity-graph.vercel.app/graph?username=jingyuan9527&theme=github-light&height=320)](https://github.com/jingyuan9527)
-
 ## 功能特性
 
 - **落地页 `/home`**：精简门户，hero 简介 + 公开工具导航 + "关于我"入口，登录/游客皆可见。
