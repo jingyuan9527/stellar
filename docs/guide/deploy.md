@@ -27,6 +27,37 @@
 
 配置错误会在启动日志暴露：`[CORS] 白名单源: [...]` 可验证 CORS 生效值。
 
+## 数据库迁移
+
+无 Flyway/Liquibase，schema 演进靠 `backend/src/main/resources/schema.sql` 幂等脚本：启动时 `spring.sql.init.mode=always` 自动执行，全量 `CREATE TABLE IF NOT EXISTS` + `ADD COLUMN IF NOT EXISTS`。
+
+**重要：应用启动会自动跑 schema.sql，但仅当镜像内置的是最新 schema.sql。误旧镜像部署时新迁移不会生效**，需手动补或在库上单跑迁移片段（全部幂等，重复执行无害）。
+
+### 手动执行方式
+
+- DBX MCP 默认**拦截 DDL**（`SQL_BLOCKED: High-risk SQL`）。要代跑需在 DBX 设置放开 high-risk/DDL，否则用 psql 等客户端手执。
+- 手动执行时逐条跑（客户端常见不支持一条连接多条语句）；`ADD COLUMN` 与 `COMMENT ON` 分开，先加列再注释。
+
+### 历史迁移片段（生产补跑记录）
+
+以下为生产部署后排查发现的补跑迁移，均已执行，与 schema.sql 收紧对齐：
+
+| 表 | 补的列 | 说明 |
+| --- | --- | --- |
+| `sys_user` | `role VARCHAR(20)` | 权限模型收敛（管理员唯一来源 `sys_user.role`）。加列后按旧 `shop.admin.users` 一次性回填；存量 NULL 补 `user` |
+| `sys_file` | `source VARCHAR(32) DEFAULT ''` | 文件来源标注，删除引用提示依赖此列 |
+
+随后已全量校验：生产 32 张业务表全部存在，schema.sql 全部迁移列（`must_change_password`/`email`/`role`/`conch_ai_enabled`/`available_models`/`title`/`about`/`location`/`user_id`/`is_public`/`source`/`embedding`/`local_edited`/`conflict`/`conflicts`/`provider_id`/`model_type`/`attachment_*`/`rag_refs`/`mode`/`content_*`）与生产一致。遗留：生产多 `sys_ai_copy_result` 表（旧版本建，schema 当前无，属历史存量）。
+
+**排查手法**（以后怀疑迁移没跟上时可复用）：
+```sql
+-- 生产每列核对：把 schema.sql 的 ADD COLUMN 名单换成 IN 值跑
+SELECT column_name FROM information_schema.columns
+WHERE table_name = 'sys_file' ORDER BY ordinal_position;
+-- 表全集
+SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename;
+```
+
 ## 备份
 
 `scripts/backup/backup.sh`：`pg_dump -Fc`，支持 `KEEP / RCLONE_TARGET / VALIDATE`，连接用 `PGHOST...` 或 `DB_URL` 解析，见 `scripts/backup/README.md`。
