@@ -4,7 +4,7 @@ import MarkdownIt from 'markdown-it'
 import {
   NCard, NForm, NFormItem, NInput, NButton, NSpace, NDataTable, NTag,
   NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem, NIcon, NSelect,
-  NAlert, NDropdown, NModal, NPagination, NCheckbox, NPopconfirm, useMessage,
+  NAlert, NDropdown, NModal, NPagination, NCheckbox, NPopconfirm, NEllipsis, useMessage,
 } from 'naive-ui'
 import type { DataTableColumns, SelectOption, DropdownOption, FormInst } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
@@ -513,8 +513,13 @@ const columns: DataTableColumns<MemosNote> = [
       const icon = (ic: string, color: string) =>
         h(NIcon, { size: 14, style: `color:${color};vertical-align:-2px;margin-left:4px;flex-shrink:0` },
           { default: () => h(iconMap[ic]) })
-      return h('span', { class: 'content-cell', title: row.content }, [
-        h('span', { class: 'content-text' }, highlightContent(row.content, query.keyword)),
+      return h('span', { class: 'content-cell' }, [
+        // NEllipsis：内容超长时 2 行截断 + 悬浮 tooltip 看全文，杜绝长文把表格列撑爆
+        h(NEllipsis, {
+          class: 'content-text',
+          lineClamp: 2,
+          tooltip: { placement: 'top' },
+        }, { default: () => highlightContent(row.content, query.keyword) }),
         hasImage ? icon('image', 'var(--c-warning)') : null,
         hasLink ? icon('link', 'var(--c-info)') : null,
         h(NIcon, {
@@ -1389,10 +1394,11 @@ onMounted(() => {
   align-items: center;
   min-width: 0;
 }
+/* NEllipsis 根节点当 flex item：必须可收缩，否则长文 min-content 会把列撑爆 */
 .content-text {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  flex: 1;
+  min-width: 0;
+  display: block;
 }
 /* 复制原文图标：悬浮内容单元格才显示，避免每行常驻图标造成视觉干扰 */
 .content-copy {
