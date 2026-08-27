@@ -21,3 +21,4 @@
 - 文件管理 `/system/file`：分页+过滤+抽屉+批量删；来源列标注用途，删除被引用文件时弹窗展示引用明细可强制删除
 - TTS：Edge+AI Tab，`constants/tts-voices.ts`，`api/tts.ts`
 - 虚拟商品 `/shop`：`api/shop.ts`，商品浏览（游客卡片+下单弹窗需登录）/ 我的订单（卡密回看+复制+待支付订单可自助取消+已核销订单展示商品兑换内容）/ 卡密兑换（自助表单，成功后展示商品兑换内容）/ 商品管理（admin Tab 页：商品 CRUD 含兑换内容文本+图片上传、卡密文本导入+订单交付+核销登记），NaiveUI auto-import；内容展示组件 `views/shop/components/ProductContent.vue`（兑换成功页与订单页共用）
+- 书签 `/bookmarks`：`api/bookmarks.ts`，管理页 `views/bookmarks/index.vue`（admin：顶栏搜索+视图筛选+批量操作条+全局 AI 检测/刷新、左分类侧栏含虚拟分组与自定义分类计数角标、响应式卡片网格 4/3/2/1 列、新增/编辑弹窗 URL 即时抓取预览、移动端分类收右抽屉+批量收更多菜单）+ 游客公开页 `views/bookmarks/public.vue`（`requiresAuth:false`，只读卡片+搜索，仅公开且有效书签）。Favicon 用 Google s2 CDN `<img>`，onerror 降级首字母占位，零存储

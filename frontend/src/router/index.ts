@@ -236,6 +236,26 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: 'Memos 管理', icon: 'sync', order: 7, requiresAdmin: true },
       },
       {
+        path: 'bookmarks',
+        name: 'Bookmarks',
+        redirect: '/bookmarks/manage',
+        meta: { title: '书签', icon: 'bookmark', order: 9 },
+        children: [
+          {
+            path: 'manage',
+            name: 'BookmarksManage',
+            component: () => import('@/views/bookmarks/index.vue'),
+            meta: { title: '书签管理', icon: 'bookmark', order: 1, requiresAdmin: true },
+          },
+          {
+            path: 'public',
+            name: 'BookmarksPublic',
+            component: () => import('@/views/bookmarks/public.vue'),
+            meta: { title: '公开书签', icon: 'bookmark', order: 2, requiresAuth: false, description: '站主公开收藏的书签' },
+          },
+        ],
+      },
+      {
         path: 'system',
         name: 'System',
         redirect: '/system/user-profile',

@@ -777,3 +777,61 @@ export interface ShopMailConfigVO {
   mailPassword: string
   mailSsl: boolean
 }
+
+// ===== 书签 =====
+
+export interface Bookmark {
+  id: number
+  url: string
+  title: string | null
+  summary: string | null
+  note: string | null
+  categoryId: number | null
+  categoryName: string | null
+  isPublic: number
+  isValid: number | null
+  isPinned: number
+  validCheckedAt: string | null
+  createTime: string | null
+  updateTime: string | null
+}
+
+export interface BookmarkQuery {
+  pageNum: number
+  pageSize: number
+  keyword?: string
+  isPublic?: number
+  isValid?: number
+  categoryId?: number
+}
+
+export interface BookmarkSave {
+  id?: number
+  url: string
+  title?: string
+  summary?: string
+  note?: string
+  categoryId?: number | null
+  isPublic?: number
+  isPinned?: number
+}
+
+export interface BookmarkCategory {
+  id: number
+  name: string
+  sortOrder: number
+  count: number
+  publicCount: number
+}
+
+export interface BookmarkJobResult {
+  processed: number
+  success: number
+  failed: number
+}
+
+export interface BookmarkFetchInfo {
+  url: string
+  title: string | null
+  exists: boolean
+}

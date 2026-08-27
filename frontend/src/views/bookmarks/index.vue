@@ -1,0 +1,1036 @@
+<script setup lang="ts">
+import { computed, h, onMounted, reactive, ref } from 'vue'
+import {
+  NButton, NInput, NSelect, NTag, NDrawer, NDrawerContent, NIcon, NModal,
+  NForm, NFormItem, NSpace, NPopconfirm, NDropdown, NCheckbox, NEllipsis,
+  NEmpty, NSpin, useMessage, useDialog,
+} from 'naive-ui'
+import type { DropdownOption, FormInst, FormRules, SelectOption } from 'naive-ui'
+import BrandEmpty from '@/components/BrandEmpty.vue'
+import StateError from '@/components/StateError.vue'
+import {
+  getBookmarks, createBookmark, updateBookmark, deleteBookmark, deleteBookmarks,
+  batchBookmarkCategory, batchBookmarkVisibility, batchBookmarkSummary, batchBookmarkCheck,
+  refreshAllBookmarkSummary, checkAllBookmarks, fetchBookmarkInfo,
+  getBookmarkCategories, createBookmarkCategory, updateBookmarkCategory,
+  deleteBookmarkCategory, reorderBookmarkCategories,
+} from '@/api/bookmarks'
+import type { Bookmark, BookmarkCategory, BookmarkSave } from '@/types/api'
+import { iconMap } from '@/utils/icons'
+import { formatTime } from '@/utils/format'
+import { useIsMobile } from '@/composables/useBreakpoint'
+
+const message = useMessage()
+const dialog = useDialog()
+const isMobile = useIsMobile()
+
+// ===== 查询状态 =====
+const query = reactive({
+  pageNum: 1,
+  pageSize: 12,
+  keyword: '',
+  isPublic: undefined as number | undefined,
+  isValid: undefined as number | undefined,
+  categoryId: undefined as number | undefined,
+})
+const list = ref<Bookmark[]>([])
+const total = ref(0)
+const loading = ref(false)
+const loadError = ref(false)
+const checkedKeys = ref<number[]>([])
+
+// ===== 分类 =====
+const categories = ref<BookmarkCategory[]>([])
+const activeCategory = ref<number | undefined>(undefined)
+const categoryDrawer = ref(false)
+
+// 虚拟分组：全部/公开/私有/失效/未分类
+const virtualGroups = [
+  { key: 'all', label: '全部', icon: 'list' },
+  { key: 'public', label: '公开', icon: 'eye' },
+  { key: 'private', label: '私有', icon: 'lock' },
+  { key: 'invalid', label: '失效', icon: 'closeCircle' },
+  { key: 'uncategorized', label: '未分类', icon: 'folder' },
+]
+
+// ===== 视图筛选 =====
+const viewFilter = ref<'all' | 'public' | 'private' | 'valid' | 'invalid'>('all')
+const viewOptions: SelectOption[] = [
+  { label: '全部', value: 'all' },
+  { label: '公开', value: 'public' },
+  { label: '私有', value: 'private' },
+  { label: '正常', value: 'valid' },
+  { label: '失效', value: 'invalid' },
+]
+
+function applyViewFilter() {
+  query.isPublic = viewFilter.value === 'public' ? 1 : viewFilter.value === 'private' ? 0 : undefined
+  query.isValid = viewFilter.value === 'valid' ? 1 : viewFilter.value === 'invalid' ? 0 : undefined
+  query.pageNum = 1
+  load()
+}
+
+// ===== 加载 =====
+async function load() {
+  loading.value = true
+  loadError.value = false
+  try {
+    const res = await getBookmarks({
+      pageNum: query.pageNum,
+      pageSize: query.pageSize,
+      keyword: query.keyword || undefined,
+      isPublic: query.isPublic,
+      isValid: query.isValid,
+      categoryId: query.categoryId,
+    })
+    list.value = res.records
+    total.value = res.total
+  } catch {
+    loadError.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+async function loadCategories() {
+  try {
+    categories.value = await getBookmarkCategories()
+  } catch {
+    // 分类加载失败不阻塞主列表
+  }
+}
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined
+function onSearch() {
+  clearTimeout(searchTimer)
+  searchTimer = setTimeout(() => {
+    query.pageNum = 1
+    load()
+  }, 300)
+}
+
+function clearSearch() {
+  query.keyword = ''
+  query.pageNum = 1
+  load()
+}
+
+function selectCategory(key: number | undefined) {
+  activeCategory.value = key
+  query.categoryId = key
+  query.pageNum = 1
+  load()
+  categoryDrawer.value = false
+}
+
+function selectVirtual(g: { key: string }) {
+  switch (g.key) {
+    case 'all':
+      viewFilter.value = 'all'
+      activeCategory.value = undefined
+      query.categoryId = undefined
+      break
+    case 'public':
+      viewFilter.value = 'public'
+      activeCategory.value = undefined
+      query.categoryId = undefined
+      break
+    case 'private':
+      viewFilter.value = 'private'
+      activeCategory.value = undefined
+      query.categoryId = undefined
+      break
+    case 'invalid':
+      viewFilter.value = 'invalid'
+      activeCategory.value = undefined
+      query.categoryId = undefined
+      break
+    case 'uncategorized':
+      viewFilter.value = 'all'
+      activeCategory.value = -1
+      query.categoryId = -1
+      break
+  }
+  query.pageNum = 1
+  load()
+  categoryDrawer.value = false
+}
+
+function onPageChange(page: number) {
+  query.pageNum = page
+  load()
+}
+
+function isVirtualActive(key: string) {
+  if (key === 'uncategorized') return activeCategory.value === -1
+  if (key === 'all') return activeCategory.value === undefined && viewFilter.value === 'all'
+  if (key === 'public') return activeCategory.value === undefined && viewFilter.value === 'public'
+  if (key === 'private') return activeCategory.value === undefined && viewFilter.value === 'private'
+  if (key === 'invalid') return activeCategory.value === undefined && viewFilter.value === 'invalid'
+  return false
+}
+
+onMounted(() => {
+  load()
+  loadCategories()
+})
+
+// ===== 新增/编辑 =====
+const modalVisible = ref(false)
+const editing = ref<Bookmark | null>(null)
+const saving = ref(false)
+const formRef = ref<FormInst | null>(null)
+const form = reactive<BookmarkSave>({
+  url: '',
+  title: '',
+  summary: '',
+  note: '',
+  categoryId: undefined,
+  isPublic: 0,
+  isPinned: 0,
+})
+const formRules: FormRules = {
+  url: [{ required: true, message: '请输入网址', trigger: 'blur' }],
+}
+const fetchLoading = ref(false)
+const fetchExists = ref(false)
+
+function openCreate() {
+  editing.value = null
+  Object.assign(form, { url: '', title: '', summary: '', note: '', categoryId: activeCategory.value && activeCategory.value !== -1 ? activeCategory.value : undefined, isPublic: 0, isPinned: 0 })
+  fetchExists.value = false
+  modalVisible.value = true
+}
+
+function openEdit(b: Bookmark) {
+  editing.value = b
+  Object.assign(form, {
+    url: b.url,
+    title: b.title || '',
+    summary: b.summary || '',
+    note: b.note || '',
+    categoryId: b.categoryId,
+    isPublic: b.isPublic,
+    isPinned: b.isPinned,
+  })
+  fetchExists.value = false
+  modalVisible.value = true
+}
+
+async function onUrlBlur() {
+  if (!form.url.trim()) return
+  fetchLoading.value = true
+  try {
+    const info = await fetchBookmarkInfo(form.url.trim())
+    if (!form.title) form.title = info.title || ''
+    fetchExists.value = info.exists
+  } catch {
+    // 抓取失败不阻塞，标题留空可手动填
+  } finally {
+    fetchLoading.value = false
+  }
+}
+
+async function submit() {
+  try {
+    await formRef.value?.validate()
+  } catch {
+    return
+  }
+  saving.value = true
+  try {
+    if (editing.value) {
+      await updateBookmark(editing.value.id, { ...form })
+      message.success('已保存')
+    } else {
+      await createBookmark({ ...form })
+      message.success('已添加')
+    }
+    modalVisible.value = false
+    load()
+    loadCategories()
+  } finally {
+    saving.value = false
+  }
+}
+
+// ===== 单条操作 =====
+async function handleDelete(b: Bookmark) {
+  await deleteBookmark(b.id)
+  message.success('已删除')
+  load()
+  loadCategories()
+}
+
+async function handleRefreshSummary(b: Bookmark) {
+  const res = await batchBookmarkSummary([b.id])
+  if (res.success > 0) message.success('简介已刷新')
+  else message.error('刷新失败')
+  load()
+}
+
+async function handleCheckLink(b: Bookmark) {
+  const res = await batchBookmarkCheck([b.id])
+  if (res.success > 0) message.success('检测完成')
+  else message.error('检测失败')
+  load()
+}
+
+async function handleTogglePublic(b: Bookmark) {
+  await updateBookmark(b.id, {
+    url: b.url,
+    title: b.title || '',
+    summary: b.summary || '',
+    note: b.note || '',
+    categoryId: b.categoryId,
+    isPublic: b.isPublic === 1 ? 0 : 1,
+    isPinned: b.isPinned,
+  })
+  message.success(b.isPublic === 1 ? '已设为私有' : '已设为公开')
+  load()
+}
+
+// ===== 批量操作 =====
+const batchCategoryVisible = ref(false)
+const batchCategoryValue = ref<number | null>(null)
+
+function openBatchCategory() {
+  batchCategoryValue.value = null
+  batchCategoryVisible.value = true
+}
+
+async function submitBatchCategory() {
+  await batchBookmarkCategory([...checkedKeys.value], batchCategoryValue.value)
+  message.success('已批量改分类')
+  batchCategoryVisible.value = false
+  checkedKeys.value = []
+  load()
+  loadCategories()
+}
+
+async function handleBatchVisibility(isPublic: number) {
+  await batchBookmarkVisibility([...checkedKeys.value], isPublic)
+  message.success(isPublic === 1 ? '已批量设为公开' : '已批量设为私有')
+  checkedKeys.value = []
+  load()
+}
+
+async function handleBatchSummary() {
+  const res = await batchBookmarkSummary([...checkedKeys.value])
+  message.success(`刷新完成：成功 ${res.success}，失败 ${res.failed}`)
+  checkedKeys.value = []
+  load()
+}
+
+async function handleBatchCheck() {
+  const res = await batchBookmarkCheck([...checkedKeys.value])
+  message.success(`检测完成：成功 ${res.success}，失败 ${res.failed}`)
+  checkedKeys.value = []
+  load()
+}
+
+async function handleBatchDelete() {
+  await deleteBookmarks([...checkedKeys.value])
+  message.success('已批量删除')
+  checkedKeys.value = []
+  load()
+  loadCategories()
+}
+
+// ===== 全局 AI =====
+const globalBusy = ref(false)
+async function handleRefreshAllSummary() {
+  dialog.warning({
+    title: '刷新全部 AI 简介',
+    content: `将重新生成全部 ${total.value} 条书签的 AI 简介，消耗 AI 额度且耗时较长，确认继续？`,
+    positiveText: '确认刷新',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      globalBusy.value = true
+      try {
+        const res = await refreshAllBookmarkSummary()
+        message.success(`刷新完成：成功 ${res.success}，失败 ${res.failed}`)
+        load()
+      } finally {
+        globalBusy.value = false
+      }
+    },
+  })
+}
+
+async function handleCheckAll() {
+  dialog.warning({
+    title: '检测全部链接',
+    content: `将检测全部 ${total.value} 条书签的链接有效性，耗时较长，确认继续？`,
+    positiveText: '确认检测',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      globalBusy.value = true
+      try {
+        const res = await checkAllBookmarks()
+        message.success(`检测完成：成功 ${res.success}，失败 ${res.failed}`)
+        load()
+      } finally {
+        globalBusy.value = false
+      }
+    },
+  })
+}
+
+// ===== 分类管理 =====
+const catModalVisible = ref(false)
+const catEditing = ref<BookmarkCategory | null>(null)
+const catName = ref('')
+const catSaving = ref(false)
+
+function openCatCreate() {
+  catEditing.value = null
+  catName.value = ''
+  catModalVisible.value = true
+}
+
+function openCatEdit(c: BookmarkCategory) {
+  catEditing.value = c
+  catName.value = c.name
+  catModalVisible.value = true
+}
+
+async function submitCategory() {
+  if (!catName.value.trim()) return
+  catSaving.value = true
+  try {
+    if (catEditing.value) {
+      await updateBookmarkCategory(catEditing.value.id, catName.value.trim())
+      message.success('分类已更新')
+    } else {
+      await createBookmarkCategory(catName.value.trim())
+      message.success('分类已创建')
+    }
+    catModalVisible.value = false
+    loadCategories()
+  } finally {
+    catSaving.value = false
+  }
+}
+
+async function handleDeleteCategory(c: BookmarkCategory) {
+  dialog.warning({
+    title: '删除分类',
+    content: `删除「${c.name}」后，其下 ${c.count} 条书签将归入「未分类」，确认删除？`,
+    positiveText: '确认删除',
+    negativeText: '取消',
+    onPositiveClick: async () => {
+      await deleteBookmarkCategory(c.id)
+      message.success('分类已删除')
+      if (activeCategory.value === c.id) {
+        activeCategory.value = undefined
+        query.categoryId = undefined
+      }
+      loadCategories()
+      load()
+    },
+  })
+}
+
+// ===== 移动端更多菜单 =====
+const moreOptions: DropdownOption[] = [
+  { label: '批量改分类', key: 'batch-category' },
+  { label: '批量设为公开', key: 'batch-public' },
+  { label: '批量设为私有', key: 'batch-private' },
+  { label: '批量刷新简介', key: 'batch-summary' },
+  { label: '批量检测链接', key: 'batch-check' },
+  { label: '批量删除', key: 'batch-delete' },
+]
+
+function onMoreSelect(key: string) {
+  if (checkedKeys.value.length === 0) {
+    message.warning('请先勾选书签')
+    return
+  }
+  switch (key) {
+    case 'batch-category': openBatchCategory(); break
+    case 'batch-public': handleBatchVisibility(1); break
+    case 'batch-private': handleBatchVisibility(0); break
+    case 'batch-summary': handleBatchSummary(); break
+    case 'batch-check': handleBatchCheck(); break
+    case 'batch-delete': handleBatchDelete(); break
+  }
+}
+
+// ===== 卡片操作菜单（移动端）=====
+function cardMoreOptions(b: Bookmark): DropdownOption[] {
+  return [
+    { label: '编辑', key: 'edit' },
+    { label: b.isPublic === 1 ? '设为私有' : '设为公开', key: 'toggle-public' },
+    { label: '刷新 AI 简介', key: 'refresh-summary' },
+    { label: '检测链接', key: 'check-link' },
+    { label: '删除', key: 'delete' },
+  ]
+}
+
+function onCardMoreSelect(key: string, b: Bookmark) {
+  switch (key) {
+    case 'edit': openEdit(b); break
+    case 'toggle-public': handleTogglePublic(b); break
+    case 'refresh-summary': handleRefreshSummary(b); break
+    case 'check-link': handleCheckLink(b); break
+    case 'delete': handleDelete(b); break
+  }
+}
+
+// ===== 工具函数 =====
+function faviconUrl(url: string) {
+  try {
+    const host = new URL(url).hostname
+    return `https://www.google.com/s2/favicons?domain=${host}&sz=64`
+  } catch {
+    return ''
+  }
+}
+
+function categoryName(id: number | null) {
+  if (id == null) return '未分类'
+  return categories.value.find((c) => c.id === id)?.name || '未分类'
+}
+
+function statusTag(b: Bookmark) {
+  if (b.isValid === 0) return { text: '失效', type: 'error' as const }
+  if (b.isPublic === 1) return { text: '公开', type: 'success' as const }
+  return { text: '私有', type: 'info' as const }
+}
+
+function toggleCheck(id: number) {
+  const idx = checkedKeys.value.indexOf(id)
+  if (idx >= 0) checkedKeys.value.splice(idx, 1)
+  else checkedKeys.value.push(id)
+}
+
+const isAllChecked = computed(() => list.value.length > 0 && checkedKeys.value.length === list.value.length)
+function toggleAll() {
+  if (isAllChecked.value) checkedKeys.value = []
+  else checkedKeys.value = list.value.map((b) => b.id)
+}
+
+const categoryOptions = computed<SelectOption[]>(() => [
+  { label: '未分类', value: -1 },
+  ...categories.value.map((c) => ({ label: c.name, value: c.id })),
+])
+</script>
+
+<template>
+  <div class="bookmark-page">
+    <!-- 顶部功能栏 -->
+    <div class="toolbar">
+      <n-input
+        v-model:value="query.keyword"
+        placeholder="搜索标题 / 网址 / 简介 / 备注"
+        clearable
+        class="search-input"
+        @update:value="onSearch"
+        @clear="clearSearch"
+      >
+        <template #prefix>
+          <n-icon><component :is="iconMap.search" /></n-icon>
+        </template>
+      </n-input>
+
+      <n-select
+        v-model:value="viewFilter"
+        :options="viewOptions"
+        class="view-select"
+        @update:value="applyViewFilter"
+      />
+
+      <n-space class="toolbar-actions">
+        <n-button v-if="!isMobile" secondary size="small" :loading="globalBusy" @click="handleCheckAll">
+          <template #icon><n-icon><component :is="iconMap.pulse" /></n-icon></template>
+          检测全部
+        </n-button>
+        <n-button v-if="!isMobile" secondary size="small" :loading="globalBusy" @click="handleRefreshAllSummary">
+          <template #icon><n-icon><component :is="iconMap.refresh" /></n-icon></template>
+          刷新全部简介
+        </n-button>
+        <n-button type="primary" size="small" @click="openCreate">
+          <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
+          新增书签
+        </n-button>
+      </n-space>
+    </div>
+
+    <!-- 批量操作条 -->
+    <div v-if="checkedKeys.length > 0" class="batch-bar">
+      <n-space align="center" :size="8">
+        <n-checkbox :checked="isAllChecked" @update:checked="toggleAll">全选</n-checkbox>
+        <span class="batch-count">已选 {{ checkedKeys.length }} 项</span>
+        <template v-if="!isMobile">
+          <n-button size="tiny" secondary @click="openBatchCategory">改分类</n-button>
+          <n-button size="tiny" secondary @click="handleBatchVisibility(1)">公开</n-button>
+          <n-button size="tiny" secondary @click="handleBatchVisibility(0)">私有</n-button>
+          <n-button size="tiny" secondary @click="handleBatchSummary">刷新简介</n-button>
+          <n-button size="tiny" secondary @click="handleBatchCheck">检测链接</n-button>
+          <n-popconfirm @positive-click="handleBatchDelete">
+            <template #trigger>
+              <n-button size="tiny" type="error" secondary>删除</n-button>
+            </template>
+            确认删除选中的 {{ checkedKeys.length }} 项？
+          </n-popconfirm>
+        </template>
+        <template v-else>
+          <n-dropdown :options="moreOptions" @select="onMoreSelect">
+            <n-button size="tiny" secondary>更多</n-button>
+          </n-dropdown>
+        </template>
+      </n-space>
+    </div>
+
+    <div class="content">
+      <!-- 分类侧栏（桌面） -->
+      <aside v-if="!isMobile" class="category-panel">
+        <div class="category-title">分类</div>
+        <div
+          v-for="g in virtualGroups"
+          :key="g.key"
+          class="category-item"
+          :class="{ active: isVirtualActive(g.key) }"
+          @click="selectVirtual(g)"
+        >
+          <n-icon class="category-icon"><component :is="iconMap[g.icon]" /></n-icon>
+          <span class="category-name">{{ g.label }}</span>
+        </div>
+        <div class="category-divider" />
+        <div class="category-title category-title-row">
+          自定义分类
+          <n-button text size="tiny" @click="openCatCreate">
+            <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
+          </n-button>
+        </div>
+        <div
+          v-for="c in categories"
+          :key="c.id"
+          class="category-item"
+          :class="{ active: activeCategory === c.id }"
+          @click="selectCategory(c.id)"
+        >
+          <n-icon class="category-icon"><component :is="iconMap.folder" /></n-icon>
+          <span class="category-name">{{ c.name }}</span>
+          <span class="category-count">{{ c.count }}</span>
+          <n-dropdown
+            trigger="hover"
+            :options="[
+              { label: '编辑', key: 'edit' },
+              { label: '删除', key: 'delete' },
+            ]"
+            @select="(k: string) => k === 'edit' ? openCatEdit(c) : handleDeleteCategory(c)"
+          >
+            <n-icon class="category-more"><component :is="iconMap.ellipsis" /></n-icon>
+          </n-dropdown>
+        </div>
+      </aside>
+
+      <!-- 卡片网格 -->
+      <div class="main">
+        <StateError v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
+
+        <BrandEmpty
+          v-else-if="!loading && list.length === 0 && !query.keyword"
+          title="还没有书签"
+          description="点击右上角「新增书签」开始收藏"
+          show-action
+          action-text="新增书签"
+          @action="openCreate"
+        />
+
+        <BrandEmpty
+          v-else-if="!loading && list.length === 0 && query.keyword"
+          title="没有匹配的书签"
+          description="换个关键词试试"
+          show-action
+          action-text="清空搜索"
+          @action="clearSearch"
+        />
+
+        <div v-else-if="loading" class="grid-loading">
+          <n-spin size="large" />
+        </div>
+
+        <template v-else>
+          <div class="cards-grid">
+            <div
+              v-for="b in list"
+              :key="b.id"
+              class="bookmark-card"
+              :class="{ 'is-invalid': b.isValid === 0 }"
+            >
+              <div class="card-head">
+                <n-checkbox
+                  :checked="checkedKeys.includes(b.id)"
+                  class="card-check"
+                  @update:checked="toggleCheck(b.id)"
+                />
+                <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="($event.target as HTMLImageElement).style.display = 'none'" />
+                <div v-else class="favicon favicon-fallback">{{ (b.title || b.url).slice(0, 1) }}</div>
+                <n-ellipsis class="card-title" :tooltip="false">
+                  <a :href="b.url" target="_blank" rel="noopener noreferrer">{{ b.title || b.url }}</a>
+                </n-ellipsis>
+                <n-tag :type="statusTag(b).type" size="small" :bordered="false" class="status-tag">
+                  {{ statusTag(b).text }}
+                </n-tag>
+              </div>
+
+              <div class="card-summary">
+                <template v-if="b.summary">{{ b.summary }}</template>
+                <template v-else>
+                  <span class="summary-empty">暂无简介</span>
+                  <n-button text size="tiny" type="primary" @click="handleRefreshSummary(b)">生成</n-button>
+                </template>
+              </div>
+
+              <div class="card-meta">
+                <n-ellipsis class="card-url" :tooltip="false">
+                  <a :href="b.url" target="_blank" rel="noopener noreferrer">{{ b.url }}</a>
+                </n-ellipsis>
+                <n-tag size="small" :bordered="false" class="category-tag" @click="selectCategory(b.categoryId ?? -1)">
+                  {{ categoryName(b.categoryId) }}
+                </n-tag>
+              </div>
+
+              <div class="card-foot">
+                <span class="card-time">{{ formatTime(b.createTime) }}</span>
+                <div class="card-actions">
+                  <template v-if="!isMobile">
+                    <n-button text size="tiny" @click="openEdit(b)">
+                      <template #icon><n-icon><component :is="iconMap.settings" /></n-icon></template>
+                    </n-button>
+                    <n-button text size="tiny" @click="handleRefreshSummary(b)">
+                      <template #icon><n-icon><component :is="iconMap.refresh" /></n-icon></template>
+                    </n-button>
+                    <n-button text size="tiny" @click="handleCheckLink(b)">
+                      <template #icon><n-icon><component :is="iconMap.pulse" /></n-icon></template>
+                    </n-button>
+                    <n-popconfirm @positive-click="handleDelete(b)">
+                      <template #trigger>
+                        <n-button text size="tiny" type="error">
+                          <template #icon><n-icon><component :is="iconMap.trash" /></n-icon></template>
+                        </n-button>
+                      </template>
+                      确认删除该书签？
+                    </n-popconfirm>
+                  </template>
+                  <n-dropdown v-else :options="cardMoreOptions(b)" @select="(k: string) => onCardMoreSelect(k, b)">
+                    <n-button text size="tiny">
+                      <template #icon><n-icon><component :is="iconMap.ellipsis" /></n-icon></template>
+                    </n-button>
+                  </n-dropdown>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="pagination">
+            <n-pagination
+              :page="query.pageNum"
+              :page-size="query.pageSize"
+              :item-count="total"
+              @update:page="onPageChange"
+            />
+          </div>
+        </template>
+      </div>
+    </div>
+
+    <!-- 移动端分类抽屉 -->
+    <n-drawer v-model:show="categoryDrawer" placement="right" :width="isMobile ? '100%' : 320">
+      <n-drawer-content title="分类">
+        <div class="category-panel mobile">
+          <div
+            v-for="g in virtualGroups"
+            :key="g.key"
+            class="category-item"
+            :class="{ active: isVirtualActive(g.key) }"
+            @click="selectVirtual(g)"
+          >
+            <n-icon class="category-icon"><component :is="iconMap[g.icon]" /></n-icon>
+            <span class="category-name">{{ g.label }}</span>
+          </div>
+          <div class="category-divider" />
+          <div class="category-title category-title-row">
+            自定义分类
+            <n-button text size="tiny" @click="openCatCreate">
+              <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
+            </n-button>
+          </div>
+          <div
+            v-for="c in categories"
+            :key="c.id"
+            class="category-item"
+            :class="{ active: activeCategory === c.id }"
+            @click="selectCategory(c.id)"
+          >
+            <n-icon class="category-icon"><component :is="iconMap.folder" /></n-icon>
+            <span class="category-name">{{ c.name }}</span>
+            <span class="category-count">{{ c.count }}</span>
+            <n-dropdown
+              trigger="hover"
+              :options="[
+                { label: '编辑', key: 'edit' },
+                { label: '删除', key: 'delete' },
+              ]"
+              @select="(k: string) => k === 'edit' ? openCatEdit(c) : handleDeleteCategory(c)"
+            >
+              <n-icon class="category-more"><component :is="iconMap.ellipsis" /></n-icon>
+            </n-dropdown>
+          </div>
+        </div>
+      </n-drawer-content>
+    </n-drawer>
+
+    <!-- 新增/编辑弹窗 -->
+    <n-modal v-model:show="modalVisible" preset="card" :title="editing ? '编辑书签' : '新增书签'" style="width: min(92vw, 560px)">
+      <n-form ref="formRef" :model="form" :rules="formRules" label-placement="top">
+        <n-form-item label="网址" path="url">
+          <n-input
+            v-model:value="form.url"
+            placeholder="https://example.com"
+            :loading="fetchLoading"
+            @blur="onUrlBlur"
+          />
+        </n-form-item>
+        <n-alert v-if="fetchExists" type="warning" :show-icon="false" class="exists-tip">
+          该网址已收藏，保存可能被拒绝
+        </n-alert>
+        <n-form-item label="标题">
+          <n-input v-model:value="form.title" placeholder="自动抓取，可手动修改" />
+        </n-form-item>
+        <n-form-item label="AI 简介">
+          <n-input v-model:value="form.summary" type="textarea" :rows="2" placeholder="新增后自动生成，可手动编辑" />
+        </n-form-item>
+        <n-form-item label="备注">
+          <n-input v-model:value="form.note" type="textarea" :rows="2" placeholder="可选，支持搜索" />
+        </n-form-item>
+        <n-form-item label="分类">
+          <n-select v-model:value="form.categoryId" :options="categoryOptions" placeholder="未分类" clearable />
+        </n-form-item>
+        <n-form-item label="可见性">
+          <n-space>
+            <n-button
+              size="small"
+              :type="form.isPublic === 1 ? 'success' : 'default'"
+              secondary
+              @click="form.isPublic = 1"
+            >公开</n-button>
+            <n-button
+              size="small"
+              :type="form.isPublic === 0 ? 'info' : 'default'"
+              secondary
+              @click="form.isPublic = 0"
+            >私有</n-button>
+          </n-space>
+        </n-form-item>
+        <n-form-item label="置顶">
+          <n-switch v-model:value="form.isPinned" :checked-value="1" :unchecked-value="0" />
+        </n-form-item>
+      </n-form>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="modalVisible = false">取消</n-button>
+          <n-button type="primary" :loading="saving" @click="submit">保存</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 批量改分类弹窗 -->
+    <n-modal v-model:show="batchCategoryVisible" preset="card" title="批量改分类" style="width: min(92vw, 420px)">
+      <n-select v-model:value="batchCategoryValue" :options="categoryOptions" placeholder="选择目标分类" clearable />
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="batchCategoryVisible = false">取消</n-button>
+          <n-button type="primary" @click="submitBatchCategory">确认</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- 分类新增/编辑弹窗 -->
+    <n-modal v-model:show="catModalVisible" preset="card" :title="catEditing ? '编辑分类' : '新增分类'" style="width: min(92vw, 420px)">
+      <n-input v-model:value="catName" placeholder="分类名称" @keyup.enter="submitCategory" />
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="catModalVisible = false">取消</n-button>
+          <n-button type="primary" :loading="catSaving" @click="submitCategory">保存</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+  </div>
+</template>
+
+<style scoped>
+.bookmark-page {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  flex-wrap: wrap;
+}
+.search-input { width: 280px; }
+.view-select { width: 120px; }
+.toolbar-actions { margin-left: auto; }
+
+.batch-bar {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-brand-bg);
+  border-radius: var(--r-md);
+}
+.batch-count { font-size: var(--fs-sm); color: var(--c-text-2); }
+
+.content {
+  display: flex;
+  gap: var(--sp-4);
+  align-items: flex-start;
+}
+
+.category-panel {
+  width: 200px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--sp-3);
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+}
+.category-panel.mobile { width: 100%; border: none; padding: 0; }
+.category-title {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  font-weight: 600;
+  padding: var(--sp-2) var(--sp-2) var(--sp-1);
+}
+.category-title-row { display: flex; align-items: center; justify-content: space-between; }
+.category-divider { height: 1px; background: var(--c-border); margin: var(--sp-2) 0; }
+.category-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-2);
+  border-radius: var(--r-sm);
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+.category-item:hover { background: var(--c-fill-2); }
+.category-item.active { background: var(--c-brand-bg); color: var(--c-brand); }
+.category-icon { flex-shrink: 0; font-size: var(--fs-md); }
+.category-name { flex: 1; font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.category-count { font-size: var(--fs-xs); color: var(--c-text-3); }
+.category-more { opacity: 0; transition: opacity 0.2s ease; }
+.category-item:hover .category-more { opacity: 1; }
+
+.main { flex: 1; min-width: 0; }
+.grid-loading { display: flex; justify-content: center; padding: 60px 0; }
+
+.cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.bookmark-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  border-radius: var(--r-lg);
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  animation: list-in 0.5s ease both;
+}
+.bookmark-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--sh-card);
+  border-color: var(--c-brand);
+}
+.bookmark-card.is-invalid {
+  opacity: 0.55;
+  background: var(--c-fill-2);
+}
+
+.card-head { display: flex; align-items: center; gap: var(--sp-2); }
+.card-check { flex-shrink: 0; }
+.favicon {
+  width: 24px;
+  height: 24px;
+  border-radius: var(--r-xs);
+  flex-shrink: 0;
+}
+.favicon-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--c-fill-2);
+  font-size: var(--fs-sm);
+  color: var(--c-brand);
+  font-weight: 600;
+}
+.card-title {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-md);
+  font-weight: 600;
+}
+.card-title a { color: var(--c-text-1); text-decoration: none; }
+.card-title a:hover { color: var(--c-brand); }
+.status-tag { flex-shrink: 0; }
+
+.card-summary {
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  line-height: var(--lh-snug);
+  min-height: 40px;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.summary-empty { color: var(--c-text-3); margin-right: var(--sp-1); }
+
+.card-meta { display: flex; align-items: center; gap: var(--sp-2); }
+.card-url {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
+.card-url a { color: var(--c-text-3); text-decoration: none; }
+.card-url a:hover { color: var(--c-brand); }
+.category-tag { flex-shrink: 0; cursor: pointer; }
+
+.card-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: auto;
+  padding-top: var(--sp-2);
+  border-top: 1px solid var(--c-border);
+}
+.card-time { font-size: var(--fs-xs); color: var(--c-text-3); }
+.card-actions { display: flex; align-items: center; gap: 2px; }
+
+.pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
+.exists-tip { margin-bottom: var(--sp-3); }
+
+@media (max-width: 768px) {
+  .toolbar { gap: var(--sp-2); }
+  .search-input { width: 100%; }
+  .view-select { width: 100px; }
+  .toolbar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
+  .content { flex-direction: column; }
+  .cards-grid { grid-template-columns: 1fr; }
+}
+</style>

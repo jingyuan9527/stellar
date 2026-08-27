@@ -1,0 +1,100 @@
+import { request } from './request'
+import type {
+  Bookmark,
+  BookmarkCategory,
+  BookmarkFetchInfo,
+  BookmarkJobResult,
+  BookmarkQuery,
+  BookmarkSave,
+  PageResult,
+} from '@/types/api'
+
+/** 游客公开浏览（仅公开且有效书签） */
+export function getPublicBookmarks(params: BookmarkQuery) {
+  return request<PageResult<Bookmark>>({ url: '/bookmarks/public', method: 'get', params })
+}
+
+/** 管理页分页 */
+export function getBookmarks(params: BookmarkQuery) {
+  return request<PageResult<Bookmark>>({ url: '/bookmarks', method: 'get', params })
+}
+
+/** 新增书签（自动抓标题 + 异步生成 AI 简介） */
+export function createBookmark(data: BookmarkSave) {
+  return request<Bookmark>({ url: '/bookmarks', method: 'post', data })
+}
+
+/** 编辑书签 */
+export function updateBookmark(id: number, data: BookmarkSave) {
+  return request<Bookmark>({ url: `/bookmarks/${id}`, method: 'put', data })
+}
+
+/** 单删 */
+export function deleteBookmark(id: number) {
+  return request<void>({ url: `/bookmarks/${id}`, method: 'delete' })
+}
+
+/** 批量删除 */
+export function deleteBookmarks(ids: number[]) {
+  return request<void>({ url: '/bookmarks', method: 'delete', data: ids })
+}
+
+/** 批量改分类 */
+export function batchBookmarkCategory(ids: number[], categoryId: number | null) {
+  return request<void>({ url: '/bookmarks/batch/category', method: 'post', data: { ids, categoryId } })
+}
+
+/** 批量切公开/私有 */
+export function batchBookmarkVisibility(ids: number[], isPublic: number) {
+  return request<void>({ url: '/bookmarks/batch/visibility', method: 'post', data: { ids, isPublic } })
+}
+
+/** 批量刷新 AI 简介（串行耗时，加大超时） */
+export function batchBookmarkSummary(ids: number[]) {
+  return request<BookmarkJobResult>({ url: '/bookmarks/batch/ai-summary', method: 'post', data: ids, timeout: 600000 })
+}
+
+/** 批量检测链接（串行耗时，加大超时） */
+export function batchBookmarkCheck(ids: number[]) {
+  return request<BookmarkJobResult>({ url: '/bookmarks/batch/check', method: 'post', data: ids, timeout: 600000 })
+}
+
+/** 全局一键刷新全部简介 */
+export function refreshAllBookmarkSummary() {
+  return request<BookmarkJobResult>({ url: '/bookmarks/ai-summary-all', method: 'post', timeout: 600000 })
+}
+
+/** 全局一键检测所有链接 */
+export function checkAllBookmarks() {
+  return request<BookmarkJobResult>({ url: '/bookmarks/check-all', method: 'post', timeout: 600000 })
+}
+
+/** 新增弹窗 URL 即时抓取预览（标题/查重，不落库） */
+export function fetchBookmarkInfo(url: string) {
+  return request<BookmarkFetchInfo>({ url: '/bookmarks/fetch-info', method: 'get', params: { url } })
+}
+
+/** 分类列表（含计数角标） */
+export function getBookmarkCategories() {
+  return request<BookmarkCategory[]>({ url: '/bookmarks/categories', method: 'get' })
+}
+
+/** 新增分类 */
+export function createBookmarkCategory(name: string) {
+  return request<BookmarkCategory>({ url: '/bookmarks/categories', method: 'post', data: { name } })
+}
+
+/** 编辑分类 */
+export function updateBookmarkCategory(id: number, name: string) {
+  return request<void>({ url: `/bookmarks/categories/${id}`, method: 'put', data: { name } })
+}
+
+/** 删除分类（书签自动归入未分类） */
+export function deleteBookmarkCategory(id: number) {
+  return request<void>({ url: `/bookmarks/categories/${id}`, method: 'delete' })
+}
+
+/** 分类拖拽排序（按展示顺序传 id 列表） */
+export function reorderBookmarkCategories(ids: number[]) {
+  return request<void>({ url: '/bookmarks/categories/reorder', method: 'put', data: { ids } })
+}

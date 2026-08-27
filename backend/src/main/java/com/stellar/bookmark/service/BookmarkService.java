@@ -1,0 +1,492 @@
+package com.stellar.bookmark.service;
+
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.stellar.bookmark.dto.BookmarkBatchDTO;
+import com.stellar.bookmark.dto.BookmarkCategoryDTO;
+import com.stellar.bookmark.dto.BookmarkCategoryReorderDTO;
+import com.stellar.bookmark.dto.BookmarkQueryDTO;
+import com.stellar.bookmark.dto.BookmarkSaveDTO;
+import com.stellar.bookmark.entity.Bookmark;
+import com.stellar.bookmark.entity.BookmarkCategory;
+import com.stellar.bookmark.mapper.BookmarkCategoryMapper;
+import com.stellar.bookmark.mapper.BookmarkMapper;
+import com.stellar.bookmark.vo.BookmarkCategoryVO;
+import com.stellar.bookmark.vo.BookmarkFetchInfoVO;
+import com.stellar.bookmark.vo.BookmarkJobResultVO;
+import com.stellar.bookmark.vo.BookmarkVO;
+import com.stellar.common.BusinessException;
+import com.stellar.infra.SafeUrlValidator;
+import com.stellar.infra.SharedHttpClient;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.util.StringUtils;
+
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
+import java.time.LocalDateTime;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+
+/**
+ * 书签编排：站主收藏 CRUD、URL 规范化与查重、新增抓取标题、链接有效性检测（纯 HTTP）、
+ * 批量操作、分类管理。
+ * <p>AI 简介生成在 {@link BookmarkAiService}（独立 bean 保证 {@code @Async} 生效），
+ * 走既有 {@code sys_ai_usage} 计费；链接检测为确定性 HTTP 判定，不耗 AI。
+ * <p>关注点拆分：URL 安全校验在 {@link SafeUrlValidator}，出站 HTTP 走 {@link SharedHttpClient}。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class BookmarkService {
+
+    private final BookmarkMapper bookmarkMapper;
+    private final BookmarkCategoryMapper categoryMapper;
+    private final BookmarkAiService bookmarkAiService;
+
+    /** 链接检测超时（毫秒） */
+    private static final int CHECK_TIMEOUT_MS = 10_000;
+    /** 抓取标题超时（毫秒） */
+    private static final int FETCH_TIMEOUT_MS = 10_000;
+    /** 抓取标题响应体上限 2MB */
+    private static final int FETCH_MAX_BODY = 2 * 1024 * 1024;
+
+    // ===== 查询 =====
+
+    public Page<BookmarkVO> page(BookmarkQueryDTO query) {
+        LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
+        if (StringUtils.hasText(query.getKeyword())) {
+            String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
+            wrapper.and(w -> {
+                for (String word : words) {
+                    if (word.isBlank()) {
+                        continue;
+                    }
+                    w.and(inner -> inner.like(Bookmark::getTitle, word)
+                            .or().like(Bookmark::getSummary, word)
+                            .or().like(Bookmark::getNote, word)
+                            .or().like(Bookmark::getUrl, word));
+                }
+            });
+        }
+        if (query.getIsPublic() != null) {
+            wrapper.eq(Bookmark::getIsPublic, query.getIsPublic());
+        }
+        if (query.getIsValid() != null) {
+            wrapper.eq(Bookmark::getIsValid, query.getIsValid());
+        }
+        if (query.getCategoryId() != null) {
+            if (query.getCategoryId() == -1L) {
+                wrapper.isNull(Bookmark::getCategoryId);
+            } else {
+                wrapper.eq(Bookmark::getCategoryId, query.getCategoryId());
+            }
+        }
+        wrapper.orderByDesc(Bookmark::getIsPinned)
+                .orderByDesc(Bookmark::getCreateTime);
+        Page<Bookmark> page = bookmarkMapper.selectPage(
+                new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        Page<BookmarkVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(page.getRecords().stream().map(this::toVO).collect(Collectors.toList()));
+        return voPage;
+    }
+
+    /** 游客公开页：仅公开且有效书签，脱敏（不含 note）。 */
+    public Page<BookmarkVO> pagePublic(BookmarkQueryDTO query) {
+        LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
+        wrapper.eq(Bookmark::getIsPublic, 1).eq(Bookmark::getIsValid, 1);
+        if (StringUtils.hasText(query.getKeyword())) {
+            String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
+            wrapper.and(w -> {
+                for (String word : words) {
+                    if (word.isBlank()) {
+                        continue;
+                    }
+                    w.and(inner -> inner.like(Bookmark::getTitle, word)
+                            .or().like(Bookmark::getSummary, word)
+                            .or().like(Bookmark::getUrl, word));
+                }
+            });
+        }
+        if (query.getCategoryId() != null && query.getCategoryId() != -1L) {
+            wrapper.eq(Bookmark::getCategoryId, query.getCategoryId());
+        }
+        wrapper.orderByDesc(Bookmark::getIsPinned)
+                .orderByDesc(Bookmark::getCreateTime);
+        Page<Bookmark> page = bookmarkMapper.selectPage(
+                new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
+        Page<BookmarkVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
+        voPage.setRecords(page.getRecords().stream().map(this::toPublicVO).collect(Collectors.toList()));
+        return voPage;
+    }
+
+    // ===== 新增/编辑/删除 =====
+
+    /**
+     * 新增书签：URL 规范化 + 业务层查重（已存在抛异常提示）→ 抓取标题 → 落库 →
+     * 异步触发 AI 简介生成（失败不阻塞，summary 空可手动刷新）。
+     */
+    @Transactional
+    public BookmarkVO create(BookmarkSaveDTO dto) {
+        String url = normalizeUrl(dto.getUrl());
+        Bookmark dup = bookmarkMapper.selectOne(new LambdaQueryWrapper<Bookmark>()
+                .eq(Bookmark::getUrl, url));
+        if (dup != null) {
+            throw new BusinessException("该网址已收藏，请勿重复添加");
+        }
+        Bookmark bookmark = new Bookmark();
+        bookmark.setUrl(url);
+        bookmark.setTitle(StringUtils.hasText(dto.getTitle()) ? dto.getTitle().trim() : null);
+        bookmark.setSummary(dto.getSummary());
+        bookmark.setNote(dto.getNote());
+        bookmark.setCategoryId(dto.getCategoryId());
+        bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
+        bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
+        bookmark.setCreateTime(LocalDateTime.now());
+        bookmark.setUpdateTime(LocalDateTime.now());
+        bookmarkMapper.insert(bookmark);
+        log.info("[书签] 新增 id={} url={} title={}", bookmark.getId(), url, bookmark.getTitle());
+
+        // 标题为空则抓取（失败不阻塞保存）
+        if (!StringUtils.hasText(bookmark.getTitle())) {
+            try {
+                bookmark.setTitle(fetchTitle(url));
+                bookmarkMapper.updateById(bookmark);
+            } catch (Exception e) {
+                log.warn("[书签] 新增抓取标题失败 id={} url={}: {}", bookmark.getId(), url, e.getMessage());
+            }
+        }
+        // 异步生成 AI 简介（失败仅 summary 空，不阻塞）
+        bookmarkAiService.generateSummaryAsync(bookmark.getId(), url);
+        return toVO(bookmark);
+    }
+
+    /** 编辑书签：仅更新可编辑字段，URL 变更时重新查重。 */
+    @Transactional
+    public BookmarkVO update(BookmarkSaveDTO dto) {
+        Bookmark bookmark = bookmarkMapper.selectById(dto.getId());
+        if (bookmark == null) {
+            throw new BusinessException("书签不存在");
+        }
+        String url = normalizeUrl(dto.getUrl());
+        if (!url.equals(bookmark.getUrl())) {
+            Bookmark dup = bookmarkMapper.selectOne(new LambdaQueryWrapper<Bookmark>()
+                    .eq(Bookmark::getUrl, url).ne(Bookmark::getId, dto.getId()));
+            if (dup != null) {
+                throw new BusinessException("该网址已收藏，请勿重复添加");
+            }
+        }
+        bookmark.setUrl(url);
+        bookmark.setTitle(dto.getTitle());
+        bookmark.setSummary(dto.getSummary());
+        bookmark.setNote(dto.getNote());
+        bookmark.setCategoryId(dto.getCategoryId());
+        bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
+        bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
+        bookmark.setUpdateTime(LocalDateTime.now());
+        bookmarkMapper.updateById(bookmark);
+        log.info("[书签] 编辑 id={} url={}", bookmark.getId(), url);
+        return toVO(bookmark);
+    }
+
+    /** 单删。 */
+    @Transactional
+    public void delete(Long id) {
+        bookmarkMapper.deleteById(id);
+        log.info("[书签] 删除 id={}", id);
+    }
+
+    /** 批量删除。 */
+    @Transactional
+    public void deleteBatch(List<Long> ids) {
+        bookmarkMapper.deleteBatchIds(ids);
+        log.info("[书签] 批量删除 count={}", ids.size());
+    }
+
+    // ===== 批量操作 =====
+
+    /** 批量改分类。 */
+    @Transactional
+    public void batchCategory(BookmarkBatchDTO dto) {
+        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
+        for (Bookmark b : list) {
+            b.setCategoryId(dto.getCategoryId());
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
+        }
+        log.info("[书签] 批量改分类 count={} categoryId={}", dto.getIds().size(), dto.getCategoryId());
+    }
+
+    /** 批量切公开/私有。 */
+    @Transactional
+    public void batchVisibility(BookmarkBatchDTO dto) {
+        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
+        for (Bookmark b : list) {
+            b.setIsPublic(dto.getIsPublic());
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
+        }
+        log.info("[书签] 批量切公开 count={} isPublic={}", dto.getIds().size(), dto.getIsPublic());
+    }
+
+    /** 批量刷新 AI 简介（串行，逐条 try/catch 汇总）。 */
+    public BookmarkJobResultVO batchSummary(List<Long> ids) {
+        BookmarkJobResultVO result = new BookmarkJobResultVO();
+        List<Bookmark> list = bookmarkMapper.selectBatchIds(ids);
+        result.setProcessed(list.size());
+        for (Bookmark b : list) {
+            try {
+                String summary = bookmarkAiService.generateSummary(b.getUrl());
+                if (!StringUtils.hasText(summary)) {
+                    result.setFailed(result.getFailed() + 1);
+                    continue;
+                }
+                b.setSummary(summary);
+                b.setUpdateTime(LocalDateTime.now());
+                bookmarkMapper.updateById(b);
+                result.setSuccess(result.getSuccess() + 1);
+            } catch (Exception e) {
+                result.setFailed(result.getFailed() + 1);
+                log.error("[书签] 批量刷新简介失败 id={} url={}: {}", b.getId(), b.getUrl(), e.getMessage(), e);
+            }
+        }
+        log.info("[书签] 批量刷新简介完成 processed={} success={} failed={}",
+                result.getProcessed(), result.getSuccess(), result.getFailed());
+        return result;
+    }
+
+    /** 批量检测链接（串行，逐条 try/catch 汇总）。 */
+    public BookmarkJobResultVO batchCheck(List<Long> ids) {
+        BookmarkJobResultVO result = new BookmarkJobResultVO();
+        List<Bookmark> list = bookmarkMapper.selectBatchIds(ids);
+        result.setProcessed(list.size());
+        for (Bookmark b : list) {
+            try {
+                boolean valid = checkLink(b.getUrl());
+                b.setIsValid(valid ? 1 : 0);
+                b.setValidCheckedAt(LocalDateTime.now());
+                b.setUpdateTime(LocalDateTime.now());
+                bookmarkMapper.updateById(b);
+                result.setSuccess(result.getSuccess() + 1);
+            } catch (Exception e) {
+                result.setFailed(result.getFailed() + 1);
+                log.error("[书签] 批量检测链接失败 id={} url={}: {}", b.getId(), b.getUrl(), e.getMessage(), e);
+            }
+        }
+        log.info("[书签] 批量检测链接完成 processed={} success={} failed={}",
+                result.getProcessed(), result.getSuccess(), result.getFailed());
+        return result;
+    }
+
+    /** 全局一键刷新全部简介（含无简介与已有简介，全部重刷）。 */
+    public BookmarkJobResultVO summaryAll() {
+        List<Long> ids = bookmarkMapper.selectList(null).stream()
+                .map(Bookmark::getId).collect(Collectors.toList());
+        return batchSummary(ids);
+    }
+
+    /** 全局一键检测所有链接。 */
+    public BookmarkJobResultVO checkAll() {
+        List<Long> ids = bookmarkMapper.selectList(null).stream()
+                .map(Bookmark::getId).collect(Collectors.toList());
+        return batchCheck(ids);
+    }
+
+    // ===== 新增弹窗 URL 即时抓取预览 =====
+
+    /** 输入 URL 即时抓取标题 + 查重（不落库）。 */
+    public BookmarkFetchInfoVO fetchInfo(String rawUrl) {
+        String url = normalizeUrl(rawUrl);
+        BookmarkFetchInfoVO vo = new BookmarkFetchInfoVO();
+        vo.setUrl(url);
+        vo.setExists(bookmarkMapper.selectCount(new LambdaQueryWrapper<Bookmark>()
+                .eq(Bookmark::getUrl, url)) > 0);
+        try {
+            vo.setTitle(fetchTitle(url));
+        } catch (Exception e) {
+            log.warn("[书签] 抓取标题失败 url={}: {}", url, e.getMessage());
+        }
+        return vo;
+    }
+
+    // ===== 分类管理 =====
+
+    public List<BookmarkCategoryVO> listCategories() {
+        List<BookmarkCategory> categories = categoryMapper.selectList(
+                new LambdaQueryWrapper<BookmarkCategory>().orderByAsc(BookmarkCategory::getSortOrder));
+        // 分类名 → 计数
+        Map<Long, Long> countMap = bookmarkMapper.selectList(null).stream()
+                .collect(Collectors.groupingBy(b -> b.getCategoryId() == null ? -1L : b.getCategoryId(),
+                        Collectors.counting()));
+        Map<Long, Long> publicCountMap = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>()
+                        .eq(Bookmark::getIsPublic, 1)).stream()
+                .collect(Collectors.groupingBy(b -> b.getCategoryId() == null ? -1L : b.getCategoryId(),
+                        Collectors.counting()));
+        return categories.stream().map(c -> {
+            BookmarkCategoryVO vo = new BookmarkCategoryVO();
+            vo.setId(c.getId());
+            vo.setName(c.getName());
+            vo.setSortOrder(c.getSortOrder());
+            vo.setCount(countMap.getOrDefault(c.getId(), 0L));
+            vo.setPublicCount(publicCountMap.getOrDefault(c.getId(), 0L));
+            return vo;
+        }).collect(Collectors.toList());
+    }
+
+    @Transactional
+    public BookmarkCategoryVO createCategory(BookmarkCategoryDTO dto) {
+        BookmarkCategory category = new BookmarkCategory();
+        category.setName(dto.getName().trim());
+        category.setSortOrder(categoryMapper.selectCount(null).intValue());
+        category.setCreateTime(LocalDateTime.now());
+        category.setUpdateTime(LocalDateTime.now());
+        categoryMapper.insert(category);
+        log.info("[书签] 新增分类 id={} name={}", category.getId(), category.getName());
+        BookmarkCategoryVO vo = new BookmarkCategoryVO();
+        vo.setId(category.getId());
+        vo.setName(category.getName());
+        vo.setSortOrder(category.getSortOrder());
+        return vo;
+    }
+
+    @Transactional
+    public void updateCategory(BookmarkCategoryDTO dto) {
+        BookmarkCategory category = categoryMapper.selectById(dto.getId());
+        if (category == null) {
+            throw new BusinessException("分类不存在");
+        }
+        category.setName(dto.getName().trim());
+        category.setUpdateTime(LocalDateTime.now());
+        categoryMapper.updateById(category);
+        log.info("[书签] 编辑分类 id={} name={}", category.getId(), category.getName());
+    }
+
+    /** 删除分类：书签自动归入未分类（category_id=null）。 */
+    @Transactional
+    public void deleteCategory(Long id) {
+        List<Bookmark> list = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>()
+                .eq(Bookmark::getCategoryId, id));
+        for (Bookmark b : list) {
+            b.setCategoryId(null);
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
+        }
+        categoryMapper.deleteById(id);
+        log.info("[书签] 删除分类 id={} 迁移书签 count={}", id, list.size());
+    }
+
+    /** 分类拖拽排序：按传入顺序重写 sort_order。 */
+    @Transactional
+    public void reorderCategories(BookmarkCategoryReorderDTO dto) {
+        List<BookmarkCategory> all = categoryMapper.selectList(null);
+        Map<Long, BookmarkCategory> byId = all.stream()
+                .collect(Collectors.toMap(BookmarkCategory::getId, Function.identity()));
+        int order = 0;
+        for (Long id : dto.getIds()) {
+            BookmarkCategory c = byId.get(id);
+            if (c != null) {
+                c.setSortOrder(order++);
+                c.setUpdateTime(LocalDateTime.now());
+                categoryMapper.updateById(c);
+            }
+        }
+        log.info("[书签] 分类拖拽排序 count={}", dto.getIds().size());
+    }
+
+    // ===== 私有 helper =====
+
+    /** URL 规范化：无 scheme 补 https://，去尾部斜杠，安全校验。 */
+    private String normalizeUrl(String rawUrl) {
+        if (!StringUtils.hasText(rawUrl)) {
+            throw new BusinessException("网址不能为空");
+        }
+        String trimmed = rawUrl.trim();
+        if (!trimmed.matches("(?i)^https?://.*")) {
+            trimmed = "https://" + trimmed;
+        }
+        URI uri = SafeUrlValidator.validatePublicHttpUrl(trimmed, "书签网址");
+        String normalized = uri.toString();
+        // 去尾部斜杠（保留根路径 "/"）
+        if (normalized.length() > 1 && normalized.endsWith("/")) {
+            normalized = normalized.substring(0, normalized.length() - 1);
+        }
+        return normalized;
+    }
+
+    /** 抓取网页标题（jsoup，走 SafeUrlValidator 防 SSRF，失败抛异常由调用方处理）。 */
+    private String fetchTitle(String url) throws Exception {
+        URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "书签抓取");
+        Document doc = Jsoup.connect(uri.toString())
+                .followRedirects(false)
+                .timeout(FETCH_TIMEOUT_MS)
+                .maxBodySize(FETCH_MAX_BODY)
+                .userAgent("Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
+                .execute()
+                .parse();
+        String title = doc.title() == null ? "" : doc.title().trim();
+        return title.isEmpty() ? null : title;
+    }
+
+    /** 链接有效性检测：HEAD→GET 降级，2xx/3xx 正常，其余/超时/DNS 失效。 */
+    private boolean checkLink(String url) {
+        URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "书签检测");
+        HttpClient client = SharedHttpClient.CLIENT;
+        try {
+            HttpRequest head = HttpRequest.newBuilder(uri)
+                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
+                    .timeout(Duration.ofMillis(CHECK_TIMEOUT_MS))
+                    .header("User-Agent", "Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
+                    .build();
+            HttpResponse<Void> resp = client.send(head, HttpResponse.BodyHandlers.discarding());
+            if (resp.statusCode() / 100 == 2 || resp.statusCode() / 100 == 3) {
+                return true;
+            }
+            // HEAD 被拒（405 等）降级 GET
+            if (resp.statusCode() == 405 || resp.statusCode() == 403) {
+                HttpRequest get = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofMillis(CHECK_TIMEOUT_MS))
+                        .header("User-Agent", "Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
+                        .build();
+                HttpResponse<Void> getResp = client.send(get, HttpResponse.BodyHandlers.discarding());
+                return getResp.statusCode() / 100 == 2 || getResp.statusCode() / 100 == 3;
+            }
+            return false;
+        } catch (Exception e) {
+            log.warn("[书签] 链接检测失败 url={}: {}", url, e.getMessage());
+            return false;
+        }
+    }
+
+    private BookmarkVO toVO(Bookmark b) {
+        BookmarkVO vo = new BookmarkVO();
+        vo.setId(b.getId());
+        vo.setUrl(b.getUrl());
+        vo.setTitle(b.getTitle());
+        vo.setSummary(b.getSummary());
+        vo.setNote(b.getNote());
+        vo.setCategoryId(b.getCategoryId());
+        vo.setIsPublic(b.getIsPublic());
+        vo.setIsValid(b.getIsValid());
+        vo.setIsPinned(b.getIsPinned());
+        vo.setValidCheckedAt(b.getValidCheckedAt());
+        vo.setCreateTime(b.getCreateTime());
+        vo.setUpdateTime(b.getUpdateTime());
+        return vo;
+    }
+
+    /** 公开页 VO：脱敏，不含 note。 */
+    private BookmarkVO toPublicVO(Bookmark b) {
+        BookmarkVO vo = toVO(b);
+        vo.setNote(null);
+        return vo;
+    }
+}

@@ -948,12 +948,7 @@ CREATE TABLE IF NOT EXISTS shop_card_key (
 );
 -- 旧组合唯一 (product_id, card_no) 迁移为全局唯一：幂等，防既有库带旧约束启动后写入冲突
 ALTER TABLE shop_card_key DROP CONSTRAINT IF EXISTS shop_card_key_product_id_card_no_key;
-DO $$
-BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shop_card_key_card_no_key') THEN
-        ALTER TABLE shop_card_key ADD CONSTRAINT shop_card_key_card_no_key UNIQUE (card_no);
-    END IF;
-END $$;
+-- 全局唯一约束已由表定义 UNIQUE (card_no) 保证（见上），此处不再重复 ADD（PG 无 ADD CONSTRAINT IF NOT EXISTS）
 COMMENT ON TABLE  shop_card_key IS '卡密钥库存池';
 COMMENT ON COLUMN shop_card_key.id IS '主键';
 COMMENT ON COLUMN shop_card_key.product_id IS '商品ID';
@@ -1015,3 +1010,51 @@ COMMENT ON COLUMN shop_consume.create_time IS '核销时间';
 
 CREATE INDEX IF NOT EXISTS idx_shop_consume_order ON shop_consume (order_id);
 CREATE INDEX IF NOT EXISTS idx_shop_consume_card ON shop_consume (card_key_id);
+
+-- ===== 书签管理（站主个人收藏池 + 游客公开浏览）=====
+-- 站主(管理员)独享收藏，无 owner 维度；公开书签游客只读浏览，失效书签游客页隐藏。
+CREATE TABLE IF NOT EXISTS bookmark_category (
+    id          BIGSERIAL PRIMARY KEY,
+    name        VARCHAR(50) NOT NULL,
+    sort_order  INT DEFAULT 0,
+    create_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  bookmark_category IS '书签自定义分类表(默认虚拟分组:全部/公开/私有/失效/未分类 不入表)';
+COMMENT ON COLUMN bookmark_category.id IS '主键';
+COMMENT ON COLUMN bookmark_category.name IS '分类名';
+COMMENT ON COLUMN bookmark_category.sort_order IS '排序权重(越小越靠前,拖拽排序)';
+COMMENT ON COLUMN bookmark_category.create_time IS '创建时间';
+COMMENT ON COLUMN bookmark_category.update_time IS '更新时间';
+
+CREATE TABLE IF NOT EXISTS bookmark (
+    id               BIGSERIAL PRIMARY KEY,
+    url              VARCHAR(2000) NOT NULL,
+    title            VARCHAR(300),
+    summary          VARCHAR(500),
+    note             TEXT,
+    category_id      BIGINT,
+    is_public        SMALLINT DEFAULT 0,
+    is_valid         SMALLINT,
+    is_pinned        SMALLINT DEFAULT 0,
+    valid_checked_at TIMESTAMP,
+    create_time      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  bookmark IS '书签表(站主收藏,公开书签游客可浏览)';
+COMMENT ON COLUMN bookmark.id IS '主键';
+COMMENT ON COLUMN bookmark.url IS '收藏网址(业务层补齐scheme并查重,无DB唯一约束)';
+COMMENT ON COLUMN bookmark.title IS '标题(新增时抓取,可手动改)';
+COMMENT ON COLUMN bookmark.summary IS 'AI简介或手动编辑(20-60字,空=未生成可刷新)';
+COMMENT ON COLUMN bookmark.note IS '备注(可搜索)';
+COMMENT ON COLUMN bookmark.category_id IS '分类ID(null=未分类)';
+COMMENT ON COLUMN bookmark.is_public IS '是否公开: 0私有 1公开';
+COMMENT ON COLUMN bookmark.is_valid IS '链接有效性: 1正常 0失效 NULL未检测';
+COMMENT ON COLUMN bookmark.is_pinned IS '是否置顶: 0否 1是(优先排序)';
+COMMENT ON COLUMN bookmark.valid_checked_at IS '上次链接检测时间';
+COMMENT ON COLUMN bookmark.create_time IS '创建时间';
+COMMENT ON COLUMN bookmark.update_time IS '更新时间';
+CREATE INDEX IF NOT EXISTS idx_bookmark_category ON bookmark (category_id);
+CREATE INDEX IF NOT EXISTS idx_bookmark_public ON bookmark (is_public, is_valid);
+-- 书签搜索 title/summary/note 走 LIKE '%kw%'，pg_trgm GIN 索引避免全表扫（pg_trgm 已在备忘段建立）
+CREATE INDEX IF NOT EXISTS idx_bookmark_text_trgm ON bookmark USING gin ((coalesce(title,'') || ' ' || coalesce(summary,'') || ' ' || coalesce(note,'')) gin_trgm_ops);
