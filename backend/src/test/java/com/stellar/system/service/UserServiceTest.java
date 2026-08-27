@@ -172,10 +172,10 @@ class UserServiceTest {
     @Test
     void deleteUser_最后一个可用管理员_抛() {
         SysUser target = user(2L, "boss", 1);
+        target.setRole(UserService.ROLE_ADMIN);
         when(sysUserMapper.selectById(2L)).thenReturn(target);
-        when(settingService.get("shop.admin.users", "admin")).thenReturn("boss");
-        // 在用启用账号里 boss 是名单内唯一存活管理员
-        when(sysUserMapper.selectList(any(Wrapper.class))).thenReturn(List.of(target));
+        // role 判定：启用账号里 admin 仅 2L 一人
+        when(sysUserMapper.selectCount(any(Wrapper.class))).thenReturn(1L);
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
             BusinessException e = assertThrows(BusinessException.class,
@@ -189,7 +189,6 @@ class UserServiceTest {
     void deleteUser_普通用户_逻辑删除并踢会话() {
         SysUser target = user(2L, "neo", 1);
         when(sysUserMapper.selectById(2L)).thenReturn(target);
-        when(settingService.get("shop.admin.users", "admin")).thenReturn("boss");
         try (MockedStatic<StpUtil> stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::getLoginIdAsLong).thenReturn(1L);
             service().deleteUser(2L);

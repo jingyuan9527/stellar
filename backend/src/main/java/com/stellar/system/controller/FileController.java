@@ -76,9 +76,12 @@ public class FileController {
                     id, StpUtil.getLoginIdDefaultNull(), entity.getUserId());
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
-        // contentType 按扩展名白名单映射，不回显库中历史值（历史行可能存有客户端伪造的 text/html）
-        String contentType = FileConstants.CONTENT_TYPE_BY_EXT
-                .getOrDefault(entity.getExt(), "application/octet-stream");
+        // contentType 按扩展名白名单映射，不回显库中历史值（历史行可能存有客户端伪造的 text/html）；
+        // getOrDefault 对 null key 会抛 NPE，需先判空——历史行 ext 可能为空
+        String ext = entity.getExt();
+        String contentType = (ext == null)
+                ? "application/octet-stream"
+                : FileConstants.CONTENT_TYPE_BY_EXT.getOrDefault(ext, "application/octet-stream");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
                 .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(entity.getData().length))

@@ -58,6 +58,7 @@ class FileControllerTest {
     private SysFile publicFile() {
         SysFile sf = new SysFile();
         sf.setIsPublic(true);
+        sf.setExt("png");
         sf.setContentType("image/png");
         sf.setData(new byte[]{1, 2, 3});
         return sf;
@@ -75,9 +76,10 @@ class FileControllerTest {
     }
 
     @Test
-    void get_contentType为空_兜底octetStream() {
+    void get_ext无法识别_兜底octetStream() {
+        // contentType 由 ext 白名单映射，历史行即便存了攻击者伪造的 contentType 也不回显
         SysFile sf = publicFile();
-        sf.setContentType(null);
+        sf.setExt(null);
         when(fileService.getFull(9L)).thenReturn(sf);
         assertEquals("application/octet-stream", controller.get(9L).getHeaders().getFirst(HttpHeaders.CONTENT_TYPE));
     }

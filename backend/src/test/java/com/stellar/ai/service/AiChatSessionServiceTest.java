@@ -252,7 +252,7 @@ class AiChatSessionServiceTest {
             when(messageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
             when(memoryService.listByUser(anyLong())).thenReturn(List.of());
             SseEmitter emitter = mock(SseEmitter.class);
-            when(aiChatService.createChatEmitter()).thenReturn(emitter);
+            when(aiChatService.createChatEmitter(anyBoolean())).thenReturn(emitter);
             when(aiChatService.streamMultiChatWithTools(any(), any(), any(), any(), any(), any(), any(), any()))
                     .thenReturn(emitter);
 
@@ -283,7 +283,7 @@ class AiChatSessionServiceTest {
             when(sessionMapper.selectById(1L)).thenReturn(s);
             when(messageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
             SseEmitter emitter = mock(SseEmitter.class);
-            when(aiChatService.createChatEmitter()).thenReturn(emitter);
+            when(aiChatService.createChatEmitter(anyBoolean())).thenReturn(emitter);
             when(aiChatService.streamMultiChat(any(), any(), any(), any(), any(), any())).thenReturn(emitter);
 
             SseEmitter r = service.streamChat(1L, "你好", null, null);
@@ -315,7 +315,7 @@ class AiChatSessionServiceTest {
             when(messageMapper.selectList(any(LambdaQueryWrapper.class))).thenReturn(List.of());
             when(memoryService.listByUser(anyLong())).thenReturn(List.of());
             SseEmitter emitter = mock(SseEmitter.class);
-            when(aiChatService.createChatEmitter()).thenReturn(emitter);
+            when(aiChatService.createChatEmitter(anyBoolean())).thenReturn(emitter);
             // 在异步线程执行流式入口时捕获当前请求属性，断言 re-bind 生效
             java.util.concurrent.atomic.AtomicReference<org.springframework.web.context.request.RequestAttributes> seen
                     = new java.util.concurrent.atomic.AtomicReference<>();

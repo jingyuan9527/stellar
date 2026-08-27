@@ -36,7 +36,6 @@ class ShopMailConfigServiceTest {
     @Test
     void getMailConfig_密码掩码() {
         when(settingService.getAsBoolean("shop.mail.enabled", false)).thenReturn(false);
-        when(settingService.get("shop.admin.users", "admin")).thenReturn("admin");
         when(settingService.get("shop.mail.host", "smtp.qq.com")).thenReturn("smtp.qq.com");
         when(settingService.get("shop.mail.port", "465")).thenReturn("465");
         when(settingService.get("shop.mail.username", "")).thenReturn("test@qq.com");
@@ -55,7 +54,6 @@ class ShopMailConfigServiceTest {
     @Test
     void getMailConfig_空密码() {
         when(settingService.getAsBoolean("shop.mail.enabled", false)).thenReturn(false);
-        when(settingService.get("shop.admin.users", "admin")).thenReturn("admin");
         when(settingService.get("shop.mail.host", "smtp.qq.com")).thenReturn("smtp.qq.com");
         when(settingService.get("shop.mail.port", "465")).thenReturn("465");
         when(settingService.get("shop.mail.username", "")).thenReturn("");
@@ -71,7 +69,6 @@ class ShopMailConfigServiceTest {
     void saveMailConfig_空密码不更新() {
         ShopMailConfigDTO dto = new ShopMailConfigDTO();
         dto.setMailEnabled(true);
-        dto.setAdminUsers("admin,root");
         dto.setMailHost("smtp.163.com");
         dto.setMailPort(465);
         dto.setMailUsername("test@163.com");
@@ -91,7 +88,6 @@ class ShopMailConfigServiceTest {
     void saveMailConfig_有密码则更新() {
         ShopMailConfigDTO dto = new ShopMailConfigDTO();
         dto.setMailEnabled(true);
-        dto.setAdminUsers("admin");
         dto.setMailHost("smtp.qq.com");
         dto.setMailPort(465);
         dto.setMailUsername("test@qq.com");

@@ -5,6 +5,7 @@ import com.stellar.shop.dto.ShopCardKeyGenerateDTO;
 import com.stellar.shop.entity.ShopCardKey;
 import com.stellar.shop.entity.ShopProduct;
 import com.stellar.shop.mapper.ShopCardKeyMapper;
+import com.stellar.shop.mapper.ShopOrderMapper;
 import com.stellar.shop.mapper.ShopProductMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -24,12 +25,14 @@ class ShopProductServiceTest {
     private ShopProductMapper productMapper;
     @Mock
     private ShopCardKeyMapper cardKeyMapper;
+    @Mock
+    private ShopOrderMapper orderMapper;
 
     private ShopProductService service;
 
     @BeforeEach
     void setUp() {
-        service = new ShopProductService(productMapper, cardKeyMapper);
+        service = new ShopProductService(productMapper, cardKeyMapper, orderMapper);
     }
 
     private ShopProduct product(long id) {
@@ -51,6 +54,7 @@ class ShopProductServiceTest {
     @Test
     void generate_成功_产出格式4分组() {
         when(productMapper.selectById(1L)).thenReturn(product(1L));
+        when(cardKeyMapper.selectCount(any())).thenReturn(0L);
         when(cardKeyMapper.insert(any(ShopCardKey.class))).thenReturn(1);
 
         ShopCardKeyGenerateDTO dto = new ShopCardKeyGenerateDTO();
@@ -75,6 +79,7 @@ class ShopProductServiceTest {
     @Test
     void generate_带前缀_前缀出现在开头() {
         when(productMapper.selectById(1L)).thenReturn(product(1L));
+        when(cardKeyMapper.selectCount(any())).thenReturn(0L);
         when(cardKeyMapper.insert(any(ShopCardKey.class))).thenReturn(1);
 
         ShopCardKeyGenerateDTO dto = new ShopCardKeyGenerateDTO();
