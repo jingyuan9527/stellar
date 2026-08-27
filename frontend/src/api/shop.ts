@@ -62,10 +62,6 @@ export function getMyShopOrders() {
   return request<ShopOrderVo[]>({ url: '/shop/order/mine', method: 'get' })
 }
 
-export function getShopOrderDetail(id: number) {
-  return request<ShopOrderVo>({ url: `/shop/order/${id}`, method: 'get' })
-}
-
 export function markShopOrderPaid(id: number) {
   return request<ShopOrderVo>({ url: `/shop/order/${id}/mark-paid`, method: 'post' })
 }

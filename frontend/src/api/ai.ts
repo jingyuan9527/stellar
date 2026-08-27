@@ -1,6 +1,6 @@
 import { request } from './request'
 import { useAuthStore } from '@/store/auth'
-import type { AiModel, AiProvider, AiTemplate, AiTemplateQuery, AiChatRecord, AiImageTask, AiVideoTask, AiVideoHistory, AiVideoStatus, PageResult } from '@/types/api'
+import type { AiModel, AiProvider, AiTemplate, AiTemplateQuery, AiChatRecord, AiImageTask, AiVideoTask, AiVideoHistory, PageResult } from '@/types/api'
 
 // ===== AI 供应商 =====
 
@@ -105,10 +105,6 @@ export function deleteAiImage(taskId: number) {
 
 export function createAiVideo(data: { modelId: number; prompt: string; ratio?: string; duration?: number; width?: number; height?: number; numFrames?: number; frameRate?: number }) {
   return request<AiVideoTask>({ url: '/ai/video/create', method: 'post', data, timeout: 60000 })
-}
-
-export function getAiVideoStatus(modelId: number, videoId: string) {
-  return request<AiVideoStatus>({ url: '/ai/video/status', method: 'get', params: { modelId, videoId } })
 }
 
 /** 视频生成历史分页（登录按账号） */
@@ -233,39 +229,4 @@ export function deleteChatRecord(id: number) {
 
 export function clearChatRecords() {
   return request<void>({ url: '/ai/chat/record', method: 'delete' })
-}
-
-// ===== 统一 AI 任务历史 =====
-
-export interface AiTaskRecord {
-  id: number
-  taskType: string
-  subjectType: string
-  subjectId: string
-  providerId: number | null
-  model: string | null
-  prompt: string
-  result: string | null
-  status: string
-  errorMsg: string | null
-  fileId: number | null
-  fileSize: number | null
-  audioFormat: string | null
-  extra: string | null
-  requestTime: string
-  responseTime: string | null
-  durationMs: number | null
-  createTime: string
-}
-
-export function getAiTaskPage(params: { taskType: string; pageNum: number; pageSize: number }) {
-  return request<PageResult<AiTaskRecord>>({ url: '/ai/task/page', method: 'get', params })
-}
-
-export function deleteAiTask(id: number) {
-  return request<void>({ url: `/ai/task/${id}`, method: 'delete' })
-}
-
-export function clearAiTasks(taskType: string) {
-  return request<void>({ url: '/ai/task', method: 'delete', params: { taskType } })
 }

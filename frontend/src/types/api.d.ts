@@ -128,14 +128,6 @@ export interface AiVideoTask {
   status: string
 }
 
-export interface AiVideoStatus {
-  status: string
-  progress: number
-  videoUrl: string | null
-  seconds: string
-  size: string
-}
-
 export interface DictData {
   value: string
   label: string

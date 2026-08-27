@@ -55,10 +55,3 @@ export function getTtsRecordAudio(id: number): Promise<Blob> {
     .get(`/tts/record/${id}/audio`, { responseType: 'blob', timeout: 30000 })
     .then((res) => res as unknown as Blob)
 }
-
-/**
- * 删除合成记录。
- */
-export function deleteTtsRecord(id: number) {
-  return request<void>({ url: `/tts/record/${id}`, method: 'delete' })
-}

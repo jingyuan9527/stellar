@@ -66,10 +66,6 @@ export function getChatMessagesAdmin(sessionId: number) {
   return request<AiChatMessage[]>({ url: `/ai/chat/session/${sessionId}/messages/admin`, method: 'get' })
 }
 
-export function updateChatSession(id: number, title: string) {
-  return request<void>({ url: `/ai/chat/session/${id}`, method: 'put', data: { title } })
-}
-
 export function deleteChatSession(id: number) {
   return request<void>({ url: `/ai/chat/session/${id}`, method: 'delete' })
 }
@@ -150,10 +146,6 @@ export async function streamChat(
 
 export function pageAllMemories(params: { pageNum: number; pageSize: number }) {
   return request<PageResult<AiMemory>>({ url: '/ai/memory', method: 'get', params })
-}
-
-export function pageMemoriesByUser(userId: number, params: { pageNum: number; pageSize: number }) {
-  return request<PageResult<AiMemory>>({ url: `/ai/memory/user/${userId}`, method: 'get', params })
 }
 
 export function updateMemory(id: number, content: string) {
