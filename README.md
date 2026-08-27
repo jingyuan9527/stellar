@@ -6,6 +6,35 @@
 
 Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与关于我、体验所有工具（受 IP 单日限流保护）；登录后则进入管理后台。公开页与管理后台共用同一套布局，按登录态切换可见菜单。
 
+## 徽章
+
+**仓库动态**
+
+[![Stars](https://img.shields.io/github/stars/jingyuan9527/stellar?style=flat-square&label=Stars)](https://github.com/jingyuan9527/stellar)
+[![Forks](https://img.shields.io/github/forks/jingyuan9527/stellar?style=flat-square&label=Forks)](https://github.com/jingyuan9527/stellar)
+[![Issues](https://img.shields.io/github/issues/jingyuan9527/stellar?style=flat-square&label=Issues)](https://github.com/jingyuan9527/stellar)
+[![Last Commit](https://img.shields.io/github/last-commit/jingyuan9527/stellar?style=flat-square&label=Last%20Commit)](https://github.com/jingyuan9527/stellar)
+
+**技术栈**
+
+[![Vue 3](https://img.shields.io/badge/Vue%203-42b883?style=flat-square&logo=vite&logoColor=white)](https://vuejs.org/)
+[![Vite](https://img.shields.io/badge/Vite-646cff?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
+[![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![Pinia](https://img.shields.io/badge/Pinia-ffd859?style=flat-square&logo=pinia&logoColor=black)](https://pinia.vuejs.org/)
+[![Naive UI](https://img.shields.io/badge/Naive%20UI-18a058?style=flat-square&logo=nuxt&logoColor=white)](https://www.naiveui.com/)
+[![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot%203-6db33f?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
+[![Java 21](https://img.shields.io/badge/Java%2021-007396?style=flat-square&logo=openjdk&logoColor=white)](https://www.oracle.com/java/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169e1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
+[![Redis](https://img.shields.io/badge/Redis-dc382d?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
+[![Docker](https://img.shields.io/badge/Docker-2496ed?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
+[![Nginx](https://img.shields.io/badge/Nginx-009639?style=flat-square&logo=nginx&logoColor=white)](https://nginx.org/)
+
+**贡献统计**
+
+[![GitHub Stats](https://github-readme-stats.vercel.app/api?username=jingyuan9527&show_icons=true&theme=default&locale=cn)](https://github.com/jingyuan9527)
+
+[![活动热力图](https://github-readme-activity-graph.vercel.app/graph?username=jingyuan9527&theme=github-light&height=320)](https://github.com/jingyuan9527)
+
 ## 功能特性
 
 - **落地页 `/home`**：精简门户，hero 简介 + 公开工具导航 + "关于我"入口，登录/游客皆可见。
