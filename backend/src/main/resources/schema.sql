@@ -936,6 +936,7 @@ COMMENT ON COLUMN shop_product.update_time IS '更新时间';
 CREATE INDEX IF NOT EXISTS idx_shop_product_status ON shop_product (status);
 
 -- 卡密钥表（库存池，下单交付时原子取一条未售）
+-- 卡号全局唯一：核销/交付均以 card_no 为对外标识，跨商品重卡会造成核销歧义（LIMIT 1 捡错行）。
 CREATE TABLE IF NOT EXISTS shop_card_key (
     id          BIGSERIAL PRIMARY KEY,
     product_id  BIGINT      NOT NULL,
@@ -943,8 +944,16 @@ CREATE TABLE IF NOT EXISTS shop_card_key (
     status      SMALLINT    NOT NULL DEFAULT 0,
     order_id    BIGINT,
     create_time TIMESTAMP   DEFAULT CURRENT_TIMESTAMP,
-    UNIQUE (product_id, card_no)
+    UNIQUE (card_no)
 );
+-- 旧组合唯一 (product_id, card_no) 迁移为全局唯一：幂等，防既有库带旧约束启动后写入冲突
+ALTER TABLE shop_card_key DROP CONSTRAINT IF EXISTS shop_card_key_product_id_card_no_key;
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'shop_card_key_card_no_key') THEN
+        ALTER TABLE shop_card_key ADD CONSTRAINT shop_card_key_card_no_key UNIQUE (card_no);
+    END IF;
+END $$;
 COMMENT ON TABLE  shop_card_key IS '卡密钥库存池';
 COMMENT ON COLUMN shop_card_key.id IS '主键';
 COMMENT ON COLUMN shop_card_key.product_id IS '商品ID';

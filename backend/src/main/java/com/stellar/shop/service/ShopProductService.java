@@ -148,7 +148,8 @@ public class ShopProductService {
             throw new BusinessException("卡密内容为空");
         }
         // 同批内去重；跨批重复先查库过滤——PG 中事务内语句失败即 abort 整个事务，
-        // 不能靠插入时捕获唯一索引冲突实现"跳过重复"
+        // 不能靠插入时捕获唯一索引冲突实现"跳过重复"。
+        // 查重口径全局（不限商品）：card_no 全局唯一，跨商品导入同卡号会撞唯一约束报错
         Set<String> batchSeen = new HashSet<>();
         List<String> candidates = lines.stream()
                 .map(String::trim)
@@ -156,7 +157,6 @@ public class ShopProductService {
                 .toList();
         Set<String> existing = candidates.isEmpty() ? Set.of() : cardKeyMapper.selectList(
                         new LambdaQueryWrapper<ShopCardKey>()
-                                .eq(ShopCardKey::getProductId, productId)
                                 .in(ShopCardKey::getCardNo, candidates))
                 .stream().map(ShopCardKey::getCardNo).collect(Collectors.toSet());
         int imported = 0;
