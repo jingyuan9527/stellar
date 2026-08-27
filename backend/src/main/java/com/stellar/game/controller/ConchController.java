@@ -55,9 +55,10 @@ public class ConchController {
     }
 
     /**
-     * 按预设 ID 获取音频（公共墙，游客可试听，可长期缓存）。
+     * 按预设 ID 获取音频（公共墙，游客可试听，可长期缓存）。IP 日限 100 次防刷带宽。
      */
     @PublicAccess
+    @RateLimit(daily = 100)
     @GetMapping("/answer/{id}/audio")
     public ResponseEntity<byte[]> answerAudio(@PathVariable Long id) {
         SysFile file = conchService.getAnswerFile(id);

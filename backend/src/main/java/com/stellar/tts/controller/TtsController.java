@@ -3,6 +3,7 @@ package com.stellar.tts.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.common.annotation.RateLimit;
 import com.stellar.tts.dto.AiTtsRequest;
@@ -85,6 +86,7 @@ public class TtsController {
      * 分页查询合成历史（公共墙，游客可读）。
      */
     @PublicAccess
+    @RateLimit(daily = 200)
     @GetMapping("/record/page")
     @Log(title = "合成历史", type = OperationType.QUERY)
     public Result<Page<TtsRecord>> recordPage(@Valid @ModelAttribute TtsRecordQueryDTO query) {
@@ -129,6 +131,7 @@ public class TtsController {
      * <p>按记录的 audio_format 设 Content-Type（Edge=mp3，AI=wav）。
      */
     @PublicAccess
+    @RateLimit(daily = 100)
     @GetMapping("/record/{id}/audio")
     public ResponseEntity<byte[]> recordAudio(@PathVariable Long id) {
         TtsRecord record = ttsRecordService.getAudio(id);
@@ -147,9 +150,10 @@ public class TtsController {
     }
 
     /**
-     * 删除合成记录。
+     * 删除合成记录（admin）：记录含游客（主体为 IP）产物，无法按登录归属校验，仅管理员可删。
      */
     @DeleteMapping("/record/{id}")
+    @AdminOnly
     @Log(title = "合成历史", type = OperationType.DELETE)
     public Result<Void> deleteRecord(@PathVariable Long id) {
         ttsRecordService.deleteById(id);

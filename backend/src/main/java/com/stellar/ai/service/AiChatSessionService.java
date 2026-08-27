@@ -282,7 +282,9 @@ public class AiChatSessionService {
 
         // 3. 先建 emitter 再异步跑检索+流式：客户端连接建立后即可收到检索进度事件，
         //    解决 RAG 检索（embedding+改写+重排+判定）在首 token 前 10s+ 无反馈的问题
-        SseEmitter emitter = aiChatService.createChatEmitter();
+        //    登录路径走工具调用，emitter 超时需覆盖判定+工具执行+二段流全程（8min）
+        boolean useToolPath = isLogin;
+        SseEmitter emitter = aiChatService.createChatEmitter(useToolPath);
         String finalUserMessage = userMessage;
         Long finalModelId = modelId;
         ragExecutor.execute(() -> {

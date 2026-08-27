@@ -167,10 +167,14 @@ public class ShopOrderService {
         log.info("[订单] 买家自助取消 userId={} orderId={}", userId, orderId);
     }
 
-    /** 取消待支付订单（admin）。已交付/已核销订单不可取消。 */
+    /**
+     * 取消待支付订单（admin）。已交付/已核销订单不可取消。
+     * <p>行锁读订单：与 markPaid 并发时串行化，拿到锁后状态已非待支付直接拒绝，
+     * 防「取消读到旧态 PENDING 后覆盖已交付状态」。
+     */
     @Transactional
     public void cancel(Long orderId, Long operatorId) {
-        ShopOrder order = orderMapper.selectById(orderId);
+        ShopOrder order = orderMapper.selectByIdForUpdate(orderId);
         if (order == null) {
             throw new BusinessException("订单不存在");
         }
@@ -210,8 +214,8 @@ public class ShopOrderService {
 
     private ShopOrderVO buildVO(ShopOrder order) {
         ShopProduct product = productMapper.selectById(order.getProductId());
-        String cardNo = order.getCardKeyId() == null ? null
-                : cardKeyMapper.selectById(order.getCardKeyId()).getCardNo();
+        ShopCardKey key = order.getCardKeyId() == null ? null : cardKeyMapper.selectById(order.getCardKeyId());
+        String cardNo = key != null ? key.getCardNo() : null;
         return toVO(order, product, cardNo);
     }
 

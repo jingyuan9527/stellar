@@ -63,6 +63,9 @@ public class AiChatService {
      * 后续 send() 抛 "already completed" 被 isClientDisconnect 误判为客户端断开而静默 return，导致漏计费、漏落历史。 */
     private static final long CHAT_SSE_TIMEOUT = Duration.ofMinutes(5).toMillis();
 
+    /** 工具路径 SSE 超时（毫秒）：工具判定(2min)+工具执行(30s)+二段流(5min)≈7.5min，需覆盖全程，否则 emitter 先超时断开、二段流结果丢失。 */
+    private static final long TOOL_SSE_TIMEOUT = Duration.ofMinutes(8).toMillis();
+
     /** 当前请求主体：登录按账号，游客按 IP（同步阶段解析，避免异步线程无 web 上下文）。 */
     private record Subject(String type, String id) {}
 
@@ -261,11 +264,16 @@ public class AiChatService {
      * 检索进度可经 {@link #sendStatus} 推给前端）。必须在主线程调用（内部解析登录态/客户端 IP）。
      */
     public SseEmitter createChatEmitter() {
-        return createChatEmitter(currentSubject());
+        return createChatEmitter(currentSubject(), false);
     }
 
-    private SseEmitter createChatEmitter(Subject subject) {
-        SseEmitter emitter = new SseEmitter(CHAT_SSE_TIMEOUT);
+    /** 创建聊天 emitter；withToolTimeout=true 时用工具路径超时（覆盖判定+工具执行+二段流全程）。 */
+    public SseEmitter createChatEmitter(boolean withToolTimeout) {
+        return createChatEmitter(currentSubject(), withToolTimeout);
+    }
+
+    private SseEmitter createChatEmitter(Subject subject, boolean withToolTimeout) {
+        SseEmitter emitter = new SseEmitter(withToolTimeout ? TOOL_SSE_TIMEOUT : CHAT_SSE_TIMEOUT);
         registerEmitterLifecycle(emitter, subject.type(), subject.id());
         return emitter;
     }
@@ -285,7 +293,7 @@ public class AiChatService {
     public SseEmitter streamMultiChat(List<Map<String, String>> messages, Long modelId,
                                       Consumer<String> onComplete) {
         Subject subject = currentSubject();
-        SseEmitter emitter = createChatEmitter(subject);
+        SseEmitter emitter = createChatEmitter(subject, false);
         AiResolvedConfig cfg = modelId != null
                 ? aiModelService.resolveConfig(modelId)
                 : aiModelService.resolveDefaultConfig("TEXT");
@@ -483,13 +491,13 @@ public class AiChatService {
      * 发进度事件(generating_image/generating_audio) → 第二次流式(不带 tools 避免无限循环) →
      * 转发流式分片 + done → onComplete(AiChatResult(最终文本, 附件))。
      * <p>仅暴露 tools 给登录用户（调用方保证），游客走 {@link #streamMultiChat} 纯文本。
-     * <p>SseEmitter 超时 5 分钟（图片生成可能 30s + 流式 60s）。
+     * <p>SseEmitter 超时 8 分钟（覆盖工具判定 2min + 工具执行 30s + 二段流 5min 全程）。
      */
     public SseEmitter streamMultiChatWithTools(List<Map<String, Object>> messages, Long modelId,
                                                List<Map<String, Object>> tools, String voice,
                                                Consumer<AiChatResult> onComplete) {
         Subject subject = currentSubject();
-        SseEmitter emitter = createChatEmitter(subject);
+        SseEmitter emitter = createChatEmitter(subject, true);
         AiResolvedConfig cfg = modelId != null
                 ? aiModelService.resolveConfig(modelId)
                 : aiModelService.resolveDefaultConfig("TEXT");

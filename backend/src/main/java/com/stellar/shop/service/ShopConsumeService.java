@@ -62,6 +62,10 @@ public class ShopConsumeService {
         if (order == null) {
             throw new BusinessException("卡密关联订单不存在");
         }
+        // 订单必须已交付才可核销：与 consumeByAdmin 的 PAID 校验对齐，防异常态下核销未交付订单
+        if (order.getStatus() != ShopOrder.STATUS_PAID) {
+            throw new BusinessException("订单尚未交付，无法核销");
+        }
         // 仅卡密所属订单买家本人能兑（防拿他人卡密兑换）
         if (!order.getUserId().equals(userId)) {
             throw new BusinessException("只能兑换自己订单的卡密");

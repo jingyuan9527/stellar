@@ -147,13 +147,22 @@ public class ShopProductService {
         if (lines.isEmpty()) {
             throw new BusinessException("卡密内容为空");
         }
-        // 同批内去重；跨批已存在的卡号靠 (product_id, card_no) 唯一索引兜底
+        // 同批内去重；跨批重复先查库过滤——PG 中事务内语句失败即 abort 整个事务，
+        // 不能靠插入时捕获唯一索引冲突实现"跳过重复"
         Set<String> batchSeen = new HashSet<>();
+        List<String> candidates = lines.stream()
+                .map(String::trim)
+                .filter(l -> !l.isEmpty() && batchSeen.add(l))
+                .toList();
+        Set<String> existing = candidates.isEmpty() ? Set.of() : cardKeyMapper.selectList(
+                        new LambdaQueryWrapper<ShopCardKey>()
+                                .eq(ShopCardKey::getProductId, productId)
+                                .in(ShopCardKey::getCardNo, candidates))
+                .stream().map(ShopCardKey::getCardNo).collect(Collectors.toSet());
         int imported = 0;
-        int skipped = 0;
-        for (String line : lines) {
-            String cardNo = line.trim();
-            if (cardNo.isEmpty() || !batchSeen.add(cardNo)) {
+        int skipped = lines.size() - candidates.size();
+        for (String cardNo : candidates) {
+            if (existing.contains(cardNo)) {
                 skipped++;
                 continue;
             }
@@ -162,13 +171,8 @@ public class ShopProductService {
             key.setCardNo(cardNo);
             key.setStatus(ShopCardKey.STATUS_UNSOLD);
             key.setCreateTime(LocalDateTime.now());
-            try {
-                cardKeyMapper.insert(key);
-                imported++;
-            } catch (Exception e) {
-                // 唯一索引冲突：批内批外重复均跳过（幂等）
-                skipped++;
-            }
+            cardKeyMapper.insert(key);
+            imported++;
         }
         log.info("[卡密导入] productId={} 总行数={} 导入={} 跳过={}", productId, lines.size(), imported, skipped);
         return imported;
@@ -180,7 +184,7 @@ public class ShopProductService {
 
     /**
      * 自动生成卡密：固定 16 位（4-4-4-4 分组），可选前缀。
-     * 同批内确保不重复；跨批已存在靠 (product_id, card_no) 唯一索引兜底。
+     * 同批内确保不重复；跨批已存在在插入前查重跳过（PG 事务内不能靠捕获冲突重试）。
      *
      * @return 成功生成条数
      */
@@ -200,17 +204,17 @@ public class ShopProductService {
             String raw = randomRaw16();
             String cardNo = prefix + formatGrouped(raw);
             if (!batchSeen.add(cardNo)) continue;
+            // 插入前查重：PG 事务内唯一索引冲突会 abort 整个事务，不能靠 catch 重试
+            boolean exists = cardKeyMapper.selectCount(new LambdaQueryWrapper<ShopCardKey>()
+                    .eq(ShopCardKey::getCardNo, cardNo)) > 0;
+            if (exists) continue;
             ShopCardKey key = new ShopCardKey();
             key.setProductId(productId);
             key.setCardNo(cardNo);
             key.setStatus(ShopCardKey.STATUS_UNSOLD);
             key.setCreateTime(LocalDateTime.now());
-            try {
-                cardKeyMapper.insert(key);
-                imported++;
-            } catch (Exception e) {
-                // 唯一索引冲突：跳过重试
-            }
+            cardKeyMapper.insert(key);
+            imported++;
         }
         log.info("[卡密生成] productId={} 期望={} 实际生成={} prefix={}", productId, count, imported, prefix);
         return imported;

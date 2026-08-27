@@ -3,6 +3,7 @@ package com.stellar.system.controller;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
 import com.stellar.common.BusinessException;
+import com.stellar.common.FileConstants;
 import com.stellar.common.Result;
 import com.stellar.common.ResultCode;
 import com.stellar.common.annotation.AdminOnly;
@@ -75,12 +76,14 @@ public class FileController {
                     id, StpUtil.getLoginIdDefaultNull(), entity.getUserId());
             throw new BusinessException(ResultCode.FORBIDDEN);
         }
-        String contentType = entity.getContentType() != null
-                ? entity.getContentType()
-                : "application/octet-stream";
+        // contentType 按扩展名白名单映射，不回显库中历史值（历史行可能存有客户端伪造的 text/html）
+        String contentType = FileConstants.CONTENT_TYPE_BY_EXT
+                .getOrDefault(entity.getExt(), "application/octet-stream");
         return ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_TYPE, contentType)
                 .header(HttpHeaders.CONTENT_LENGTH, String.valueOf(entity.getData().length))
+                // sandbox 禁止 svg/html 内脚本执行，<img> 引用渲染不受影响
+                .header("Content-Security-Policy", "sandbox")
                 // 公开可共享缓存；私有仅浏览器本地缓存，避免代理层泄露
                 .header(HttpHeaders.CACHE_CONTROL, publicReadable ? "public, max-age=604800" : "private, max-age=3600")
                 .body(entity.getData());

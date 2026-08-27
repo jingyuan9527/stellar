@@ -66,6 +66,8 @@ public class MemosService {
     static final String SYNC_LOCK_KEY = "stellar:memos:sync:lock";
     /** 互斥锁兜底 TTL：正常同步完成后主动释放；异常未释放时此处兜底防死锁 */
     private static final Duration SYNC_LOCK_TTL = Duration.ofMinutes(30);
+    /** Webhook 处理用同一把锁（与全量拉取互斥），TTL 短：单条 upsert 正常 <1s，2min 兜底足够 */
+    private static final Duration WEBHOOK_LOCK_TTL = Duration.ofMinutes(2);
 
     /** 同步触发方式 / 状态 */
     static final String SYNC_TRIGGER_SCHEDULED = "scheduled";
@@ -167,6 +169,12 @@ public class MemosService {
             log.info("[备忘同步] Webhook 重复投递已忽略 id={}", webhookId);
             return Map.of("status", "duplicate");
         }
+        // 与全量拉取共用同一把锁：防 webhook 与 doRecordedPull 并发写同一 uid 行互相覆盖
+        // 抢锁失败降级返回 busy，Memos 侧会重试投递；Redis 故障时放行（锁非正确性依赖）
+        if (!redisMutex.tryAcquire(SYNC_LOCK_KEY, WEBHOOK_LOCK_TTL)) {
+            log.warn("[备忘同步] Webhook 与全量拉取并发，降级返回 busy id={}", webhookId);
+            return Map.of("status", "busy");
+        }
         try {
             JsonNode body = objectMapper.readTree(rawBody);
             String activityType = body.path("activityType").asText("");
@@ -190,6 +198,8 @@ public class MemosService {
         } catch (Exception e) {
             log.error("[备忘同步] Webhook payload 解析失败 id={}: {}", webhookId, e.getMessage(), e);
             throw new BusinessException("Webhook payload 解析失败");
+        } finally {
+            redisMutex.release(SYNC_LOCK_KEY);
         }
     }
 

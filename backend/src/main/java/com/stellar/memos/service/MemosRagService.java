@@ -130,14 +130,21 @@ public class MemosRagService {
                 }
             }
             invalidateCache();
-            sysSettingService.set(KEY_LAST_REBUILD, LocalDateTime.now().toString(),
-                    "备忘RAG上次全量重建时间");
+            // 仅在有成功批次时刷新重建时间——全败时 embedding 全空，状态页不应假显示"已重建"
+            if (success > 0) {
+                sysSettingService.set(KEY_LAST_REBUILD, LocalDateTime.now().toString(),
+                        "备忘RAG上次全量重建时间");
+            }
             log.info("[备忘RAG] 重建索引完成 total={} success={} failed={} 耗时={}ms",
                     notes.size(), success, failed, System.currentTimeMillis() - start);
             MemosJobResultVO vo = new MemosJobResultVO();
             vo.setProcessed(notes.size());
             vo.setSuccess(success);
             vo.setFailed(failed);
+            if (success == 0) {
+                // 全部批次失败：embedding 仍为空，抛出明确错误而非静默"成功"
+                throw new BusinessException("重建索引失败：全部批次向量化失败，请检查 embedding 服务配置");
+            }
             return vo;
         } finally {
             rebuildLock.set(false);

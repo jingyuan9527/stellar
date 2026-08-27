@@ -75,7 +75,8 @@ public class FileService {
         SysFile entity = new SysFile();
         entity.setOriginalName(original);
         entity.setExt(ext);
-        entity.setContentType(file.getContentType());
+        // contentType 由扩展名白名单映射得出，不采信客户端声明（防 text/html 借同源回显实现存储型 XSS）
+        entity.setContentType(FileConstants.CONTENT_TYPE_BY_EXT.get(ext));
         entity.setSize(file.getSize());
         try {
             entity.setData(file.getBytes());
