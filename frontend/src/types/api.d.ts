@@ -453,6 +453,20 @@ export interface RagEvalCase {
   updateTime: string
 }
 
+/** RAG 评估候选用例（自动采集待确认：从被点赞且带引用的回答生成，确认后转入 RagEvalCase） */
+export interface RagEvalCaseDraft {
+  id: number
+  query: string
+  /** 推断关联知识库 (期望来源同属一个 KB 时自动填，否则空待人工确认) */
+  kbId: number | null
+  /** 期望命中的来源key(JSON数组文本, 由回答 rag_refs 转换) */
+  expectedSources: string
+  note: string | null
+  /** 来源 assistant 消息ID（去重用） */
+  sourceMessageId: number
+  createTime: string
+}
+
 /** RAG 跑分结果明细（某条 case） */
 export interface RagEvalDetail {
   caseId: number

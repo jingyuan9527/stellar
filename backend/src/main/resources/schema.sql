@@ -760,6 +760,24 @@ COMMENT ON COLUMN rag_eval_case.kb_id IS '关联知识库ID(可空,空=仅备忘
 COMMENT ON COLUMN rag_eval_case.expected_sources IS '期望命中的来源key(JSON数组文本, 如 ["memos:12","kb:3"])';
 COMMENT ON COLUMN rag_eval_case.note IS '备注(为什么期望这些来源/问题背景)';
 
+-- AI RAG 评估候选用例（自动采集待确认：从"被点赞且带 RAG 引用"的回答生成，勾选确认后转入 rag_eval_case）
+CREATE TABLE IF NOT EXISTS rag_eval_case_draft (
+    id                BIGSERIAL PRIMARY KEY,
+    query             TEXT NOT NULL,
+    kb_id             BIGINT,
+    expected_sources  TEXT NOT NULL,
+    note              VARCHAR(500),
+    source_message_id BIGINT NOT NULL,
+    create_time       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  rag_eval_case_draft IS 'AI RAG 评估候选用例(自动采集待确认, 确认后转 rag_eval_case)';
+COMMENT ON COLUMN rag_eval_case_draft.query IS '用户问题(取自该回答对应的最近一条 user 消息)';
+COMMENT ON COLUMN rag_eval_case_draft.kb_id IS '推断关联知识库ID(期望来源全为同一 KB 的 chunk 时自动填, 否则空待人工确认)';
+COMMENT ON COLUMN rag_eval_case_draft.expected_sources IS '期望命中的来源key(JSON数组文本, 由该回答 rag_refs 转换)';
+COMMENT ON COLUMN rag_eval_case_draft.note IS '备注(自动采集来源说明)';
+COMMENT ON COLUMN rag_eval_case_draft.source_message_id IS '来源 assistant 消息ID(去重用, 引用 ai_chat_message.id)';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_rag_eval_case_draft_msg ON rag_eval_case_draft (source_message_id);
+
 -- AI RAG 跑分结果（一次 run 对每个 case 记一条，供回归对比防改坏）
 CREATE TABLE IF NOT EXISTS rag_eval_result (
     id          BIGSERIAL PRIMARY KEY,

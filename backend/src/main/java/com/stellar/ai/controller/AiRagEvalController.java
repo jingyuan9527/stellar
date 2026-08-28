@@ -6,6 +6,7 @@ import com.stellar.common.Result;
 import com.stellar.common.annotation.AdminOnly;
 import com.stellar.ai.dto.RagEvalCaseDTO;
 import com.stellar.ai.entity.RagEvalCase;
+import com.stellar.ai.entity.RagEvalCaseDraft;
 import com.stellar.ai.entity.RagEvalResult;
 import com.stellar.ai.service.RagEvalService;
 import com.stellar.ai.vo.RagEvalRunVO;
@@ -25,6 +26,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * RAG 数据飞轮（仅管理员）：评估集 CRUD（golden set）、离线跑分（纯检索 recall@k）、
@@ -96,6 +98,44 @@ public class AiRagEvalController {
     @Log(title = "RAG评估", type = OperationType.QUERY)
     public Result<List<String>> recentRuns(@RequestParam(defaultValue = "20") int limit) {
         return Result.success(ragEvalService.listRecentRuns(limit));
+    }
+
+    /**
+     * 一键采集候选用例（数据飞轮）：把"被点赞且带 RAG 引用"的回答生成候选草稿，待人工确认。
+     */
+    @PostMapping("/draft/collect")
+    @AdminOnly
+    @Log(title = "RAG评估", type = OperationType.OTHER)
+    public Result<Integer> collectDrafts() {
+        return Result.success(ragEvalService.collectDrafts());
+    }
+
+    /** 候选用例分页（确认/删除前先看采集到了什么）。 */
+    @GetMapping("/draft")
+    @AdminOnly
+    @Log(title = "RAG评估", type = OperationType.QUERY)
+    public Result<Page<RagEvalCaseDraft>> pageDrafts(
+            @RequestParam(defaultValue = "1") int pageNum,
+            @RequestParam(defaultValue = "10") int pageSize) {
+        return Result.success(ragEvalService.pageDrafts(pageNum, pageSize));
+    }
+
+    /** 删除单条候选草稿（误采集/低质量清理）。 */
+    @DeleteMapping("/draft/{id}")
+    @AdminOnly
+    @Log(title = "RAG评估", type = OperationType.DELETE)
+    public Result<Void> deleteDraft(@PathVariable Long id) {
+        ragEvalService.deleteDraft(id);
+        return Result.success();
+    }
+
+    /** 批量确认入库：草稿复制为正式评估用例并删除草稿。body: {"ids":[1,2,3]} */
+    @PostMapping("/draft/confirm")
+    @AdminOnly
+    @Log(title = "RAG评估", type = OperationType.INSERT)
+    public Result<Integer> confirmDrafts(@RequestBody Map<String, List<Long>> body) {
+        List<Long> ids = body == null ? null : body.get("ids");
+        return Result.success(ragEvalService.confirmDrafts(ids));
     }
 
     /**
