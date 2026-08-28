@@ -1,13 +1,15 @@
 package com.stellar.ai.service;
 
 import cn.dev33.satoken.stp.StpUtil;
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.ai.dto.ChatRequest;
+import com.stellar.ai.langchain4j.LlmModelFactory;
 import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.ExternalCallLogger;
+import com.sun.net.httpserver.HttpServer;
 import com.stellar.test.ReflectUtil;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -15,24 +17,23 @@ import org.mockito.ArgumentCaptor;
 import java.io.IOException;
 import java.lang.reflect.Method;
 import java.net.InetAddress;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
 /**
- * AiChatService 单元测试：覆盖确定性同步路径与纯逻辑 helper。
- * <p>已覆盖：{@code chatCompletion} 同步非流式（成功-usage / 成功-估算 / 非200 / 按 modelId 委托）、
- * {@code currentSubject} 登录态、{@code resolveConfig} 三分支（自带key / modelId / 默认）、
- * {@code chatCompletionsUrl} 两分支、{@code parseUsage}、{@code estimateTokens}、
- * {@code truncate}、{@code isClientDisconnect}、{@code recordTokenUsageForMessages}。
- * <p>未覆盖（刻意）：doStreamChat* / doStreamChatWithTools / executeToolAndContinue 等异步 SSE 编排，
- * 属非确定性且边际价值低（不定时轮询/长连接已另有集成验证）。
+ * AiChatService 单元测试：确定性同步路径与纯逻辑 helper。
+ * <p>传输走真实 langchain4j（{@link LlmModelFactory}）+ 本地 {@link HttpServer} 桩，
+ * 不依赖 mock HTTP；覆盖 chatCompletion（成功-usage / 成功-估算 / 非200 / 按 modelId 委托）、
+ * currentSubject、resolveConfig 三分支、displayChatUrl、truncate、isClientDisconnect、估算。
+ * parseUsage 已迁 {@link com.stellar.ai.langchain4j.AiToolMapperTest}。
  */
 class AiChatServiceTest {
 
@@ -42,10 +43,13 @@ class AiChatServiceTest {
     private AiTaskService aiTaskService;
     private AiChatToolService aiChatToolService;
     private ExternalCallLogger externalCallLogger;
-    private HttpClient mockHttpClient;
-    private com.stellar.ai.protocol.OpenAiHttpChatClient llmClient;
-    private AiChatService service;
     private AiUsageRecorder aiUsageRecorder;
+    private LlmModelFactory modelFactory;
+    private AiChatService service;
+
+    private HttpServer server;
+    private final AtomicInteger serverStatus = new AtomicInteger(200);
+    private final AtomicReference<String> serverBody = new AtomicReference<>("{}");
 
     @BeforeEach
     void setUp() throws Exception {
@@ -56,20 +60,46 @@ class AiChatServiceTest {
         aiChatToolService = mock(AiChatToolService.class);
         externalCallLogger = mock(ExternalCallLogger.class);
         aiUsageRecorder = new AiUsageRecorder(sysAiUsageService, aiTaskService);
-        llmClient = new com.stellar.ai.protocol.OpenAiHttpChatClient(objectMapper);
+        modelFactory = new LlmModelFactory();
         service = new AiChatService(aiModelService, objectMapper, aiUsageRecorder,
-                aiChatToolService, externalCallLogger, llmClient);
-        mockHttpClient = mock(HttpClient.class);
-        ReflectUtil.setFinalField(llmClient, "httpClient", mockHttpClient);
+                aiChatToolService, externalCallLogger, modelFactory);
+
+        // 本地 HTTP 桩：langchain4j 真实走 JDK HttpClient 到这里，路径 /v1/chat/completions
+        server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            byte[] bytes = serverBody.get().getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(serverStatus.get(), bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void tearDown() {
+        server.stop(0);
+    }
+
+    /** 指向本地桩的 TEXT 配置。 */
+    private AiResolvedConfig localConfig(Long modelId, Long providerId, String model) {
+        return new AiResolvedConfig(modelId, providerId, "http://127.0.0.1:" + server.getAddress().getPort(),
+                "k", model, "TEXT");
+    }
+
+    private void stub(int status, String body) {
+        serverStatus.set(status);
+        serverBody.set(body);
     }
 
     // ===== 同步非流式 chatCompletion =====
 
     @Test
     void chatCompletion_成功_返回内容并记usage() throws Exception {
-        AiResolvedConfig cfg = new AiResolvedConfig(null, 9L, "https://api.openai.com", "k", "gpt-4", "TEXT");
+        AiResolvedConfig cfg = localConfig(null, 9L, "gpt-4");
         when(aiModelService.resolveDefaultConfig("TEXT")).thenReturn(cfg);
-        stubSend(200, "{\"choices\":[{\"message\":{\"content\":\"你好\"}}],"
+        stub(200, "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"gpt-4\","
+                + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"你好\"},"
+                + "\"finish_reason\":\"stop\"}],"
                 + "\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}");
 
         try (var stp = mockStatic(StpUtil.class)) {
@@ -88,10 +118,12 @@ class AiChatServiceTest {
 
     @Test
     void chatCompletion_无usage_走估算() throws Exception {
-        AiResolvedConfig cfg = new AiResolvedConfig(null, 9L, "https://api.openai.com", "k", "gpt-4", "TEXT");
+        AiResolvedConfig cfg = localConfig(null, 9L, "gpt-4");
         when(aiModelService.resolveDefaultConfig("TEXT")).thenReturn(cfg);
-        // 无 usage 节点 → 走 estimateTokens 兜底
-        stubSend(200, "{\"choices\":[{\"message\":{\"content\":\"你好\"}}]}");
+        // 无 usage → 走 estimateTokens 兜底
+        stub(200, "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"gpt-4\","
+                + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"你好\"},"
+                + "\"finish_reason\":\"stop\"}]}");
 
         try (var stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::isLogin).thenReturn(true);
@@ -105,32 +137,33 @@ class AiChatServiceTest {
             verify(sysAiUsageService).record(eq("account"), eq("42"), eq(9L), eq("gpt-4"), eq("TEXT"),
                     anyInt(), anyInt(), totalCap.capture(), sourceCap.capture());
             assertEquals("estimate", sourceCap.getValue());
-            // prompt "hello world"=10 拉丁→ceil(10/4)=3；result "你好"=2 CJK→ceil(2/1.5)=2；total=5
+            // prompt "hello world" 拉丁→ceil(10/4)=3；result "你好" CJK→ceil(2/1.5)=2；total=5
             assertEquals(5, totalCap.getValue().intValue());
         }
     }
 
     @Test
-    void chatCompletion_非200_抛BusinessException() throws Exception {
-        AiResolvedConfig cfg = new AiResolvedConfig(null, 9L, "https://api.openai.com", "k", "gpt-4", "TEXT");
+    void chatCompletion_非200_抛BusinessException_不落历史() throws Exception {
+        AiResolvedConfig cfg = localConfig(null, 9L, "gpt-4");
         when(aiModelService.resolveDefaultConfig("TEXT")).thenReturn(cfg);
-        stubSend(500, "{\"error\":\"boom\"}");
+        stub(500, "{\"error\":{\"message\":\"boom\"}}");
 
         try (var stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::isLogin).thenReturn(true);
             stp.when(() -> StpUtil.getLoginIdAsString()).thenReturn("42");
 
             assertThrows(BusinessException.class, () -> service.chatCompletion("hi"));
-            // 失败路径记 failure 日志（mock 无副作用），不落历史（aiTaskService 未调用）
             verify(aiTaskService, never()).record(any());
         }
     }
 
     @Test
     void chatCompletion_带modelId_委托resolveConfig() throws Exception {
-        AiResolvedConfig cfg = new AiResolvedConfig(7L, 2L, "https://p.com", "k", "gpt-4o", "TEXT");
+        AiResolvedConfig cfg = localConfig(7L, 2L, "gpt-4o");
         when(aiModelService.resolveConfig(7L)).thenReturn(cfg);
-        stubSend(200, "{\"choices\":[{\"message\":{\"content\":\"ok\"}}]}");
+        stub(200, "{\"id\":\"c\",\"object\":\"chat.completion\",\"created\":1,\"model\":\"gpt-4o\","
+                + "\"choices\":[{\"index\":0,\"message\":{\"role\":\"assistant\",\"content\":\"ok\"},"
+                + "\"finish_reason\":\"stop\"}]}");
 
         try (var stp = mockStatic(StpUtil.class)) {
             stp.when(StpUtil::isLogin).thenReturn(true);
@@ -205,40 +238,17 @@ class AiChatServiceTest {
         verify(aiModelService).resolveDefaultConfig("TEXT");
     }
 
-    // ===== chatCompletionsUrl 两分支（OpenAiHttpChatClient）=====
+    // ===== displayChatUrl（旧 OpenAiHttpChatClient.chatCompletionsUrl 对应物）=====
 
     @Test
-    void chatCompletionsUrl_有providerId_去尾斜杠() {
+    void displayChatUrl_去尾斜杠拼v1路径() throws Exception {
+        Method m = AiChatService.class.getDeclaredMethod("displayChatUrl", AiResolvedConfig.class);
+        m.setAccessible(true);
         AiResolvedConfig cfg = new AiResolvedConfig(1L, 1L, "https://api.openai.com/", "k", "gpt", "TEXT");
-        assertEquals("https://api.openai.com/v1/chat/completions", llmClient.chatCompletionsUrl(cfg));
-    }
+        assertEquals("https://api.openai.com/v1/chat/completions", m.invoke(null, cfg));
 
-    @Test
-    void chatCompletionsUrl_无providerId_自定义endpoint() throws Exception {
-        InetAddress publicIp = InetAddress.getByAddress("example.com", new byte[]{8, 8, 8, 8});
-        try (var inet = mockStatic(InetAddress.class)) {
-            inet.when(() -> InetAddress.getAllByName("example.com"))
-                    .thenReturn(new InetAddress[]{publicIp});
-
-            AiResolvedConfig cfg = new AiResolvedConfig(null, null, "https://example.com/", "k", "m", "TEXT");
-            assertEquals("https://example.com/v1/chat/completions", llmClient.chatCompletionsUrl(cfg));
-        }
-    }
-
-    // ===== parseUsage（OpenAiHttpChatClient）=====
-
-    @Test
-    void parseUsage_空节点返回null() throws Exception {
-        assertNull(llmClient.parseUsage(null));
-        JsonNode missing = objectMapper.readTree("{}").path("usage");
-        assertNull(llmClient.parseUsage(missing));
-    }
-
-    @Test
-    void parseUsage_有total_tokens返回数组() throws Exception {
-        JsonNode node = objectMapper.readTree(
-                "{\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}").path("usage");
-        assertArrayEquals(new int[]{1, 2, 3}, llmClient.parseUsage(node));
+        AiResolvedConfig withV1 = new AiResolvedConfig(2L, 1L, "https://x.com/v1", "k", "m", "TEXT");
+        assertEquals("https://x.com/v1/chat/completions", m.invoke(null, withV1));
     }
 
     // ===== estimateTokens（AiUsageRecorder）=====
@@ -316,12 +326,5 @@ class AiChatServiceTest {
         Method m = AiChatService.class.getDeclaredMethod(method, types);
         m.setAccessible(true);
         return m.invoke(service, args);
-    }
-
-    private void stubSend(int status, String body) throws Exception {
-        HttpResponse<String> resp = mock(HttpResponse.class);
-        when(resp.statusCode()).thenReturn(status);
-        when(resp.body()).thenReturn(body);
-        doReturn(resp).when(mockHttpClient).send(any(), any());
     }
 }

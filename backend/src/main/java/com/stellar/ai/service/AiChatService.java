@@ -3,12 +3,26 @@ package com.stellar.ai.service;
 import cn.dev33.satoken.stp.StpUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.stellar.common.BusinessException;
 import com.stellar.ai.dto.ChatRequest;
+import com.stellar.ai.langchain4j.AiToolMapper;
+import com.stellar.ai.langchain4j.LlmModelFactory;
 import com.stellar.infra.WebUtils;
 import com.stellar.ai.vo.AiChatResult;
 import com.stellar.ai.vo.AiResolvedConfig;
 import com.stellar.ai.vo.ToolResult;
+import dev.langchain4j.agent.tool.ToolExecutionRequest;
+import dev.langchain4j.agent.tool.ToolSpecification;
+import dev.langchain4j.data.message.AiMessage;
+import dev.langchain4j.data.message.ChatMessage;
+import dev.langchain4j.data.message.UserMessage;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.chat.StreamingChatModel;
+import dev.langchain4j.model.chat.request.ToolChoice;
+import dev.langchain4j.model.chat.response.ChatResponse;
+import dev.langchain4j.model.chat.response.StreamingChatResponseHandler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.MediaType;
@@ -16,33 +30,30 @@ import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
-import java.io.InputStream;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
 import com.stellar.infra.ExternalCallLogger;
 import com.stellar.infra.SafeUrlValidator;
-import com.stellar.ai.protocol.LlmChatClient;
 import jakarta.annotation.Resource;
 
 /**
  * AI 聊天服务：流式（SseEmitter）+ 非流式，按 modelId 解析供应商配置发起请求。
  * <p>配置解析优先级：用户自带 key（endpoint+apiKey+model）> modelId > TEXT 默认模型。
- * 请求加 stream_options.include_usage 以获取 token 用量；LLM 不返回则字符估算兜底。
- * 每次调用记录 token 消费（主体：登录按账号，游客按 IP）。
+ * 传输层走 langchain4j（{@link LlmModelFactory} 动态构建/缓存模型实例），外部仍收 OpenAI 形状消息；
+ * 边界转换在 {@link AiToolMapper}。每次调用记录 token 消费（主体：登录按账号，游客按 IP）。
  * <p>关注点拆分：本类只做编排（配置解析/SSE 生命周期/流式循环/工具二段流）；
- * token 计费与历史落库在 {@link AiUsageRecorder}，SSE 写通道在 {@link SseEmitterChannel}，
- * 传输层（URL 拼接/HTTP 发送/流解析）在此，待 A7 协议抽象。
- * <p>三条流式管线（单prompt/多轮/工具后二段）共用 {@link #executeStreamPipeline} 模板，
+ * token 计费与历史落库在 {@link AiUsageRecorder}，SSE 写通道在 {@link SseEmitterChannel}。
+ * <p>三条流式管线（单prompt/多轮/工具后二段）共用 {@link #runStream} 模板，
  * 变体动作（计费/落历史/完成回调/失败收尾）经 {@link StreamFlow} 钩子注入。
+ * <p>行为差异（相对旧手写 HTTP 层）：客户端断开后不再主动中断上游流，仅停止转发并
+ * 跳过计费/落库（langchain4j 流式回调无取消句柄）；其余语义对齐。
  */
 @Slf4j
 @Service
@@ -54,7 +65,7 @@ public class AiChatService {
     private final AiUsageRecorder aiUsageRecorder;
     private final AiChatToolService aiChatToolService;
     private final ExternalCallLogger externalCallLogger;
-    private final LlmChatClient llmClient;
+    private final LlmModelFactory modelFactory;
 
     @Resource(name = "aiToolExecutor")
     private Executor aiToolExecutor;
@@ -68,6 +79,10 @@ public class AiChatService {
 
     /** 当前请求主体：登录按账号，游客按 IP（同步阶段解析，避免异步线程无 web 上下文）。 */
     private record Subject(String type, String id) {}
+
+    /** 流式结果：累积完整文本 + 用量 + 是否来自 LLM usage（无总 token 视为估算兜底）。 */
+    record ChatStreamReply(String content, int[] usage, boolean hasUsage) {
+    }
 
     /**
      * 流式聊天（按 ChatRequest 解析配置）。
@@ -118,7 +133,7 @@ public class AiChatService {
     }
 
     private SseEmitter doStreamChat(AiResolvedConfig cfg, String prompt) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
         Subject subject = currentSubject();
 
@@ -126,17 +141,11 @@ public class AiChatService {
         registerEmitterLifecycle(emitter, subject.type(), subject.id());
 
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", List.of(Map.of("role", "user", "content", prompt)));
-            body.put("stream", true);
-            // 请求 LLM 在流式末帧返回 usage（OpenAI 兼容）
-            body.put("stream_options", Map.of("include_usage", true));
-            HttpRequest httpRequest = llmClient.buildRequest(cfg, body, Duration.ofMinutes(5));
-
             log.info("AI 流式请求: model={}, type={}, providerId={}, promptLen={}, subject={}:{}",
                     model, cfg.modelType(), cfg.providerId(), prompt.length(), subject.type(), subject.id());
 
+            var reqBuilder = dev.langchain4j.model.chat.request.ChatRequest.builder()
+                    .messages(List.of(UserMessage.from(prompt)));
             // 历史落库用：请求时刻、供应商/模型（lambda 内 final 捕获）
             final LocalDateTime requestTime = LocalDateTime.now();
             final long requestTimeMillis = System.currentTimeMillis();
@@ -147,10 +156,10 @@ public class AiChatService {
             final String callParams = "model=" + finalModel + ", providerId=" + providerId
                     + ", promptLen=" + prompt.length() + ", subject=" + operator;
 
-            executeStreamPipeline(emitter, httpRequest, cfg, "LLM流式", url, callParams,
+            runStream(emitter, cfg, reqBuilder.build(), "LLM流式", url, callParams,
                     requestTimeMillis, operator, new StreamFlow() {
                         @Override
-                        public void onSuccess(LlmChatClient.ChatStreamReply sr) {
+                        public void onSuccess(ChatStreamReply sr) {
                             aiUsageRecorder.recordTokenUsage(cfg, finalModel, prompt, sr.content(),
                                     sr.hasUsage(), sr.usage(), subject.type(), subject.id());
                             aiUsageRecorder.recordHistory(recorded, subject.type(), subject.id(), providerId, finalModel,
@@ -172,14 +181,14 @@ public class AiChatService {
         } catch (Exception e) {
             // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
             log.error("构建 AI 流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
-            throw new BusinessException("构建 AI 请求失败: " + e.getMessage());
+            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
         }
 
         return emitter;
     }
 
     private String doChatCompletion(AiResolvedConfig cfg, String prompt) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
         Subject subject = currentSubject();
         long start = System.currentTimeMillis();
@@ -187,28 +196,17 @@ public class AiChatService {
                 + ", promptLen=" + prompt.length() + ", subject=" + subject.type() + ":" + subject.id();
 
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", List.of(Map.of("role", "user", "content", prompt)));
-            body.put("stream", false);
-            // 海螺只需短 JSON（top-3 id），限制输出加速生成；低温更确定
-            body.put("max_tokens", 100);
-            body.put("temperature", 0.3);
-            HttpRequest httpRequest = llmClient.buildRequest(cfg, body, Duration.ofMinutes(2));
-
             log.info("AI 非流式请求: model={}, type={}, providerId={}, promptLen={}, subject={}:{}",
                     model, cfg.modelType(), cfg.providerId(), prompt.length(), subject.type(), subject.id());
 
-            HttpResponse<String> response = llmClient.send(httpRequest,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != 200) {
-                throw new BusinessException("LLM 返回错误: HTTP " + response.statusCode());
-            }
-
-            JsonNode json = objectMapper.readTree(response.body());
-            String content = json.path("choices").path(0)
-                    .path("message").path("content").asText("");
-            int[] usage = llmClient.parseUsage(json.path("usage"));
+            // 海螺只需短 JSON（top-3 id），限制输出加速生成；低温更确定
+            ChatResponse response = modelFactory.chatModel(cfg).chat(dev.langchain4j.model.chat.request.ChatRequest.builder()
+                    .messages(List.of(UserMessage.from(prompt)))
+                    .maxOutputTokens(100)
+                    .temperature(0.3)
+                    .build());
+            String content = aiText(response);
+            int[] usage = AiToolMapper.toUsage(response.tokenUsage());
             aiUsageRecorder.recordTokenUsage(cfg, model, prompt, content, usage != null, usage,
                     subject.type(), subject.id());
 
@@ -225,7 +223,7 @@ public class AiChatService {
         } catch (Exception e) {
             externalCallLogger.failure("LLM非流式", url, callParams, e.getMessage(),
                     System.currentTimeMillis() - start);
-            log.error("AI 非流式调用失败: {}", e.getMessage(), e);
+            log.error("AI 非流式调用失败: {}", truncate(e.getMessage(), 300), e);
             throw new BusinessException("AI 调用失败: " + e.getMessage());
         }
     }
@@ -255,10 +253,6 @@ public class AiChatService {
         return streamMultiChat(messages, modelId, null);
     }
 
-    /**
-     * 多轮流式聊天（带完成回调）。流式成功结束时回调 onComplete(完整文本)，供调用方落消息表。
-     * <p>回调异常被吞掉，不影响流式主流程。
-     */
     /**
      * 创建聊天 SSE emitter（供 {@link AiChatSessionService} 在 RAG 检索前先建好连接，
      * 检索进度可经 {@link #sendStatus} 推给前端）。必须在主线程调用（内部解析登录态/客户端 IP）。
@@ -325,16 +319,10 @@ public class AiChatService {
 
     private SseEmitter doStreamChatMulti(SseEmitter emitter, List<Map<String, String>> messages,
                                          AiResolvedConfig cfg, Consumer<String> onComplete, Subject subject) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", messages);
-            body.put("stream", true);
-            body.put("stream_options", Map.of("include_usage", true));
-            HttpRequest httpRequest = llmClient.buildRequest(cfg, body, Duration.ofMinutes(5));
-
+            List<ChatMessage> chatMessages = AiToolMapper.toChatMessagesString(messages);
             log.info("AI 多轮流式: model={}, msgCount={}, subject={}:{}", model, messages.size(), subject.type(), subject.id());
 
             long requestTimeMillis = System.currentTimeMillis();
@@ -342,10 +330,10 @@ public class AiChatService {
             String callParams = "model=" + model + ", providerId=" + cfg.providerId()
                     + ", msgCount=" + messages.size() + ", subject=" + operator;
 
-            executeStreamPipeline(emitter, httpRequest, cfg, "LLM多轮流式", url, callParams,
+            runStream(emitter, cfg, dev.langchain4j.model.chat.request.ChatRequest.builder().messages(chatMessages).build(), "LLM多轮流式", url, callParams,
                     requestTimeMillis, operator, new StreamFlow() {
                         @Override
-                        public void onSuccess(LlmChatClient.ChatStreamReply sr) {
+                        public void onSuccess(ChatStreamReply sr) {
                             aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
                                     sr.hasUsage(), sr.usage(), subject.type(), subject.id());
                             if (onComplete != null) {
@@ -370,34 +358,26 @@ public class AiChatService {
         } catch (Exception e) {
             // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
             log.error("构建 AI 多轮流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
-            throw new BusinessException("构建 AI 请求失败: " + e.getMessage());
+            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
         }
         return emitter;
     }
 
     private String doChatCompletionMessages(List<Map<String, String>> messages, AiResolvedConfig cfg) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
         Subject subject = currentSubject();
         long start = System.currentTimeMillis();
         String callParams = "model=" + model + ", providerId=" + cfg.providerId()
                 + ", msgCount=" + messages.size() + ", subject=" + subject.type() + ":" + subject.id();
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", messages);
-            body.put("stream", false);
-            HttpRequest httpRequest = llmClient.buildRequest(cfg, body, Duration.ofMinutes(5));
-
             log.info("AI 非流式多消息: model={}, msgCount={}, subject={}:{}", model, messages.size(), subject.type(), subject.id());
-            HttpResponse<String> response = llmClient.send(httpRequest,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != 200) {
-                throw new BusinessException("LLM 返回错误: HTTP " + response.statusCode());
-            }
-            JsonNode json = objectMapper.readTree(response.body());
-            String content = json.path("choices").path(0).path("message").path("content").asText("");
-            int[] usage = llmClient.parseUsage(json.path("usage"));
+
+            ChatResponse response = modelFactory.chatModel(cfg).chat(dev.langchain4j.model.chat.request.ChatRequest.builder()
+                    .messages(AiToolMapper.toChatMessagesString(messages))
+                    .build());
+            String content = aiText(response);
+            int[] usage = AiToolMapper.toUsage(response.tokenUsage());
             aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, content, usage != null, usage,
                     subject.type(), subject.id());
             externalCallLogger.success("LLM非流式多消息", url, callParams + ", resultLen=" + content.length(),
@@ -412,7 +392,7 @@ public class AiChatService {
         } catch (Exception e) {
             externalCallLogger.failure("LLM非流式多消息", url, callParams, e.getMessage(),
                     System.currentTimeMillis() - start);
-            log.error("AI 非流式多消息调用失败: {}", e.getMessage(), e);
+            log.error("AI 非流式多消息调用失败: {}", truncate(e.getMessage(), 300), e);
             throw new BusinessException("AI 调用失败: " + e.getMessage());
         }
     }
@@ -421,8 +401,8 @@ public class AiChatService {
 
     /**
      * 非流式多消息 + tools（function calling 判定用）。
-     * <p>请求体加 tools + tool_choice=auto，返回完整响应 JsonNode，由调用方解析 choices[0].message.tool_calls。
-     * 不限制 max_tokens（让 LLM 自由决定是否调工具）。
+     * <p>返回 OpenAI 形状完整响应 JsonNode（choices[0].message 含 content 与 tool_calls），
+     * 由调用方解析。langchain4j 工具调用结果在此还原为 OpenAI 形状，保证 Agent 循环契约不变。
      */
     public JsonNode chatCompletionWithTools(List<Map<String, Object>> messages,
                                             List<Map<String, Object>> tools, Long modelId) {
@@ -434,7 +414,7 @@ public class AiChatService {
 
     private JsonNode doChatCompletionWithTools(List<Map<String, Object>> messages,
                                                List<Map<String, Object>> tools, AiResolvedConfig cfg) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
         Subject subject = currentSubject();
         long start = System.currentTimeMillis();
@@ -442,35 +422,33 @@ public class AiChatService {
                 + ", msgCount=" + messages.size() + ", tools=" + (tools != null ? tools.size() : 0)
                 + ", subject=" + subject.type() + ":" + subject.id();
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", messages);
-            body.put("stream", false);
-            if (tools != null && !tools.isEmpty()) {
-                body.put("tools", tools);
-                body.put("tool_choice", "auto");
+            var reqBuilder = dev.langchain4j.model.chat.request.ChatRequest.builder()
+                    .messages(AiToolMapper.toChatMessages(messages));
+            List<ToolSpecification> specs = AiToolMapper.toToolSpecifications(tools);
+            if (!specs.isEmpty()) {
+                reqBuilder.toolSpecifications(specs).toolChoice(ToolChoice.AUTO);
             }
-            HttpRequest httpRequest = llmClient.buildRequest(cfg, body, Duration.ofMinutes(2));
-
             log.info("AI 工具判定(非流式): model={}, msgCount={}, tools={}, subject={}:{}",
                     model, messages.size(), tools != null ? tools.size() : 0, subject.type(), subject.id());
 
-            HttpResponse<String> response = llmClient.send(httpRequest,
-                    HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != 200) {
-                // 上游错误体可能含用户内容，截断后记录，避免日志泄露
-                log.error("AI 工具判定上游错误: HTTP {} body={}", response.statusCode(), truncate(response.body(), 200));
-                throw new BusinessException("LLM 返回错误: HTTP " + response.statusCode());
-            }
-            JsonNode json = objectMapper.readTree(response.body());
-            JsonNode msgNode = json.path("choices").path(0).path("message");
-            int[] usage = llmClient.parseUsage(json.path("usage"));
-            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, msgNode.path("content").asText(""),
-                    usage != null, usage, subject.type(), subject.id());
+            ChatResponse response = modelFactory.chatModel(cfg).chat(reqBuilder.build());
+            AiMessage ai = response.aiMessage();
+            String content = aiText(response);
+            int[] usage = AiToolMapper.toUsage(response.tokenUsage());
+            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, content, usage != null, usage,
+                    subject.type(), subject.id());
+
+            boolean hasToolCalls = ai.toolExecutionRequests() != null && !ai.toolExecutionRequests().isEmpty();
             externalCallLogger.success("LLM工具判定(非流式)", url, callParams
-                            + ", hasToolCalls=" + msgNode.path("tool_calls").isArray(),
+                            + ", hasToolCalls=" + hasToolCalls,
                     System.currentTimeMillis() - start);
-            return json;
+
+            // 还原 OpenAI 兼容响应（调用方按 choices[0].message 解析）
+            ObjectNode root = objectMapper.createObjectNode();
+            ArrayNode choices = root.putArray("choices");
+            ObjectNode choice = choices.addObject();
+            choice.set("message", AiToolMapper.toOpenAiMessageNode(ai));
+            return root;
         } catch (BusinessException e) {
             externalCallLogger.failure("LLM工具判定(非流式)", url, callParams, e.getMessage(),
                     System.currentTimeMillis() - start);
@@ -478,7 +456,7 @@ public class AiChatService {
         } catch (Exception e) {
             externalCallLogger.failure("LLM工具判定(非流式)", url, callParams, e.getMessage(),
                     System.currentTimeMillis() - start);
-            log.error("AI 工具判定调用失败: {}", e.getMessage(), e);
+            log.error("AI 工具判定调用失败: {}", truncate(e.getMessage(), 300), e);
             throw new BusinessException("AI 调用失败: " + e.getMessage());
         }
     }
@@ -522,26 +500,21 @@ public class AiChatService {
     private SseEmitter doStreamChatWithTools(SseEmitter emitter, List<Map<String, Object>> messages,
                                              AiResolvedConfig cfg, List<Map<String, Object>> tools,
                                              String voice, Consumer<AiChatResult> onComplete, Subject subject) {
-        String url = llmClient.chatCompletionsUrl(cfg);
+        String url = displayChatUrl(cfg);
         String model = cfg.model();
 
         try {
-            // 第一次非流式（带 tools）
-            Map<String, Object> firstBody = new HashMap<>();
-            firstBody.put("model", model);
-            firstBody.put("messages", messages);
-            firstBody.put("stream", false);
-            if (tools != null && !tools.isEmpty()) {
-                firstBody.put("tools", tools);
-                firstBody.put("tool_choice", "auto");
+            var reqBuilder = dev.langchain4j.model.chat.request.ChatRequest.builder()
+                    .messages(AiToolMapper.toChatMessages(messages));
+            List<ToolSpecification> specs = AiToolMapper.toToolSpecifications(tools);
+            if (!specs.isEmpty()) {
+                reqBuilder.toolSpecifications(specs).toolChoice(ToolChoice.AUTO);
             }
-            HttpRequest firstRequest = llmClient.buildRequest(cfg, firstBody, Duration.ofMinutes(2));
+            dev.langchain4j.model.chat.request.ChatRequest request = reqBuilder.build();
 
             log.info("AI 聊天工具判定: model={}, msgCount={}, tools={}, subject={}:{}",
                     model, messages.size(), tools != null ? tools.size() : 0, subject.type(), subject.id());
-            if (tools != null && !tools.isEmpty()) {
-                log.info("AI 聊天工具判定请求体含 tools，tool_choice=auto");
-            } else {
+            if (specs.isEmpty()) {
                 log.warn("AI 聊天工具判定请求体不含 tools（为空），LLM 不知道有工具可用");
             }
 
@@ -551,43 +524,32 @@ public class AiChatService {
                     + ", msgCount=" + messages.size() + ", tools=" + (tools != null ? tools.size() : 0)
                     + ", subject=" + operator;
 
-            llmClient.sendAsync(firstRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8))
+            // 第一腿非流式判定：异步执行避免阻塞调用线程（工具判定最长 2min）
+            CompletableFuture.supplyAsync(() -> modelFactory.chatModel(cfg).chat(request), aiToolExecutor)
                     .thenAccept(firstResponse -> {
-                        if (firstResponse.statusCode() != 200) {
-                            // 上游错误体可能含用户内容，截断后记录，避免日志泄露
-                            log.error("AI 聊天工具判定失败: HTTP {} body={}",
-                                    firstResponse.statusCode(), truncate(firstResponse.body(), 200));
-                            externalCallLogger.failure("LLM工具判定", url, firstCallParams,
-                                    "HTTP " + firstResponse.statusCode(),
-                                    System.currentTimeMillis() - firstStart, operator);
-                            sendError(emitter, "LLM 返回错误: HTTP " + firstResponse.statusCode());
-                            safeOnComplete(onComplete, new AiChatResult(null, null, null));
-                            return;
-                        }
                         try {
-                            JsonNode firstJson = objectMapper.readTree(firstResponse.body());
-                            JsonNode firstMsg = firstJson.path("choices").path(0).path("message");
-                            JsonNode toolCallsNode = firstMsg.path("tool_calls");
+                            AiMessage firstAi = firstResponse.aiMessage();
+                            String content = aiText(firstResponse);
+                            boolean hasToolCalls = firstAi.toolExecutionRequests() != null
+                                    && !firstAi.toolExecutionRequests().isEmpty();
 
                             // 仅记录结构信息（是否触发工具、数量、内容长度），不落响应体原文，避免泄露用户内容
-                            boolean hasToolCalls = toolCallsNode.isArray() && !toolCallsNode.isEmpty();
+                            int toolCallsCount = firstAi.toolExecutionRequests() == null
+                                    ? 0 : firstAi.toolExecutionRequests().size();
                             log.info("AI 聊天工具判定响应: hasToolCalls={}, toolCallsCount={}, contentLen={}",
-                                    hasToolCalls,
-                                    toolCallsNode.isArray() ? toolCallsNode.size() : 0,
-                                    firstMsg.path("content").asText("").length());
+                                    hasToolCalls, toolCallsCount, content.length());
                             externalCallLogger.success("LLM工具判定", url, firstCallParams
                                             + ", hasToolCalls=" + hasToolCalls
-                                            + ", toolCallsCount=" + (toolCallsNode.isArray() ? toolCallsNode.size() : 0),
+                                            + ", toolCallsCount=" + toolCallsCount,
                                     System.currentTimeMillis() - firstStart, operator);
 
                             // 记第一次 token
-                            int[] usage1 = llmClient.parseUsage(firstJson.path("usage"));
-                            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, firstMsg.path("content").asText(""),
+                            int[] usage1 = AiToolMapper.toUsage(firstResponse.tokenUsage());
+                            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, content,
                                     usage1 != null, usage1, subject.type(), subject.id());
 
-                            if (!toolCallsNode.isArray() || toolCallsNode.isEmpty()) {
+                            if (!hasToolCalls) {
                                 // 无 tool_calls：直接把 content 一次性流式转发
-                                String content = firstMsg.path("content").asText("");
                                 if (!content.isEmpty()) {
                                     emitter.send(SseEmitter.event().data(Map.of("content", content), MediaType.APPLICATION_JSON));
                                 }
@@ -599,12 +561,13 @@ public class AiChatService {
                             }
 
                             // 有 tool_calls：取第一个（提示词已约束单工具，违规只执行首个）
-                            JsonNode toolCall = toolCallsNode.get(0);
-                            if (toolCallsNode.size() > 1) {
-                                log.warn("AI 聊天工具判定: LLM 返回 {} 个 tool_calls，仅执行第一个", toolCallsNode.size());
+                            ToolExecutionRequest req = firstAi.toolExecutionRequests().get(0);
+                            if (firstAi.toolExecutionRequests().size() > 1) {
+                                log.warn("AI 聊天工具判定: LLM 返回 {} 个 tool_calls，仅执行第一个",
+                                        firstAi.toolExecutionRequests().size());
                             }
-                            aiToolExecutor.execute(() -> executeToolAndContinue(toolCall, voice, subject, messages,
-                                    emitter, url, cfg, model, onComplete, firstCallParams, firstStart, operator));
+                            executeToolAndContinue(req, voice, subject, messages,
+                                    emitter, url, cfg, model, onComplete, firstCallParams, firstStart, operator);
                         } catch (Exception e) {
                             log.error("AI 聊天工具判定处理失败: {}", e.getMessage(), e);
                             externalCallLogger.failure("LLM工具判定", url, firstCallParams, e.getMessage(),
@@ -623,7 +586,8 @@ public class AiChatService {
                     });
         } catch (Exception e) {
             log.error("构建 AI 聊天工具请求失败: {}", e.getMessage(), e);
-            throw new BusinessException("构建 AI 请求失败: " + e.getMessage());
+            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
+            safeOnComplete(onComplete, new AiChatResult(null, null, null));
         }
         return emitter;
     }
@@ -633,13 +597,6 @@ public class AiChatService {
                                 List<Map<String, Object>> messages, Consumer<AiChatResult> onComplete,
                                 ToolResult toolResult, String subjectType, String subjectId) {
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", model);
-            body.put("messages", messages);
-            body.put("stream", true);
-            body.put("stream_options", Map.of("include_usage", true));
-            HttpRequest request = llmClient.buildRequest(cfg, body, Duration.ofMinutes(5));
-
             log.info("AI 聊天第二次流式(工具后): model={}, msgCount={}", model, messages.size());
 
             long start = System.currentTimeMillis();
@@ -647,10 +604,11 @@ public class AiChatService {
             String callParams = "model=" + model + ", providerId=" + cfg.providerId()
                     + ", msgCount=" + messages.size() + ", subject=" + operator;
 
-            executeStreamPipeline(emitter, request, cfg, "LLM工具后流式", url, callParams,
-                    start, operator, new StreamFlow() {
+            runStream(emitter, cfg,
+                    dev.langchain4j.model.chat.request.ChatRequest.builder().messages(AiToolMapper.toChatMessages(messages)).build(),
+                    "LLM工具后流式", url, callParams, start, operator, new StreamFlow() {
                         @Override
-                        public void onSuccess(LlmChatClient.ChatStreamReply sr) {
+                        public void onSuccess(ChatStreamReply sr) {
                             aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
                                     sr.hasUsage(), sr.usage(), subjectType, subjectId);
                             log.info("AI 聊天第二次流式完成 tokens={}/{}/{}", sr.usage()[0], sr.usage()[1], sr.usage()[2]);
@@ -685,10 +643,23 @@ public class AiChatService {
         return new Subject("ip", WebUtils.getClientIp());
     }
 
-/**
-      * 注册 SSE 生命周期回调：超时/完成/错误时记日志，便于排查连接泄漏。
-      * <p>不手动调 emitter.complete()——Spring 在 onTimeout/onError 回调后会自动 complete。
-      */
+/** 日志用聊天 URL（进 langchain4j 后由模型自行拼路径，此处仅保留外部观察上下文，/v1 规约与 LlmModelFactory 一致）。 */
+    private static String displayChatUrl(AiResolvedConfig cfg) {
+        String base = cfg.endpoint() == null ? "" : cfg.endpoint().replaceAll("/+$", "");
+        base = base.endsWith("/v1") ? base : base + "/v1";
+        return base + "/chat/completions";
+    }
+
+    /** 响应文本（tool_calls-only 场景 content 为 null，收到空串处理）。 */
+    private static String aiText(ChatResponse response) {
+        AiMessage ai = response.aiMessage();
+        return ai == null || ai.text() == null ? "" : ai.text();
+    }
+
+    /**
+     * 注册 SSE 生命周期回调：超时/完成/错误时记日志，便于排查连接泄漏。
+     * <p>不手动调 emitter.complete()——Spring 在 onTimeout/onError 回调后会自动 complete。
+     */
     private void registerEmitterLifecycle(SseEmitter emitter, String subjectType, String subjectId) {
         emitter.onTimeout(() -> log.warn("SSE 超时断开 subject={}:{}", subjectType, subjectId));
         emitter.onCompletion(() -> log.debug("SSE 连接关闭 subject={}:{}", subjectType, subjectId));
@@ -699,51 +670,79 @@ public class AiChatService {
     private interface StreamFlow {
 
         /** 流解析完成后、done 帧发送前执行。 */
-        void onSuccess(LlmChatClient.ChatStreamReply reply);
+        void onSuccess(ChatStreamReply reply);
 
         /** 非 200 / 流中断 / 传输失败统一入口，实现方负责失败收尾。 */
         void onFailure(String message);
     }
 
     /**
-     * 流式聊天管线模板：异步发送 → 非 200 分流 → SSE 解析转发 → 成功钩子 → done 帧。
+     * 流式管线模板：langchain4j 流式回调 → SSE 转发分片 → 成功钩子 → done 帧。
      * 断连分流与异常收尾统一在此处理，三条流式管线共用。
-     * <p>构建请求留在调用方：主线程入口的同步异常转 BusinessException 上抛，
-     * 工具后二段流在异步线程内只能 sendError，两者策略不同不宜收进模板。
+     * <p>langchain4j 回调在自带 executor 上顺序触发；客户端断开后停止转发并跳过计费/落库
+     * （无取消句柄，上游流仍会走到结束，行为差异见类注释）。
      */
-    private void executeStreamPipeline(SseEmitter emitter, HttpRequest request, AiResolvedConfig cfg,
-                                       String callName, String url, String callParams,
-                                       long startMillis, String operator, StreamFlow flow) {
-        llmClient.sendAsync(request, HttpResponse.BodyHandlers.ofInputStream())
-                .thenAccept(response -> {
-                    if (response.statusCode() != 200) {
-                        flow.onFailure("LLM 返回错误: HTTP " + response.statusCode());
+    private void runStream(SseEmitter emitter, AiResolvedConfig cfg,
+                           dev.langchain4j.model.chat.request.ChatRequest request,
+                           String callName, String url, String callParams,
+                           long startMillis, String operator, StreamFlow flow) {
+        StreamingChatModel model = modelFactory.streamingModel(cfg);
+        SseEmitterChannel sender = new SseEmitterChannel(emitter);
+        boolean[] disconnected = {false};
+        model.chat(request, new StreamingChatResponseHandler() {
+            @Override
+            public void onPartialResponse(String delta) {
+                if (disconnected[0] || delta == null || delta.isEmpty()) {
+                    return;
+                }
+                try {
+                    sender.send(Map.of("content", delta));
+                } catch (SseEmitterChannel.ClientDisconnectedException e) {
+                    disconnected[0] = true;
+                    log.warn("{} 客户端断开 subject={} msg={}", callName, operator, e.getMessage());
+                } catch (Exception e) {
+                    disconnected[0] = true;
+                    log.warn("{} SSE 发送失败 subject={} msg={}", callName, operator, e.getMessage());
+                }
+            }
+
+            @Override
+            public void onCompleteResponse(ChatResponse response) {
+                try {
+                    String content = aiText(response);
+                    int[] usage = AiToolMapper.toUsage(response.tokenUsage());
+                    if (disconnected[0]) {
+                        // 客户端已断开：停止转发，跳过计费/落库（与旧实现断连语义一致）
+                        log.info("{} 客户端已断开，跳过计费/落库 subject={} resultLen={}",
+                                callName, operator, content.length());
                         return;
                     }
-                    SseEmitterChannel sender = new SseEmitterChannel(emitter);
-                    try (InputStream is = response.body()) {
-                        LlmChatClient.ChatStreamReply sr = llmClient.parseStream(is,
-                                delta -> sender.send(Map.of("content", delta)));
-                        flow.onSuccess(sr);
-                        externalCallLogger.success(callName, url, callParams + ", resultLen=" + sr.content().length(),
-                                System.currentTimeMillis() - startMillis, operator);
-                        sender.sendAndComplete(Map.of("done", true));
-                    } catch (Exception e) {
-                        handleStreamFailure(cfg, callName, operator, flow, e);
-                    } finally {
-                        sender.shutdown();
-                    }
-                })
-                .exceptionally(e -> {
-                    log.error("调用 LLM 失败({}): {}", callName, e.getMessage(), e);
-                    flow.onFailure(e.getMessage());
-                    return null;
-                });
+                    flow.onSuccess(new ChatStreamReply(content, usage, usage != null));
+                    externalCallLogger.success(callName, url, callParams + ", resultLen=" + content.length(),
+                            System.currentTimeMillis() - startMillis, operator);
+                    sender.sendAndComplete(Map.of("done", true));
+                } catch (Exception e) {
+                    handleStreamFailure(cfg, callName, operator, flow, e);
+                } finally {
+                    sender.shutdown();
+                }
+            }
+
+            @Override
+            public void onError(Throwable throwable) {
+                try {
+                    log.error("{} 调用失败 subject={}: {}", callName, operator, throwable.getMessage(), throwable);
+                    handleStreamFailure(cfg, callName, operator, flow, throwable);
+                } finally {
+                    sender.shutdown();
+                }
+            }
+        });
     }
 
     /** 流中断收尾：客户端主动断开仅告警返回；其余记错误日志并交钩子做失败收尾。 */
     private void handleStreamFailure(AiResolvedConfig cfg, String callName, String operator, StreamFlow flow,
-                                     Exception e) {
+                                     Throwable e) {
         if (isClientDisconnect(e)) {
             log.warn("{} 客户端断开 subject={} msg={}", callName, operator, e.getMessage());
             return;
@@ -773,12 +772,14 @@ public class AiChatService {
         }
     }
 
-    private void executeToolAndContinue(JsonNode toolCall, String voice, Subject subject,
+    private void executeToolAndContinue(ToolExecutionRequest req, String voice, Subject subject,
                                         List<Map<String, Object>> messages, SseEmitter emitter,
                                         String url, AiResolvedConfig cfg, String model,
                                         Consumer<AiChatResult> onComplete, String callParams,
                                         long start, String operator) {
         try {
+            // 还原 OpenAI 形状 tool_call 供 AiChatToolService 原样解析（避免工具执行层改动）
+            JsonNode toolCall = AiToolMapper.toToolCallNode(req);
             ToolResult toolResult = aiChatToolService.execute(toolCall, voice, subject.type(), subject.id());
             log.info("AI 聊天工具执行: name={}, toolCallId={}, attachmentType={}, attachmentFileId={}",
                     toolCall.path("function").path("name").asText(""), toolResult.toolCallId(),
@@ -833,3 +834,5 @@ public class AiChatService {
     }
 
 }
+
+

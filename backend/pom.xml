@@ -23,11 +23,26 @@
         <sa-token.version>1.46.0</sa-token.version>
         <fastexcel.version>1.3.0</fastexcel.version>
         <jsoup.version>1.23.1</jsoup.version>
+        <!-- LLM 编排层：langchain4j（版本 1.19.0，2026-08 稳定线），见 work/langchain4j-migration.md -->
+        <langchain4j.version>1.19.0</langchain4j.version>
         <!-- JDK 21+ 默认禁止动态加载 Java agent（JEP 451）：Mockito inline mock maker / jacoco 均依赖 ByteBuddy agent，
              必须显式允许 self-attach + 动态加载，否则全部 mock 测试报 "Could not self-attach to current VM"。
              jacoco prepare-agent 默认 append=true，会在此值后追加 -javaagent 参数。 -->
         <argLine>-XX:+EnableDynamicAgentLoading -Djdk.attach.allowAttachSelf=true</argLine>
     </properties>
+
+    <dependencyManagement>
+        <dependencies>
+            <!-- langchain4j BOM：统一各集成模块版本，避免手工对齐 -->
+            <dependency>
+                <groupId>dev.langchain4j</groupId>
+                <artifactId>langchain4j-bom</artifactId>
+                <version>${langchain4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
 
     <dependencies>
         <dependency>
@@ -111,6 +126,14 @@
             <groupId>org.jsoup</groupId>
             <artifactId>jsoup</artifactId>
             <version>${jsoup.version}</version>
+        </dependency>
+
+        <!-- LLM/嵌入/Agent 编排：langchain4j OpenAI 兼容模块。接入经 ai 包内封皮（LlmModelFactory/适配器），
+             特性模块不直用 langchain4j API（ArchitectureGuard）。langchain4j 自带 HTTP 客户端属于
+             SharedHttpClient 统一出站规范之外，见 docs/architecture/backend.md。 -->
+        <dependency>
+            <groupId>dev.langchain4j</groupId>
+            <artifactId>langchain4j-open-ai</artifactId>
         </dependency>
 
         <dependency>
