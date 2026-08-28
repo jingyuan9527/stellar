@@ -1,24 +1,20 @@
 package com.stellar.ai.service;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.stellar.infra.AiUpstreamHttp;
-import com.stellar.common.BusinessException;
+import com.stellar.ai.langchain4j.LlmModelFactory;
 import com.stellar.ai.vo.AiResolvedConfig;
+import com.stellar.common.BusinessException;
+import com.stellar.infra.ExternalCallLogger;
+import dev.langchain4j.data.embedding.Embedding;
+import dev.langchain4j.data.segment.TextSegment;
+import dev.langchain4j.model.embedding.EmbeddingModel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
-import java.net.http.HttpResponse;
-import java.time.Duration;
-import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
-import com.stellar.infra.ExternalCallLogger;
 
 /**
- * 向量化服务：调用 OpenAI 兼容 /v1/embeddings 接口，按 EMBEDDING 类型模型解析配置。
+ * 向量化服务：按 EMBEDDING 类型模型解析配置，走 langchain4j {@link EmbeddingModel}（OpenAI 兼容 /v1/embeddings）。
  * <p>支持单条与批量。失败抛 BusinessException，由调用方决定降级（如跳过向量化）。
  */
 @Slf4j
@@ -27,9 +23,8 @@ import com.stellar.infra.ExternalCallLogger;
 public class AiEmbeddingService {
 
     private final AiModelService aiModelService;
-    private final ObjectMapper objectMapper;
     private final ExternalCallLogger externalCallLogger;
-    private final AiUpstreamHttp upstreamHttp;
+    private final LlmModelFactory modelFactory;
 
     /**
      * 单条文本向量化。modelId 为空用 EMBEDDING 默认模型。
@@ -48,43 +43,16 @@ public class AiEmbeddingService {
         AiResolvedConfig cfg = modelId != null
                 ? aiModelService.resolveConfig(modelId)
                 : aiModelService.resolveDefaultConfig("EMBEDDING");
-        String url = cfg.endpoint().replaceAll("/+$", "") + "/v1/embeddings";
+        String url = displayEmbedUrl(cfg);
         long start = System.currentTimeMillis();
         String callParams = "model=" + cfg.model() + ", providerId=" + cfg.providerId() + ", count=" + texts.size();
 
         try {
-            Map<String, Object> body = new HashMap<>();
-            body.put("model", cfg.model());
-            body.put("input", texts);
-
             log.info("[Embedding] 请求 model={} count={} providerId={}", cfg.model(), texts.size(), cfg.providerId());
-            HttpResponse<String> response =
-                    upstreamHttp.postJson(url, cfg.apiKey(), body, Duration.ofMinutes(2));
-            if (response.statusCode() != 200) {
-                throw new BusinessException("Embedding 接口返回错误: HTTP " + response.statusCode()
-                        + " " + response.body());
-            }
-            JsonNode json = objectMapper.readTree(response.body());
-            JsonNode dataNode = json.path("data");
-            if (dataNode.isMissingNode() || !dataNode.isArray()) {
-                throw new BusinessException("Embedding 响应缺少 data 字段");
-            }
-            List<float[]> result = new ArrayList<>(texts.size());
-            // 按 index 排序确保与输入顺序一致
-            List<JsonNode> arr = new ArrayList<>();
-            dataNode.forEach(arr::add);
-            arr.sort((a, b) -> Integer.compare(a.path("index").asInt(0), b.path("index").asInt(0)));
-            for (JsonNode item : arr) {
-                JsonNode emb = item.path("embedding");
-                if (!emb.isArray()) {
-                    throw new BusinessException("Embedding 响应缺少 embedding 字段");
-                }
-                float[] vec = new float[emb.size()];
-                for (int i = 0; i < emb.size(); i++) {
-                    vec[i] = (float) emb.get(i).asDouble(0);
-                }
-                result.add(vec);
-            }
+            EmbeddingModel model = modelFactory.embeddingModel(cfg);
+            // 批量：embedAll 一次调用返回等长列表（langchain4j 保持请求顺序）
+            List<Embedding> vectors = model.embedAll(texts.stream().map(TextSegment::from).toList()).content();
+            List<float[]> result = vectors.stream().map(Embedding::vector).toList();
             externalCallLogger.success("Embedding", url, callParams + ", resultCount=" + result.size()
                     + ", dim=" + (result.isEmpty() ? 0 : result.get(0).length),
                     System.currentTimeMillis() - start);
@@ -108,5 +76,12 @@ public class AiEmbeddingService {
      */
     public String toVectorLiteral(float[] vec) {
         return VectorOps.toVectorLiteral(vec);
+    }
+
+    /** 日志用嵌入 URL（进 langchain4j 后由模型自行拼路径，此处仅保留外部观察上下文）。 */
+    private static String displayEmbedUrl(AiResolvedConfig cfg) {
+        String base = cfg.endpoint() == null ? "" : cfg.endpoint().replaceAll("/+$", "");
+        base = base.endsWith("/v1") ? base : base + "/v1";
+        return base + "/embeddings";
     }
 }

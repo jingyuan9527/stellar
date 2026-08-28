@@ -2,12 +2,16 @@ package com.stellar.ai.service.rag;
 
 import com.stellar.ai.entity.AiKnowledgeBase;
 import com.stellar.ai.service.AiEmbeddingService;
+import dev.langchain4j.rag.content.Content;
+import dev.langchain4j.rag.content.retriever.ContentRetriever;
+import dev.langchain4j.rag.query.Query;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -38,9 +42,6 @@ public class RagSearchService {
     private final QueryRouter router;
     private final AiEmbeddingService embeddingService;
     private final RagProperties props;
-
-    /** RRF 常数（1/(k+rank)：k 越大，排位之间的分数差越小） */
-    private static final int RRF_K = 60;
 
     /**
      * 跑一遍管线（单轮或迭代 loop，按 Router 判定 + loop 开关）。
@@ -192,6 +193,8 @@ public class RagSearchService {
 
     /**
      * 双源检索 + RRF 融合 + 全局阈值（管线的检索核心，loop 与 searchTopK 共用）。
+     * <p>检索与融合经 langchain4j SPI（{@link ContentRetriever} + {@link RRFContentAggregator}），
+     * 每源两条通道（KB/备忘）独立 retriever 实例，聚合器做 RRF 融合与阈值过滤。
      * <p>query 向量共享：memos 恒用默认 EMBEDDING 模型；KB 未绑定专属模型（用默认）时与 memos
      * 共用同一个向量（每轮只向量化一次）；KB 绑定专属模型则单独向量化。
      * <p>hybrid 开启时每源两条通道（稠密向量 + BM25 关键词）共 4 张列表一起 RRF：
@@ -205,22 +208,50 @@ public class RagSearchService {
         float[] kbVec = kb == null ? null
                 : (kbNeedsDefaultVec ? sharedVec : safeEmbed(query, kb.getEmbeddingModelId()));
 
-        List<RagHit> kbHits = kbRetriever.retrieve(kb, kbVec, props.getPoolSize());
-        List<RagHit> memosHits = memosOn ? externalRetriever.retrieve(sharedVec, props.getPoolSize()) : List.of();
-        List<List<RagHit>> lists = new ArrayList<>();
-        lists.add(kbHits);
-        lists.add(memosHits);
-        int kbKwCount = 0, memosKwCount = 0;
-        if (props.isHybridEnabled()) {
-            List<RagHit> kbKw = kbRetriever.retrieveKeyword(kb, query, props.getPoolSize());
-            List<RagHit> memosKw = memosOn ? externalRetriever.retrieveKeyword(query, props.getPoolSize()) : List.of();
-            kbKwCount = kbKw.size();
-            memosKwCount = memosKw.size();
-            lists.add(kbKw);
-            lists.add(memosKw);
+        // 通道计数（原始召回量，融合前；与历史 FusedResult 口径一致）
+        int[] counts = {0, 0, 0, 0}; // kbDense, kbKw, memosDense, memosKw
+        List<ContentRetriever> retrievers = new ArrayList<>(4);
+        if (kb != null) {
+            int pool = props.getPoolSize();
+            retrievers.add(RagContentAdapter.retriever(q -> {
+                List<RagHit> r = kbRetriever.retrieve(kb, kbVec, pool);
+                counts[0] += r.size();
+                return r;
+            }));
+            if (props.isHybridEnabled()) {
+                retrievers.add(RagContentAdapter.retriever(q -> {
+                    List<RagHit> r = kbRetriever.retrieveKeyword(kb, q.text(), pool);
+                    counts[1] += r.size();
+                    return r;
+                }));
+            }
         }
-        List<RagHit> fused = thresholdFilter(rrfFuse(lists), props.getScoreThreshold());
-        return new FusedResult(fused, kbHits.size() + kbKwCount, memosHits.size() + memosKwCount);
+        if (memosOn) {
+            int pool = props.getPoolSize();
+            retrievers.add(RagContentAdapter.retriever(q -> {
+                List<RagHit> r = externalRetriever.retrieve(sharedVec, pool);
+                counts[2] += r.size();
+                return r;
+            }));
+            if (props.isHybridEnabled()) {
+                retrievers.add(RagContentAdapter.retriever(q -> {
+                    List<RagHit> r = externalRetriever.retrieveKeyword(q.text(), pool);
+                    counts[3] += r.size();
+                    return r;
+                }));
+            }
+        }
+
+        Query queryObj = RagContentAdapter.toQuery(query);
+        Collection<List<Content>> lists = new ArrayList<>(retrievers.size());
+        for (ContentRetriever retriever : retrievers) {
+            lists.add(retriever.retrieve(queryObj));
+        }
+        List<Content> fused = new RRFContentAggregator(props.getScoreThreshold())
+                .aggregate(Map.of(queryObj, lists));
+        List<RagHit> hits = RagContentAdapter.toHits(fused);
+        return new FusedResult(hits,
+                counts[0] + counts[1], counts[2] + counts[3]);
     }
 
     /** 管线级解析 KB（存在性 + 绑定 embedding 模型），失败返回 null（该源降级为不可用）。 */
@@ -248,7 +279,7 @@ public class RagSearchService {
         if (previous.isEmpty()) {
             return fresh;
         }
-        return rrfFuse(List.of(previous, fresh));
+        return RRFContentAggregator.fuse(List.of(previous, fresh), 0);
     }
 
     /** 跨轮累计去重：不同轮可能召回同一资料，保留先到者（source:sourceKey 唯一）。 */
@@ -264,52 +295,6 @@ public class RagSearchService {
             merged.putIfAbsent(h.source() + ":" + h.sourceKey(), h);
         }
         return new ArrayList<>(merged.values());
-    }
-
-    /**
-     * RRF（Reciprocal Rank Fusion）跨源融合：每个命中在各源列表的 rank（1 起）
-     * → 融合分 Σ 1/(k+rank)。跨源排序归一化，多源召回互不干扰。
-     */
-    private List<RagHit> rrfFuse(List<List<RagHit>> lists) {
-        Map<String, double[]> agg = new LinkedHashMap<>();
-        for (List<RagHit> list : lists) {
-            int rank = 1;
-            for (RagHit h : list) {
-                String key = h.source() + ":" + h.sourceKey();
-                double[] entry = agg.computeIfAbsent(key, k -> new double[2]);
-                entry[0] += 1.0 / (RRF_K + rank);
-                entry[1] = h.score();
-                rank++;
-            }
-        }
-        List<Map.Entry<String, double[]>> entries = new ArrayList<>(agg.entrySet());
-        entries.sort((a, b) -> Double.compare(b.getValue()[0], a.getValue()[0]));
-        List<RagHit> fused = new ArrayList<>(entries.size());
-        for (Map.Entry<String, double[]> e : entries) {
-            RagHit h = findHit(lists, e.getKey());
-            if (h != null) {
-                fused.add(new RagHit(h.source(), h.sourceKey(), h.text(), h.title(), h.url(), e.getValue()[0]));
-            }
-        }
-        return fused;
-    }
-
-    private RagHit findHit(List<List<RagHit>> lists, String key) {
-        for (List<RagHit> list : lists) {
-            for (RagHit h : list) {
-                if ((h.source() + ":" + h.sourceKey()).equals(key)) {
-                    return h;
-                }
-            }
-        }
-        return null;
-    }
-
-    private List<RagHit> thresholdFilter(List<RagHit> hits, double threshold) {
-        if (threshold <= 0) {
-            return hits;
-        }
-        return hits.stream().filter(h -> h.score() >= threshold).toList();
     }
 
     private List<RagHit> truncateTo(List<RagHit> hits, int k) {
