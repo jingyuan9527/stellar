@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import {
   NButton, NInput, NSelect, NTag, NDrawer, NDrawerContent, NIcon, NModal,
   NForm, NFormItem, NSpace, NPopconfirm, NDropdown, NCheckbox, NEllipsis,
-  NEmpty, NSpin, useMessage, useDialog,
+  NEmpty, NSpin, NTooltip, useMessage, useDialog,
 } from 'naive-ui'
 import type { DropdownOption, FormInst, FormRules, SelectOption } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
@@ -71,9 +71,11 @@ function applyViewFilter() {
 }
 
 // ===== 加载 =====
-async function load() {
-  loading.value = true
-  loadError.value = false
+async function load(silent = false) {
+  if (!silent) {
+    loading.value = true
+    loadError.value = false
+  }
   try {
     const res = await getBookmarks({
       pageNum: query.pageNum,
@@ -85,10 +87,11 @@ async function load() {
     })
     list.value = res.records
     total.value = res.total
+    ensurePolling()
   } catch {
-    loadError.value = true
+    if (!silent) loadError.value = true
   } finally {
-    loading.value = false
+    if (!silent) loading.value = false
   }
 }
 
@@ -493,11 +496,51 @@ function categoryName(id: number | null) {
   return categories.value.find((c) => c.id === id)?.name || '未分类'
 }
 
+// ===== 状态图标提示 =====
+const summaryTip = (status: number | null) => {
+  if (status === 1) return 'AI 简介生成中…'
+  if (status === 3) return 'AI 简介生成失败，可点击重试'
+  return '刷新 AI 简介'
+}
+const checkTip = (status: number | null) => {
+  if (status === 1) return '链接检测中…'
+  return '检测链接有效性'
+}
+
 function statusTag(b: Bookmark) {
+  if (b.checkStatus === 1) return { text: '检测中', type: 'warning' as const }
   if (b.isValid === 0) return { text: '失效', type: 'error' as const }
   if (b.isPublic === 1) return { text: '公开', type: 'success' as const }
   return { text: '私有', type: 'info' as const }
 }
+
+const hasPending = computed(() =>
+  list.value.some((b) => b.summaryStatus === 1 || b.checkStatus === 1),
+)
+
+let pollTimer: ReturnType<typeof setInterval> | undefined
+function ensurePolling() {
+  if (!hasPending.value && pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = undefined
+    return
+  }
+  if (hasPending.value && !pollTimer) {
+    // 有进行中任务时轻量轮询刷新状态，完成后自动停止
+    pollTimer = setInterval(() => {
+      if (!hasPending.value) {
+        clearInterval(pollTimer)
+        pollTimer = undefined
+        return
+      }
+      load(true)
+    }, 3000)
+  }
+}
+
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer)
+})
 
 function toggleCheck(id: number) {
   const idx = checkedKeys.value.indexOf(id)
@@ -678,7 +721,14 @@ const categoryOptions = computed<SelectOption[]>(() => [
               </div>
 
               <div class="card-summary">
-                <template v-if="b.summary">{{ b.summary }}</template>
+                <template v-if="b.summaryStatus === 1">
+                  <span class="summary-generating"><n-spin size="small" class="summary-spin" />简介生成中…</span>
+                </template>
+                <template v-else-if="b.summary">{{ b.summary }}</template>
+                <template v-else-if="b.summaryStatus === 3">
+                  <span class="summary-empty summary-failed">生成失败</span>
+                  <n-button text size="tiny" type="primary" @click="handleRefreshSummary(b)">重试</n-button>
+                </template>
                 <template v-else>
                   <span class="summary-empty">暂无简介</span>
                   <n-button text size="tiny" type="primary" @click="handleRefreshSummary(b)">生成</n-button>
@@ -698,23 +748,43 @@ const categoryOptions = computed<SelectOption[]>(() => [
                 <span class="card-time">{{ formatTime(b.createTime) }}</span>
                 <div class="card-actions">
                   <template v-if="!isMobile">
-                    <n-button text size="tiny" @click="openEdit(b)">
-                      <template #icon><n-icon><component :is="iconMap.settings" /></n-icon></template>
-                    </n-button>
-                    <n-button text size="tiny" @click="handleRefreshSummary(b)">
-                      <template #icon><n-icon><component :is="iconMap.refresh" /></n-icon></template>
-                    </n-button>
-                    <n-button text size="tiny" @click="handleCheckLink(b)">
-                      <template #icon><n-icon><component :is="iconMap.pulse" /></n-icon></template>
-                    </n-button>
-                    <n-popconfirm @positive-click="handleDelete(b)">
+                    <n-tooltip>
                       <template #trigger>
-                        <n-button text size="tiny" type="error">
-                          <template #icon><n-icon><component :is="iconMap.trash" /></n-icon></template>
+                        <n-button text size="tiny" @click="openEdit(b)">
+                          <template #icon><n-icon><component :is="iconMap.settings" /></n-icon></template>
                         </n-button>
                       </template>
-                      确认删除该书签？
-                    </n-popconfirm>
+                      编辑书签
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger>
+                        <n-button text size="tiny" @click="handleRefreshSummary(b)">
+                          <template #icon><n-icon><component :is="iconMap.refresh" /></n-icon></template>
+                        </n-button>
+                      </template>
+                      {{ summaryTip(b.summaryStatus) }}
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger>
+                        <n-button text size="tiny" @click="handleCheckLink(b)">
+                          <template #icon><n-icon><component :is="iconMap.pulse" /></n-icon></template>
+                        </n-button>
+                      </template>
+                      {{ checkTip(b.checkStatus) }}
+                    </n-tooltip>
+                    <n-tooltip>
+                      <template #trigger>
+                        <n-popconfirm @positive-click="handleDelete(b)">
+                          <template #trigger>
+                            <n-button text size="tiny" type="error">
+                              <template #icon><n-icon><component :is="iconMap.trash" /></n-icon></template>
+                            </n-button>
+                          </template>
+                          确认删除该书签？
+                        </n-popconfirm>
+                      </template>
+                      删除书签
+                    </n-tooltip>
                   </template>
                   <n-dropdown v-else :options="cardMoreOptions(b)" @select="(k: string) => onCardMoreSelect(k, b)">
                     <n-button text size="tiny">
@@ -999,6 +1069,14 @@ const categoryOptions = computed<SelectOption[]>(() => [
   overflow: hidden;
 }
 .summary-empty { color: var(--c-text-3); margin-right: var(--sp-1); }
+.summary-generating {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--c-text-3);
+}
+.summary-spin { width: 14px; height: 14px; }
+.summary-failed { color: var(--c-error, #d03050); }
 
 .card-meta { display: flex; align-items: center; gap: var(--sp-2); }
 .card-url {

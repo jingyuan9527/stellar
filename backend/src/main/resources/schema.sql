@@ -1038,9 +1038,14 @@ CREATE TABLE IF NOT EXISTS bookmark (
     is_valid         SMALLINT,
     is_pinned        SMALLINT DEFAULT 0,
     valid_checked_at TIMESTAMP,
+    summary_status   SMALLINT DEFAULT 0,
+    check_status     SMALLINT DEFAULT 0,
     create_time      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     update_time      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
+-- 为历史库补列（mode=always 首次启动自动执行，幂等；须在 COMMENT ON COLUMN 前）
+ALTER TABLE bookmark ADD COLUMN IF NOT EXISTS summary_status SMALLINT DEFAULT 0;
+ALTER TABLE bookmark ADD COLUMN IF NOT EXISTS check_status SMALLINT DEFAULT 0;
 COMMENT ON TABLE  bookmark IS '书签表(站主收藏,公开书签游客可浏览)';
 COMMENT ON COLUMN bookmark.id IS '主键';
 COMMENT ON COLUMN bookmark.url IS '收藏网址(业务层补齐scheme并查重,无DB唯一约束)';
@@ -1052,6 +1057,8 @@ COMMENT ON COLUMN bookmark.is_public IS '是否公开: 0私有 1公开';
 COMMENT ON COLUMN bookmark.is_valid IS '链接有效性: 1正常 0失效 NULL未检测';
 COMMENT ON COLUMN bookmark.is_pinned IS '是否置顶: 0否 1是(优先排序)';
 COMMENT ON COLUMN bookmark.valid_checked_at IS '上次链接检测时间';
+COMMENT ON COLUMN bookmark.summary_status IS 'AI简介生成状态: 0未生成 1生成中 2成功 3失败';
+COMMENT ON COLUMN bookmark.check_status IS '链接检测状态: 0未检测 1检测中 2已完成';
 COMMENT ON COLUMN bookmark.create_time IS '创建时间';
 COMMENT ON COLUMN bookmark.update_time IS '更新时间';
 CREATE INDEX IF NOT EXISTS idx_bookmark_category ON bookmark (category_id);

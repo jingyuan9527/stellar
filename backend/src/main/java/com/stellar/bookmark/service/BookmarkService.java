@@ -17,7 +17,6 @@ import com.stellar.bookmark.vo.BookmarkJobResultVO;
 import com.stellar.bookmark.vo.BookmarkVO;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.SafeUrlValidator;
-import com.stellar.infra.SharedHttpClient;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jsoup.Jsoup;
@@ -27,10 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
-import java.net.http.HttpClient;
-import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
-import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -38,11 +33,11 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
- * 书签编排：站主收藏 CRUD、URL 规范化与查重、新增抓取标题、链接有效性检测（纯 HTTP）、
- * 批量操作、分类管理。
- * <p>AI 简介生成在 {@link BookmarkAiService}（独立 bean 保证 {@code @Async} 生效），
- * 走既有 {@code sys_ai_usage} 计费；链接检测为确定性 HTTP 判定，不耗 AI。
- * <p>关注点拆分：URL 安全校验在 {@link SafeUrlValidator}，出站 HTTP 走 {@link SharedHttpClient}。
+ * 书签编排：站主收藏 CRUD、URL 规范化与查重、新增抓取标题、批量操作、分类管理。
+ * <p>AI 简介异步生成在 {@link BookmarkAiService}（独立 bean 保证 {@code @Async} 生效），
+ * 走既有 {@code sys_ai_usage} 计费；链接有效性检测在 {@link LinkCheckService}（纯 HTTP，不耗 AI），
+ * 新增后自动跑健康检测，状态落库供管理页轮询。
+ * <p>关注点拆分：URL 安全校验在 {@link SafeUrlValidator}，出站 HTTP 走 {@link com.stellar.infra.SharedHttpClient}。
  */
 @Slf4j
 @Service
@@ -52,9 +47,8 @@ public class BookmarkService {
     private final BookmarkMapper bookmarkMapper;
     private final BookmarkCategoryMapper categoryMapper;
     private final BookmarkAiService bookmarkAiService;
+    private final LinkCheckService linkCheckService;
 
-    /** 链接检测超时（毫秒） */
-    private static final int CHECK_TIMEOUT_MS = 10_000;
     /** 抓取标题超时（毫秒） */
     private static final int FETCH_TIMEOUT_MS = 10_000;
     /** 抓取标题响应体上限 2MB */
@@ -100,10 +94,10 @@ public class BookmarkService {
         return voPage;
     }
 
-    /** 游客公开页：仅公开且有效书签，脱敏（不含 note）。 */
+    /** 游客公开页：仅公开且未失效书签（is_valid=0 隐藏，NULL 未检测放行），脱敏（不含 note）。 */
     public Page<BookmarkVO> pagePublic(BookmarkQueryDTO query) {
         LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Bookmark::getIsPublic, 1).eq(Bookmark::getIsValid, 1);
+        wrapper.eq(Bookmark::getIsPublic, 1).ne(Bookmark::getIsValid, 0);
         if (StringUtils.hasText(query.getKeyword())) {
             String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
             wrapper.and(w -> {
@@ -133,7 +127,7 @@ public class BookmarkService {
 
     /**
      * 新增书签：URL 规范化 + 业务层查重（已存在抛异常提示）→ 抓取标题 → 落库 →
-     * 异步触发 AI 简介生成（失败不阻塞，summary 空可手动刷新）。
+     * 异步跑「健康检测 + AI 简介」（失败不阻塞，状态可见可手动补跑）。
      */
     @Transactional
     public BookmarkVO create(BookmarkSaveDTO dto) {
@@ -151,6 +145,8 @@ public class BookmarkService {
         bookmark.setCategoryId(dto.getCategoryId());
         bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
         bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
+        bookmark.setSummaryStatus(1);
+        bookmark.setCheckStatus(1);
         bookmark.setCreateTime(LocalDateTime.now());
         bookmark.setUpdateTime(LocalDateTime.now());
         bookmarkMapper.insert(bookmark);
@@ -165,12 +161,12 @@ public class BookmarkService {
                 log.warn("[书签] 新增抓取标题失败 id={} url={}: {}", bookmark.getId(), url, e.getMessage());
             }
         }
-        // 异步生成 AI 简介（失败仅 summary 空，不阻塞）
-        bookmarkAiService.generateSummaryAsync(bookmark.getId(), url);
+        // 异步后置：健康检测 + AI 简介（失败仅状态置失败，不阻塞）
+        bookmarkAiService.postCreateAsync(bookmark.getId(), url);
         return toVO(bookmark);
     }
 
-    /** 编辑书签：仅更新可编辑字段，URL 变更时重新查重。 */
+    /** 编辑书签：仅更新可编辑字段，URL 变更时重新查重并异步复检、清空简介状态。 */
     @Transactional
     public BookmarkVO update(BookmarkSaveDTO dto) {
         Bookmark bookmark = bookmarkMapper.selectById(dto.getId());
@@ -185,6 +181,7 @@ public class BookmarkService {
                 throw new BusinessException("该网址已收藏，请勿重复添加");
             }
         }
+        boolean urlChanged = !url.equals(bookmark.getUrl());
         bookmark.setUrl(url);
         bookmark.setTitle(dto.getTitle());
         bookmark.setSummary(dto.getSummary());
@@ -192,9 +189,17 @@ public class BookmarkService {
         bookmark.setCategoryId(dto.getCategoryId());
         bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
         bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
+        bookmark.setSummaryStatus(StringUtils.hasText(dto.getSummary()) ? 2 : 0);
+        if (urlChanged) {
+            bookmark.setCheckStatus(1);
+        }
         bookmark.setUpdateTime(LocalDateTime.now());
         bookmarkMapper.updateById(bookmark);
-        log.info("[书签] 编辑 id={} url={}", bookmark.getId(), url);
+        log.info("[书签] 编辑 id={} url={} urlChanged={}", bookmark.getId(), url, urlChanged);
+        // URL 变更后异步复检链接有效性（编辑保存不阻塞）
+        if (urlChanged) {
+            bookmarkAiService.checkStatusAsync(bookmark.getId(), url);
+        }
         return toVO(bookmark);
     }
 
@@ -238,23 +243,33 @@ public class BookmarkService {
         log.info("[书签] 批量切公开 count={} isPublic={}", dto.getIds().size(), dto.getIsPublic());
     }
 
-    /** 批量刷新 AI 简介（串行，逐条 try/catch 汇总）。 */
+    /** 批量刷新 AI 简介（串行，逐条 try/catch 汇总，逐条更新生成状态供前端轮询）。 */
     public BookmarkJobResultVO batchSummary(List<Long> ids) {
         BookmarkJobResultVO result = new BookmarkJobResultVO();
         List<Bookmark> list = bookmarkMapper.selectBatchIds(ids);
         result.setProcessed(list.size());
         for (Bookmark b : list) {
+            b.setSummaryStatus(1);
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
             try {
                 String summary = bookmarkAiService.generateSummary(b.getUrl());
                 if (!StringUtils.hasText(summary)) {
+                    b.setSummaryStatus(3);
+                    b.setUpdateTime(LocalDateTime.now());
+                    bookmarkMapper.updateById(b);
                     result.setFailed(result.getFailed() + 1);
                     continue;
                 }
                 b.setSummary(summary);
+                b.setSummaryStatus(2);
                 b.setUpdateTime(LocalDateTime.now());
                 bookmarkMapper.updateById(b);
                 result.setSuccess(result.getSuccess() + 1);
             } catch (Exception e) {
+                b.setSummaryStatus(3);
+                b.setUpdateTime(LocalDateTime.now());
+                bookmarkMapper.updateById(b);
                 result.setFailed(result.getFailed() + 1);
                 log.error("[书签] 批量刷新简介失败 id={} url={}: {}", b.getId(), b.getUrl(), e.getMessage(), e);
             }
@@ -264,20 +279,27 @@ public class BookmarkService {
         return result;
     }
 
-    /** 批量检测链接（串行，逐条 try/catch 汇总）。 */
+    /** 批量检测链接（串行，逐条 try/catch 汇总，逐条更新检测状态供前端轮询）。 */
     public BookmarkJobResultVO batchCheck(List<Long> ids) {
         BookmarkJobResultVO result = new BookmarkJobResultVO();
         List<Bookmark> list = bookmarkMapper.selectBatchIds(ids);
         result.setProcessed(list.size());
         for (Bookmark b : list) {
+            b.setCheckStatus(1);
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
             try {
-                boolean valid = checkLink(b.getUrl());
+                boolean valid = linkCheckService.check(b.getUrl());
                 b.setIsValid(valid ? 1 : 0);
+                b.setCheckStatus(2);
                 b.setValidCheckedAt(LocalDateTime.now());
                 b.setUpdateTime(LocalDateTime.now());
                 bookmarkMapper.updateById(b);
                 result.setSuccess(result.getSuccess() + 1);
             } catch (Exception e) {
+                b.setCheckStatus(2);
+                b.setUpdateTime(LocalDateTime.now());
+                bookmarkMapper.updateById(b);
                 result.setFailed(result.getFailed() + 1);
                 log.error("[书签] 批量检测链接失败 id={} url={}: {}", b.getId(), b.getUrl(), e.getMessage(), e);
             }
@@ -436,36 +458,6 @@ public class BookmarkService {
         return title.isEmpty() ? null : title;
     }
 
-    /** 链接有效性检测：HEAD→GET 降级，2xx/3xx 正常，其余/超时/DNS 失效。 */
-    private boolean checkLink(String url) {
-        URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "书签检测");
-        HttpClient client = SharedHttpClient.CLIENT;
-        try {
-            HttpRequest head = HttpRequest.newBuilder(uri)
-                    .method("HEAD", HttpRequest.BodyPublishers.noBody())
-                    .timeout(Duration.ofMillis(CHECK_TIMEOUT_MS))
-                    .header("User-Agent", "Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
-                    .build();
-            HttpResponse<Void> resp = client.send(head, HttpResponse.BodyHandlers.discarding());
-            if (resp.statusCode() / 100 == 2 || resp.statusCode() / 100 == 3) {
-                return true;
-            }
-            // HEAD 被拒（405 等）降级 GET
-            if (resp.statusCode() == 405 || resp.statusCode() == 403) {
-                HttpRequest get = HttpRequest.newBuilder(uri)
-                        .timeout(Duration.ofMillis(CHECK_TIMEOUT_MS))
-                        .header("User-Agent", "Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
-                        .build();
-                HttpResponse<Void> getResp = client.send(get, HttpResponse.BodyHandlers.discarding());
-                return getResp.statusCode() / 100 == 2 || getResp.statusCode() / 100 == 3;
-            }
-            return false;
-        } catch (Exception e) {
-            log.warn("[书签] 链接检测失败 url={}: {}", url, e.getMessage());
-            return false;
-        }
-    }
-
     private BookmarkVO toVO(Bookmark b) {
         BookmarkVO vo = new BookmarkVO();
         vo.setId(b.getId());
@@ -478,6 +470,8 @@ public class BookmarkService {
         vo.setIsValid(b.getIsValid());
         vo.setIsPinned(b.getIsPinned());
         vo.setValidCheckedAt(b.getValidCheckedAt());
+        vo.setSummaryStatus(b.getSummaryStatus());
+        vo.setCheckStatus(b.getCheckStatus());
         vo.setCreateTime(b.getCreateTime());
         vo.setUpdateTime(b.getUpdateTime());
         return vo;

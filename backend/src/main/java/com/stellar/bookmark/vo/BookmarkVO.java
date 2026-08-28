@@ -38,6 +38,12 @@ public class BookmarkVO {
 
     private LocalDateTime validCheckedAt;
 
+    /** AI 简介生成状态：0 未生成 1 生成中 2 成功 3 失败 */
+    private Integer summaryStatus;
+
+    /** 链接检测状态：0 未检测 1 检测中 2 已完成 */
+    private Integer checkStatus;
+
     private LocalDateTime createTime;
 
     private LocalDateTime updateTime;

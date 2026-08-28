@@ -792,6 +792,8 @@ export interface Bookmark {
   isValid: number | null
   isPinned: number
   validCheckedAt: string | null
+  summaryStatus: number | null
+  checkStatus: number | null
   createTime: string | null
   updateTime: string | null
 }
