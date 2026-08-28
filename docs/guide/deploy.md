@@ -2,7 +2,7 @@
 
 ## 镜像
 
-单镜像多阶段：node22 构建 dist + maven temurin21 构建 jar → jlink 裁剪 musl JRE（`eclipse-temurin:21-jdk-alpine` jlink）→ alpine + Nginx + `entrypoint.sh`。
+单镜像多阶段：node22 构建 dist + maven temurin21 构建 jar → jlink 裁剪 musl JRE（`eclipse-temurin:21-jdk-alpine` jlink）→ alpine + Nginx + `entrypoint.sh`。后端 Maven 构建走 `backend/settings-docker.xml` 阿里云镜像源（规避构建机直连 Maven Central 429 限流），`dependency:go-offline` 失败自动重试 3 次；本地/IDE 构建不受影响（用户级 `~/.m2/settings.xml`）。
 
 - `entrypoint.sh` PID1 托管双进程，崩溃自拉起，`docker stop` 信号转发；`JAVA_OPTS` 由 `.env` 注入（默认 `-XX:MaxRAMPercentage=60 -XX:MaxMetaspaceSize=256m`）
 - 镜像 ~274MB；前后端构建合并单 stage 串行防 BuildKit 并发峰值；低内存加 swap

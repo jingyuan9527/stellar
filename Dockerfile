@@ -56,13 +56,20 @@ COPY frontend/ .
 RUN pnpm build
 
 # ---- 后端：先拷 pom 利用层缓存下载依赖（挂 ~/.m2 缓存卷，Maven 依赖跨构建复用）----
-COPY backend/pom.xml .
+# 构建专用 settings.xml 走阿里云镜像，规避构建机直连 Maven Central 429；go-offline 冷拉失败重试 3 次
+COPY backend/pom.xml backend/settings-docker.xml ./
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q dependency:go-offline
+    for i in 1 2 3; do \
+        mvn -B -q -s settings-docker.xml dependency:go-offline && exit 0; \
+        echo "mvn dependency:go-offline 失败（第 ${i} 次），8s 后重试"; \
+        sleep 8; \
+    done; \
+    echo "mvn dependency:go-offline 连续 3 次失败，构建终止"; \
+    exit 1
 # 再拷源码编译打包（跳过测试以加速，本地/CI 应单独跑测试）
 COPY backend/src ./src
 RUN --mount=type=cache,target=/root/.m2 \
-    mvn -B -q clean package -DskipTests
+    mvn -B -q -s settings-docker.xml clean package -DskipTests
 
 # ---------- JRE 裁剪阶段 ----------
 # 运行镜像换纯 alpine（musl libc），JRE 必须同为 musl 版，故用 alpine JDK 做 jlink。
