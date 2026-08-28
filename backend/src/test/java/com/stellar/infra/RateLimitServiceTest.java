@@ -1,5 +1,6 @@
 package com.stellar.infra;
 
+import com.stellar.system.service.SysSettingService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -8,7 +9,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.RedisScript;
 
-import java.lang.reflect.Field;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -29,24 +29,17 @@ class RateLimitServiceTest {
     @Mock
     private StringRedisTemplate stringRedisTemplate;
 
+    @Mock
+    private SysSettingService settingService;
+
     private RateLimitService rateLimitService;
 
     @BeforeEach
     void setUp() {
-        rateLimitService = new RateLimitService(stringRedisTemplate);
-        // @Value 在单元测试里不会被注入，手动把默认日限额设为与生产一致的 50 / 200
-        setField("defaultDaily", 50);
-        setField("defaultUserDaily", 200);
-    }
-
-    private void setField(String name, int v) {
-        try {
-            Field f = RateLimitService.class.getDeclaredField(name);
-            f.setAccessible(true);
-            f.set(rateLimitService, v);
-        } catch (ReflectiveOperationException e) {
-            throw new RuntimeException(e);
-        }
+        // sys_setting 未配置时回退常量默认 50 / 200（与生产一致）
+        when(settingService.get(RateLimitService.KEY_DEFAULT_DAILY, null)).thenReturn(null);
+        when(settingService.get(RateLimitService.KEY_DEFAULT_USER_DAILY, null)).thenReturn(null);
+        rateLimitService = new RateLimitService(stringRedisTemplate, settingService);
     }
 
     private void stubScriptResult(Long v) {

@@ -23,7 +23,8 @@
 | --- | --- | --- |
 | `CORS_ALLOWED_ORIGINS` | 前端源白名单（逗号分隔，禁通配） | 同源反代不触发 CORS，设为实际域名兜底跨域调试 |
 | `TRUSTED_PROXIES` | 可信反代白名单（精确 IP 或 IPv4 CIDR） | 后端经 Docker 网桥访问时追加网段（如 `172.17.0.0/16`），否则限流按网关 IP 计数 |
-| `RATE_LIMIT_DAILY` / `RATE_LIMIT_USER_DAILY` | 游客/登录用户单日限流默认配额 | 按需调整 |
+
+限流阈值（`rate_limit.default_daily` / `rate_limit.default_user_daily`）不在 `.env`，改由后台「系统管理 → 系统设置」页配置（`sys_setting` 表，热加载，默认 50/200）。
 
 配置错误会在启动日志暴露：`[CORS] 白名单源: [...]` 可验证 CORS 生效值。
 

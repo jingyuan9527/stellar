@@ -1,9 +1,9 @@
 package com.stellar.infra;
 
 import com.stellar.common.CacheConstants;
+import com.stellar.system.service.SysSettingService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.data.redis.core.script.RedisScript;
@@ -24,12 +24,17 @@ import java.util.Collections;
 @RequiredArgsConstructor
 public class RateLimitService {
 
-    @Value("${rate-limit.default-daily:50}")
-    private int defaultDaily;
+    /** 游客单日限流阈值 sys_setting 键 */
+    public static final String KEY_DEFAULT_DAILY = "rate_limit.default_daily";
 
-    /** 登录用户默认日配额（注解未显式指定时生效），显著高于游客档 */
-    @Value("${rate-limit.default-user-daily:200}")
-    private int defaultUserDaily;
+    /** 登录用户单日限流阈值 sys_setting 键 */
+    public static final String KEY_DEFAULT_USER_DAILY = "rate_limit.default_user_daily";
+
+    /** 游客档默认阈值（sys_setting 未配置时兜底） */
+    private static final int DEFAULT_DAILY = 50;
+
+    /** 登录用户档默认阈值（sys_setting 未配置时兜底，显著高于游客档） */
+    private static final int DEFAULT_USER_DAILY = 200;
 
     /** 游客主体 key 前缀，用于选择默认配额档 */
     private static final String SUBJECT_IP_PREFIX = "ip:";
@@ -46,6 +51,26 @@ public class RateLimitService {
             Long.class);
 
     private final StringRedisTemplate stringRedisTemplate;
+    private final SysSettingService settingService;
+
+    /**
+     * 动因：阈值改为后台「系统设置」页热配（sys_setting），提升拉项目即可部署，不再依赖 .env。
+     * 每次调用实读库（走 SysSettingService 缓存），未配置或非法值回退常量默认。
+     */
+    private int defaultDaily() {
+        return parseThreshold(settingService.get(KEY_DEFAULT_DAILY, null), DEFAULT_DAILY);
+    }
+
+    private int defaultUserDaily() {
+        return parseThreshold(settingService.get(KEY_DEFAULT_USER_DAILY, null), DEFAULT_USER_DAILY);
+    }
+
+    private int parseThreshold(String v, int fallback) {
+        if (v != null && v.trim().matches("\\d{1,9}")) {
+            return Integer.parseInt(v.trim());
+        }
+        return fallback;
+    }
 
     /**
      * 自增并判断是否超限。
@@ -55,7 +80,7 @@ public class RateLimitService {
      * @return 当前次数；-1 表示超限或 Redis 不可用
      */
     public int tryIncr(String subject, int daily) {
-        int fallback = subject.startsWith(SUBJECT_IP_PREFIX) ? defaultDaily : defaultUserDaily;
+        int fallback = subject.startsWith(SUBJECT_IP_PREFIX) ? defaultDaily() : defaultUserDaily();
         int limit = daily > 0 ? daily : fallback;
         String key = CacheConstants.RATE_LIMIT_PREFIX + subject + ":" + LocalDate.now();
         try {

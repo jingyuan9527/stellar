@@ -552,6 +552,15 @@ INSERT INTO sys_setting (setting_key, setting_value, description, create_time, u
 SELECT 'system.user.init-password', 'Stellar@123456', '用户初始密码(admin建号/重置密码的默认口令，登录后强制修改)', NOW(), NOW()
 WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'system.user.init-password');
 
+-- 单日限流阈值 → sys_setting（后台「系统设置」页可改，热加载；RateLimitService 未配时回退内置默认）
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'rate_limit.default_daily', '50', '游客单日限流阈值(@RateLimit 未显式指定 daily 时生效)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'rate_limit.default_daily');
+
+INSERT INTO sys_setting (setting_key, setting_value, description, create_time, update_time)
+SELECT 'rate_limit.default_user_daily', '200', '登录用户单日限流阈值(@RateLimit 未显式指定 loginDaily 时生效)', NOW(), NOW()
+WHERE NOT EXISTS (SELECT 1 FROM sys_setting WHERE setting_key = 'rate_limit.default_user_daily');
+
 -- ===== 备忘同步（Memos 笔记备份 + AI 打标签）=====
 -- 全量拉取 memo.booksy.cf 笔记备份到本地；远端删除 → 本地标记删除；AI 标签写回远端(content 追加 #标签)。
 CREATE TABLE IF NOT EXISTS memos_note (

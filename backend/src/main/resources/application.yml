@@ -91,11 +91,6 @@ management:
       probes:
         enabled: true
 
-rate-limit:
-  default-daily: ${RATE_LIMIT_DAILY:50}
-  # 登录用户默认日配额（@RateLimit 未显式指定 loginDaily 时生效）
-  default-user-daily: ${RATE_LIMIT_USER_DAILY:200}
-
 # RAG 检索管线配置（登录用户聊天）：改写/重排/判定各一次 LLM 调用，无需可关
 stellar:
   rag:

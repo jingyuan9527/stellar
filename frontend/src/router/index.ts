@@ -305,10 +305,16 @@ export const routes: RouteRecordRaw[] = [
             meta: { title: '系统监控', icon: 'pulse', order: 6, requiresAdmin: true },
           },
           {
+            path: 'setting',
+            name: 'SystemSetting',
+            component: () => import('@/views/system/setting/index.vue'),
+            meta: { title: '系统设置', icon: 'settings', order: 7, requiresAdmin: true },
+          },
+          {
             path: 'users',
             name: 'SystemUsers',
             component: () => import('@/views/system/user/index.vue'),
-            meta: { title: '用户管理', icon: 'personAdd', order: 7, requiresAdmin: true },
+            meta: { title: '用户管理', icon: 'personAdd', order: 8, requiresAdmin: true },
           },
         ],
       },
