@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { NCard, NButton, NSpace, NSwitch, NIcon, useMessage } from 'naive-ui'
-import type { RouteRecordRaw } from 'vue-router'
-import { routes } from '@/router'
 import { getMenuVisibilityList, batchUpdateMenuVisibility } from '@/api/menu-visibility'
 import type { MenuVisibilityItem } from '@/types/api'
+import { getRouteToolLeaves } from '@/composables/useRouteTools'
 import { iconMap } from '@/utils/icons'
 import SkeletonList from '@/components/SkeletonList.vue'
 
@@ -24,44 +23,26 @@ const loading = ref(false)
 const saving = ref(false)
 const groups = ref<Group[]>([])
 
-function joinPath(parent: string, child: string) {
-  if (child.startsWith('/')) return child
-  const base = parent.endsWith('/') ? parent.slice(0, -1) : parent
-  return `${base}/${child}`
-}
-
-/** 按一级菜单分组提取叶子路由（排除天然公开与 hidden） */
+/** 按二级菜单分组提取叶子路由（排除天然公开与 hidden），后台可开关 → 仅非天然公开入列 */
 function buildGroups(): Group[] {
-  const groupsMap = new Map<string, Group>()
-  const root = routes.find((r) => r.name === 'Root')
-  if (!root?.children) return []
-  const walk = (records: RouteRecordRaw[], parentPath: string, parentName: string, parentIcon?: string) => {
-    for (const r of records) {
-      if (r.meta?.hidden) continue
-      const fullPath = joinPath(parentPath, r.path)
-      const visibleChildren = r.children?.filter((c) => !c.meta?.hidden) ?? []
-      if (visibleChildren.length > 0) {
-        walk(r.children!, fullPath, (r.meta?.title as string) || parentName, r.meta?.icon || parentIcon)
-      } else {
-        if (r.meta?.requiresAuth === false) continue
-        const group = groupsMap.get(parentPath) ?? {
-          name: parentName || '顶级',
-          icon: parentIcon,
-          items: [] as Row[],
-        }
-        group.items.push({
-          routeKey: fullPath,
-          routeName: (r.meta?.title as string) || String(r.name) || r.path,
-          parentKey: parentPath || null,
-          parentName,
-          publicVisible: 0,
-          sortOrder: 0,
-        })
-        groupsMap.set(parentPath, group)
-      }
+const groupsMap = new Map<string, Group>()
+  for (const t of getRouteToolLeaves()) {
+    if (t.natural) continue
+    const group = groupsMap.get(t.parentKey) ?? {
+      name: t.parentName,
+      icon: t.topIcon,
+      items: [] as Row[],
     }
+    group.items.push({
+      routeKey: t.key,
+      routeName: t.title,
+      parentKey: t.parentKey || null,
+      parentName: t.parentName,
+      publicVisible: 0,
+      sortOrder: 0,
+    })
+    groupsMap.set(t.parentKey, group)
   }
-  walk(root.children, '', '顶级')
   return [...groupsMap.values()].filter((g) => g.items.length > 0)
 }
 

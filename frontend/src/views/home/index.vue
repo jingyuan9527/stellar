@@ -1,68 +1,49 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NIcon, useMessage } from 'naive-ui'
+import { NButton, NTag, NIcon } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { useMenuStore } from '@/store/menu'
-import { routes } from '@/router'
-import type { RouteRecordRaw } from 'vue-router'
 import { getPublicProfile } from '@/api/profile'
 import type { Profile } from '@/types/api'
+import { getRouteToolLeaves } from '@/composables/useRouteTools'
 import { iconMap } from '@/utils/icons'
 import HeroSection from '@/components/HeroSection.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 
 const router = useRouter()
-const message = useMessage()
 const authStore = useAuthStore()
 const menuStore = useMenuStore()
 const profile = ref<Profile | null>(null)
-
-function joinPath(parent: string, child: string) {
-  if (child.startsWith('/')) return child
-  const base = parent.endsWith('/') ? parent.slice(0, -1) : parent
-  return `${base}/${child}`
-}
 
 interface ToolItem {
   key: string
   title: string
   icon?: string
   description?: string
-  /** 天然公开（meta.requiresAuth===false）；false 表示仅由后台游客配置开放，游客点击需先登录 */
-  natural: boolean
+  /** 游客可访问（无需登录）：天然公开或命中后台游客配置 publicKeys */
+  public: boolean
 }
 
-/** 工具卡分组：从路由提取带 description 的公开叶子，按一级类目分组 */
+/** 工具卡分组：自共享叶子里提取带 description 的公开工具，按一级菜单分组 */
 const toolGroups = computed(() => {
   const keys = new Set(menuStore.publicKeys)
-  const groups: Record<string, ToolItem[]> = {}
-  const walk = (records: RouteRecordRaw[], parentPath: string, category: string | undefined, isTopLevel: boolean) => {
-    for (const r of records) {
-      if (r.meta?.hidden) continue
-      const fullPath = joinPath(parentPath, r.path)
-      const visibleChildren = r.children?.filter((c) => !c.meta?.hidden) ?? []
-      const cat = isTopLevel ? r.meta?.title : category
-      if (visibleChildren.length > 0) {
-        walk(r.children!, fullPath, cat, false)
-      } else if (r.meta?.description) {
-        const natural = r.meta?.requiresAuth === false
-        if (natural || keys.has(fullPath)) {
-          const g = cat || '工具'
-          ;(groups[g] ??= []).push({
-            key: fullPath,
-            title: r.meta.title as string,
-            icon: r.meta.icon as string,
-            description: r.meta.description as string,
-            natural,
-          })
-        }
-      }
-    }
+  const groups = new Map<string, ToolItem[]>()
+  for (const t of getRouteToolLeaves()) {
+    const open = t.natural || keys.has(t.key)
+    if (!open || !t.description) continue
+    const g = t.topName || '工具'
+    const arr = groups.get(g) ?? []
+    arr.push({
+      key: t.key,
+      title: t.title,
+      icon: t.icon,
+      description: t.description,
+      public: open,
+    })
+    groups.set(g, arr)
   }
-  const root = routes.find((r) => r.name === 'Root')
-  if (root?.children) walk(root.children, '', undefined, true)
-  return Object.entries(groups).map(([category, items]) => ({ category, items }))
+  return [...groups].map(([category, items]) => ({ category, items }))
 })
 
 const skills = computed(() =>
@@ -71,13 +52,8 @@ const skills = computed(() =>
     : [],
 )
 
-/** 游客点击后台配置开放的页面：提示后引导登录 */
+/** 游客点击后台配置开放的页面：公开项（含配置开放）直接进入 */
 function openTool(tool: ToolItem) {
-  if (!authStore.isLogin && !tool.natural) {
-    message.warning('该工具需登录后使用，请先登录')
-    router.push(`/login?redirect=${encodeURIComponent(tool.key)}`)
-    return
-  }
   router.push(tool.key)
 }
 
@@ -132,7 +108,7 @@ onMounted(async () => {
               :style="{ animationDelay: `${(gi * 3 + ci) * 60}ms` }"
               @click="openTool(c)"
             >
-              <span v-if="!authStore.isLogin && !c.natural" class="tool-card-badge">需登录</span>
+              <span v-if="!authStore.isLogin && !c.public" class="tool-card-badge">需登录</span>
               <div class="tool-card-icon">
                 <NIcon size="22">
                   <component :is="iconMap[c.icon || 'grid']" />
