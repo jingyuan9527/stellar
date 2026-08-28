@@ -132,13 +132,23 @@ onBeforeUnmount(() => {
    全屏工具页（json/cover）引用 --content-height，替代 calc(100vh - 魔法数字)。 */
 .public-content {
   --content-height: calc(100vh - 56px);
+  /* 与 content-style 内边距对齐，供 guest-content 贴底计算 */
+  --guest-pad-x: 16px;
   background: var(--c-bg);
 }
 
 .guest-content {
   display: flex;
   flex-direction: column;
-  min-height: 100%;
+  /* naive 自定义滚动下内容盒高度由内容撑开，min-height:% 失效；
+     只能按视口算：视口 - 顶栏(56px) - 内边距（上下各 --guest-pad-x）。 */
+  min-height: calc(var(--content-height) - var(--guest-pad-x) - var(--guest-pad-x));
+}
+
+@media (max-width: 768px) {
+  .public-content {
+    --guest-pad-x: 12px;
+  }
 }
 
 .layout-content:not(.public-content) {
