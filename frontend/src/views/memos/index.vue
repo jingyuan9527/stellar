@@ -724,7 +724,9 @@ onMounted(() => {
 })
 </script>
 
+<!-- 单一根节点：多个根会卡死 BasicLayout 的 Transition out-in（leave 过渡无法落根元素，新组件永不挂载） -->
 <template>
+  <div class="memos-root">
   <div class="memos-page" :style="{ height: pageHeight }">
       <NCard :bordered="false" class="action-bar">
         <div class="bar-row">
@@ -1094,6 +1096,7 @@ onMounted(() => {
         </template>
       </NDrawerContent>
     </NDrawer>
+  </div>
 </template>
 
 <style scoped>
