@@ -30,7 +30,11 @@ const toolGroups = computed(() => {
   const keys = new Set(menuStore.publicKeys)
   const groups = new Map<string, ToolItem[]>()
   for (const t of getRouteToolLeaves()) {
-    const open = t.natural || keys.has(t.key)
+    // 登录用户：列出全部可访问工具（管理员工具仅本人可见）；
+    // 游客：仅天然公开或后台配置开放的项。
+    const open = authStore.isLogin
+      ? !t.admin || authStore.isAdmin
+      : t.natural || keys.has(t.key)
     if (!open || !t.description) continue
     const g = t.topName || '工具'
     const arr = groups.get(g) ?? []

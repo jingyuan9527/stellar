@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { NIcon, NButton, NDrawer, NDrawerContent } from 'naive-ui'
 import { useRouter, useRoute, type RouteRecordRaw } from 'vue-router'
 import { useThemeStore } from '@/store/theme'
+import { useMenuStore } from '@/store/menu'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { iconMap } from '@/utils/icons'
 import { routes } from '@/router'
@@ -10,6 +11,7 @@ import { routes } from '@/router'
 const router = useRouter()
 const route = useRoute()
 const themeStore = useThemeStore()
+const menuStore = useMenuStore()
 const isMobile = useIsMobile()
 
 const mobileNavShow = ref(false)
@@ -26,13 +28,14 @@ function joinPath(parent: string, child: string) {
 }
 
 /**
- * 公开导航由路由 meta 驱动（铁律：禁止硬编码导航清单）：
- * 收集 requiresAuth===false 且未 hidden 的叶子路由，按一级类目分组，
- * 组内取第一个公开叶子作为入口。独立公开页（home/about）自成一项。
+ * 公开导航由路由 meta + 后台游客配置驱动（铁律：禁止硬编码导航清单）：
+ * 收集 天然公开（requiresAuth===false）或后台配置开放（publicKeys 命中）且未 hidden 的叶子路由，
+ * 按一级类目分组，组内取第一个公开叶子作为入口。独立公开页（home/about）自成一项。
  */
 const navItems = computed<NavItem[]>(() => {
   const items: NavItem[] = []
   const seen = new Set<string>()
+  const publicKeySet = new Set(menuStore.publicKeys)
 
   const collectPublicLeaves = (records: RouteRecordRaw[], parentPath: string): RouteRecordRaw[] =>
     records.flatMap((r) => {
@@ -40,7 +43,7 @@ const navItems = computed<NavItem[]>(() => {
       const fullPath = joinPath(parentPath, r.path)
       const visibleChildren = (r.children ?? []).filter((c) => !c.meta?.hidden)
       if (visibleChildren.length > 0) return collectPublicLeaves(visibleChildren, fullPath)
-      return r.meta?.requiresAuth === false ? [r] : []
+      return r.meta?.requiresAuth === false || publicKeySet.has(fullPath) ? [r] : []
     })
 
   const topLevel = (routes.find((r) => r.name === 'Root')?.children ?? [])
@@ -75,6 +78,11 @@ function isActive(to: string) {
   const longest = hits.reduce((a, b) => (b.to.length > a.to.length ? b : a))
   return longest.to === to
 }
+
+// 游客顶栏只挂载于游客布局：每次挂载拉取最新后台公开配置，命中项进导航
+onMounted(() => {
+  menuStore.loadPublicConfig()
+})
 
 function go(to: string) {
   mobileNavShow.value = false
