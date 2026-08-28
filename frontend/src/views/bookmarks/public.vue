@@ -66,13 +66,18 @@ function onPageChange(page: number) {
 
 onMounted(load)
 
+// favicon 加载失败的书签 url 集合，命中则用首字母兜底
+const faviconFailed = ref<Set<string>>(new Set())
 function faviconUrl(url: string) {
   try {
     const host = new URL(url).hostname
-    return `https://www.google.com/s2/favicons?domain=${host}&sz=64`
+    return `https://favicon.yandex.net/favicon/v2/${host}`
   } catch {
     return ''
   }
+}
+function onFaviconError(url: string) {
+  faviconFailed.value.add(url)
 }
 </script>
 
@@ -130,7 +135,13 @@ function faviconUrl(url: string) {
           rel="noopener noreferrer"
         >
           <div class="card-head">
-            <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="($event.target as HTMLImageElement).style.display = 'none'" />
+            <img
+              v-if="faviconUrl(b.url) && !faviconFailed.has(b.url)"
+              :src="faviconUrl(b.url)"
+              class="favicon"
+              alt=""
+              @error="onFaviconError(b.url)"
+            />
             <div v-else class="favicon favicon-fallback">{{ (b.title || b.url).slice(0, 1) }}</div>
             <div class="card-title">{{ b.title || b.url }}</div>
           </div>

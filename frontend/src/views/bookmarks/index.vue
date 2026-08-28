@@ -482,13 +482,17 @@ function onCardMoreSelect(key: string, b: Bookmark) {
 }
 
 // ===== 工具函数 =====
+const faviconFailed = ref<Set<string>>(new Set())
 function faviconUrl(url: string) {
   try {
     const host = new URL(url).hostname
-    return `https://www.google.com/s2/favicons?domain=${host}&sz=64`
+    return `https://favicon.yandex.net/favicon/v2/${host}`
   } catch {
     return ''
   }
+}
+function onFaviconError(url: string) {
+  faviconFailed.value.add(url)
 }
 
 function categoryName(id: number | null) {
@@ -710,7 +714,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
                   class="card-check"
                   @update:checked="toggleCheck(b.id)"
                 />
-                <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="($event.target as HTMLImageElement).style.display = 'none'" />
+                <img v-if="faviconUrl(b.url) && !faviconFailed.has(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="onFaviconError(b.url)" />
                 <div v-else class="favicon favicon-fallback">{{ (b.title || b.url).slice(0, 1) }}</div>
                 <n-ellipsis class="card-title" :tooltip="false">
                   <a :href="b.url" target="_blank" rel="noopener noreferrer">{{ b.title || b.url }}</a>
