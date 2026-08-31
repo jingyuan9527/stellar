@@ -127,7 +127,8 @@ public class BookmarkService {
 
     /**
      * 新增书签：URL 规范化 + 业务层查重（已存在抛异常提示）→ 抓取标题 → 落库 →
-     * 异步跑「健康检测 + AI 简介」（失败不阻塞，状态可见可手动补跑）。
+     * 异步跑「健康检测 + AI 简介」（失败不阻塞，状态可见可手动补跑）；
+     * {@code skipAiSummary=true} 时仅执行健康检测，不生成 AI 简介。
      */
     @Transactional
     public BookmarkVO create(BookmarkSaveDTO dto) {
@@ -145,7 +146,8 @@ public class BookmarkService {
         bookmark.setCategoryId(dto.getCategoryId());
         bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
         bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
-        bookmark.setSummaryStatus(1);
+        boolean skipAiSummary = Boolean.TRUE.equals(dto.getSkipAiSummary());
+        bookmark.setSummaryStatus(skipAiSummary ? 0 : 1);
         bookmark.setCheckStatus(1);
         bookmark.setCreateTime(LocalDateTime.now());
         bookmark.setUpdateTime(LocalDateTime.now());
@@ -161,8 +163,8 @@ public class BookmarkService {
                 log.warn("[书签] 新增抓取标题失败 id={} url={}: {}", bookmark.getId(), url, e.getMessage());
             }
         }
-        // 异步后置：健康检测 + AI 简介（失败仅状态置失败，不阻塞）
-        bookmarkAiService.postCreateAsync(bookmark.getId(), url);
+        // 异步后置：健康检测 + AI 简介（失败仅状态置失败，不阻塞）；skipAiSummary 时跳过 AI 简介
+        bookmarkAiService.postCreateAsync(bookmark.getId(), url, skipAiSummary);
         return toVO(bookmark);
     }
 

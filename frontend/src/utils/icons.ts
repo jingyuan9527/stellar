@@ -63,6 +63,7 @@ import {
   PersonAddOutline,
   ServerOutline,
   BookmarkOutline,
+  AddOutline,
 } from '@vicons/ionicons5'
 
 export const iconMap: Record<string, Component> = {
@@ -107,6 +108,7 @@ export const iconMap: Record<string, Component> = {
   chatbubbles: ChatbubblesOutline,
   chatbubble: ChatbubbleEllipsesOutline,
   bulb: BulbOutline,
+  add: AddOutline,
   book: BookOutline,
   persona: BodyOutline,
   build: BuildOutline,

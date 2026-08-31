@@ -37,4 +37,7 @@ public class BookmarkSaveDTO {
 
     /** 是否置顶：0 否 1 是 */
     private Integer isPinned;
+
+    /** 是否跳过 AI 简介自动生成：true 关闭（标题仍照常抓取，健康检测仍执行） */
+    private Boolean skipAiSummary;
 }

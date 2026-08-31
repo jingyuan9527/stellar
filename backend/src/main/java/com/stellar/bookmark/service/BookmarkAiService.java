@@ -37,11 +37,13 @@ public class BookmarkAiService {
             "若链接指向的网页内容影响简介判断，先调用 fetch_url 工具获取网页内容再生成简介；"
                     + "无法获取的链接基于已有信息生成。";
 
-    /** 新增后置任务：先健康检测，后 AI 简介（串行，均异步）。 */
+    /** 新增后置任务：健康检测必做；AI 简介按 skipAiSummary 跳过（均异步）。 */
     @Async("aiTaskExecutor")
-    public void postCreateAsync(Long id, String url) {
+    public void postCreateAsync(Long id, String url, boolean skipAiSummary) {
         doCheck(id, url);
-        doSummary(id, url);
+        if (!skipAiSummary) {
+            doSummary(id, url);
+        }
     }
 
     /** URL 变更后的异步复检（仅健康检测，编辑保存不阻塞）。 */

@@ -197,10 +197,13 @@ const formRules: FormRules = {
 }
 const fetchLoading = ref(false)
 const fetchExists = ref(false)
+// 新增时是否自动生成 AI 简介（关闭则后端跳过，仅健康检测）
+const autoSummary = ref(true)
 
 function openCreate() {
   editing.value = null
   Object.assign(form, { url: '', title: '', summary: '', note: '', categoryId: activeCategory.value && activeCategory.value !== -1 ? activeCategory.value : undefined, isPublic: 0, isPinned: 0 })
+  autoSummary.value = true
   fetchExists.value = false
   modalVisible.value = true
 }
@@ -246,7 +249,7 @@ async function submit() {
       await updateBookmark(editing.value.id, { ...form })
       message.success('已保存')
     } else {
-      await createBookmark({ ...form })
+      await createBookmark({ ...form, skipAiSummary: !autoSummary.value })
       message.success('已添加')
     }
     modalVisible.value = false
@@ -648,7 +651,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
         <div class="category-title category-title-row">
           自定义分类
           <n-button text size="tiny" @click="openCatCreate">
-            <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
+            <template #icon><n-icon><component :is="iconMap.add" /></n-icon></template>
           </n-button>
         </div>
         <div
@@ -830,7 +833,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <div class="category-title category-title-row">
             自定义分类
             <n-button text size="tiny" @click="openCatCreate">
-              <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
+              <template #icon><n-icon><component :is="iconMap.add" /></n-icon></template>
             </n-button>
           </div>
           <div
@@ -877,6 +880,12 @@ const categoryOptions = computed<SelectOption[]>(() => [
         </n-form-item>
         <n-form-item label="AI 简介">
           <n-input v-model:value="form.summary" type="textarea" :rows="2" placeholder="新增后自动生成，可手动编辑" />
+        </n-form-item>
+        <n-form-item v-if="!editing" label="AI 简介自动生成">
+          <div class="ai-switch">
+            <n-switch v-model:value="autoSummary" />
+            <span class="ai-switch-tip">开启后新增书签自动生成 AI 简介；关闭仅保存 URL 与手动填写内容</span>
+          </div>
         </n-form-item>
         <n-form-item label="备注">
           <n-input v-model:value="form.note" type="textarea" :rows="2" placeholder="可选，支持搜索" />
@@ -1106,6 +1115,8 @@ const categoryOptions = computed<SelectOption[]>(() => [
 
 .pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
 .exists-tip { margin-bottom: var(--sp-3); }
+.ai-switch { display: flex; align-items: center; gap: var(--sp-2); }
+.ai-switch-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
 
 @media (max-width: 768px) {
   .toolbar { gap: var(--sp-2); }

@@ -830,6 +830,8 @@ export interface BookmarkSave {
   categoryId?: number | null
   isPublic?: number
   isPinned?: number
+  /** 新增时跳过 AI 简介自动生成（true=关闭自动获取简介，标题仍照常抓取） */
+  skipAiSummary?: boolean
 }
 
 export interface BookmarkCategory {
