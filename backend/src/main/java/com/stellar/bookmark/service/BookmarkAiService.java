@@ -5,12 +5,16 @@ import com.stellar.ai.tool.WebPageFetchTool;
 import com.stellar.bookmark.entity.Bookmark;
 import com.stellar.bookmark.mapper.BookmarkMapper;
 import com.stellar.infra.ExternalCallLogger;
+import com.stellar.infra.SafeUrlValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.jsoup.Jsoup;
+import org.jsoup.nodes.Document;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
@@ -37,6 +41,11 @@ public class BookmarkAiService {
             "若链接指向的网页内容影响简介判断，先调用 fetch_url 工具获取网页内容再生成简介；"
                     + "无法获取的链接基于已有信息生成。";
 
+    /** 抓取标题超时（毫秒） */
+    private static final int FETCH_TIMEOUT_MS = 10_000;
+    /** 抓取标题响应体上限 2MB */
+    private static final int FETCH_MAX_BODY = 2 * 1024 * 1024;
+
     /** 新增后置任务：健康检测必做；AI 简介按 skipAiSummary 跳过（均异步）。 */
     @Async("aiTaskExecutor")
     public void postCreateAsync(Long id, String url, boolean skipAiSummary) {
@@ -44,6 +53,31 @@ public class BookmarkAiService {
         if (!skipAiSummary) {
             doSummary(id, url);
         }
+    }
+
+    /** 批量新增后置任务：逐条抓标题（空则补）+ 健康检测 + AI 简介。单线程串行，避免并发外部请求打满池。 */
+    @Async("aiTaskExecutor")
+    public void postCreateBatchAsync(List<Long> ids, boolean skipAiSummary) {
+        for (Long id : ids) {
+            Bookmark bookmark = bookmarkMapper.selectById(id);
+            if (bookmark == null) {
+                continue;
+            }
+            if (!StringUtils.hasText(bookmark.getTitle())) {
+                try {
+                    bookmark.setTitle(fetchTitle(bookmark.getUrl()));
+                    bookmark.setUpdateTime(LocalDateTime.now());
+                    bookmarkMapper.updateById(bookmark);
+                } catch (Exception e) {
+                    log.warn("[书签] 批量新增抓标题失败 id={} url={}: {}", id, bookmark.getUrl(), e.getMessage());
+                }
+            }
+            doCheck(id, bookmark.getUrl());
+            if (!skipAiSummary) {
+                doSummary(id, bookmark.getUrl());
+            }
+        }
+        log.info("[书签] 批量新增后置任务完成 count={} skipAiSummary={}", ids.size(), skipAiSummary);
     }
 
     /** URL 变更后的异步复检（仅健康检测，编辑保存不阻塞）。 */
@@ -123,5 +157,19 @@ public class BookmarkAiService {
         return "请为以下网址生成一段 20-60 字的中文简介，概括网站内容与用途。\n"
                 + "要求：\n- 只输出简介本身，不要编号、引号或多余文字\n"
                 + "- 简洁准确，突出网站核心价值\n\n网址：\n" + url;
+    }
+
+    /** 抓取网页标题（jsoup + SafeUrlValidator 防 SSRF，失败抛异常由调用方处理）。 */
+    private String fetchTitle(String url) throws Exception {
+        URI uri = SafeUrlValidator.validatePublicHttpUrl(url, "书签抓取");
+        Document doc = Jsoup.connect(uri.toString())
+                .followRedirects(false)
+                .timeout(FETCH_TIMEOUT_MS)
+                .maxBodySize(FETCH_MAX_BODY)
+                .userAgent("Mozilla/5.0 (compatible; StellarBot/1.0; +https://booksy.cf)")
+                .execute()
+                .parse();
+        String title = doc.title() == null ? "" : doc.title().trim();
+        return title.isEmpty() ? null : title;
     }
 }

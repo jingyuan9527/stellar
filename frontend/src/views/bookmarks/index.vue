@@ -9,13 +9,14 @@ import type { DropdownOption, FormInst, FormRules, SelectOption } from 'naive-ui
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import StateError from '@/components/StateError.vue'
 import {
-  getBookmarks, createBookmark, updateBookmark, deleteBookmark, deleteBookmarks,
+  getBookmarks, createBookmark, createBookmarks, updateBookmark, deleteBookmark, deleteBookmarks,
   batchBookmarkCategory, batchBookmarkVisibility, batchBookmarkSummary, batchBookmarkCheck,
   refreshAllBookmarkSummary, checkAllBookmarks, fetchBookmarkInfo,
+  bookmarkClassifySuggest, bookmarkClassifyApply,
   getBookmarkCategories, createBookmarkCategory, updateBookmarkCategory,
   deleteBookmarkCategory, reorderBookmarkCategories,
 } from '@/api/bookmarks'
-import type { Bookmark, BookmarkCategory, BookmarkSave } from '@/types/api'
+import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkClassifyPlan, BookmarkPlanAction, BookmarkSave } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
@@ -343,6 +344,154 @@ async function handleBatchDelete() {
   loadCategories()
 }
 
+// ===== 批量新增 =====
+const batchVisible = ref(false)
+const batchSaving = ref(false)
+const batchResult = ref<BookmarkBatchCreateResult | null>(null)
+const batchForm = reactive({
+  urls: '',
+  categoryId: undefined as number | undefined,
+  isPublic: 0,
+  autoSummary: true,
+})
+
+/** 识别行数：去空白，跳过空行与 # 注释行（与后端规则一致） */
+const batchLineCount = computed(() => {
+  if (!batchForm.urls.trim()) return 0
+  return batchForm.urls.split(/\r?\n/).filter((l) => {
+    const t = l.trim()
+    return t && !t.startsWith('#')
+  }).length
+})
+
+function openBatchCreate() {
+  batchResult.value = null
+  Object.assign(batchForm, {
+    urls: '',
+    categoryId: activeCategory.value && activeCategory.value !== -1 ? activeCategory.value : undefined,
+    isPublic: 0,
+    autoSummary: true,
+  })
+  batchVisible.value = true
+}
+
+async function submitBatchCreate() {
+  if (!batchForm.urls.trim()) {
+    message.warning('请输入网址')
+    return
+  }
+  if (batchLineCount.value > 50) {
+    message.warning(`单批最多 50 条，当前 ${batchLineCount.value} 条`)
+    return
+  }
+  batchSaving.value = true
+  try {
+    const res = await createBookmarks({
+      urls: batchForm.urls,
+      categoryId: batchForm.categoryId,
+      isPublic: batchForm.isPublic,
+      skipAiSummary: !batchForm.autoSummary,
+    })
+    batchResult.value = res
+    if (res.inserted > 0) {
+      message.success(`成功新增 ${res.inserted} 条，后台处理中`)
+      load()
+      loadCategories()
+    }
+    if (res.failed.length > 0 && res.inserted > 0) {
+      message.warning(`新增 ${res.inserted} 条，${res.failed.length} 条跳过`)
+    }
+  } finally {
+    batchSaving.value = false
+  }
+}
+
+// ===== AI 智能分类 =====
+const classifyVisible = ref(false)
+const classifyLoading = ref(false)
+const classifyApplying = ref(false)
+const classifyPlan = ref<BookmarkClassifyPlan | null>(null)
+
+async function openClassify() {
+  if (checkedKeys.value.length === 0) {
+    message.warning('请先勾选书签')
+    return
+  }
+  if (checkedKeys.value.length > 50) {
+    message.warning('AI 分类单次最多 50 条，请分批处理')
+    return
+  }
+  classifyVisible.value = true
+  classifyPlan.value = null
+  await runSuggest()
+}
+
+async function runSuggest() {
+  classifyLoading.value = true
+  try {
+    classifyPlan.value = await bookmarkClassifySuggest([...checkedKeys.value])
+  } catch {
+    classifyPlan.value = null
+  } finally {
+    classifyLoading.value = false
+  }
+}
+
+async function submitClassify() {
+  if (!classifyPlan.value) return
+  if (!classifyPlan.value.actions.some((a) => a.status !== 'invalid')) {
+    message.warning('方案无可执行动作')
+    return
+  }
+  classifyApplying.value = true
+  try {
+    const res = await bookmarkClassifyApply(classifyPlan.value)
+    const invalid = res.actions.filter((a) => a.status === 'invalid').length
+    message.success(invalid > 0
+      ? `执行完成 ${res.executed} 个动作，${invalid} 个无效已跳过`
+      : `执行完成 ${res.executed} 个动作`)
+    classifyVisible.value = false
+    classifyPlan.value = null
+    checkedKeys.value = []
+    load()
+    loadCategories()
+  } finally {
+    classifyApplying.value = false
+  }
+}
+
+const actionTypeLabels: Record<string, string> = {
+  create: '新建分类',
+  assign: '归入分类',
+  rename: '重命名',
+  merge: '合并分类',
+  delete: '删除分类',
+}
+
+function actionSummary(a: BookmarkPlanAction): string {
+  switch (a.type) {
+    case 'create':
+      return `建立分类「${a.resolvedName || a.name}」` + (a.resolvedCategoryId != null ? '（已存在，复用）' : '')
+    case 'assign':
+      return `归入「${categoryName(a.categoryId ?? null)}」`
+    case 'rename':
+      return `「${categoryName(a.categoryId ?? null)}」改名为「${a.name}」`
+    case 'merge':
+      return `合并 ${(a.fromCategoryIds || []).map((id) => categoryName(id)).join('、')} → 「${categoryName(a.categoryId ?? null)}」`
+    case 'delete':
+      return `删除「${categoryName(a.categoryId ?? null)}」（书签归入未分类）`
+    default:
+      return a.type
+  }
+}
+
+function actionPreview(a: BookmarkPlanAction): string {
+  const ids = a.bookmarkIds || []
+  if (ids.length === 0) return ''
+  const shown = ids.slice(0, 3).map((id) => list.value.find((b) => b.id === id)?.title || `#${id}`)
+  return shown.join('、') + (ids.length > 3 ? ` 等 ${ids.length} 条` : '')
+}
+
 // ===== 全局 AI =====
 const globalBusy = ref(false)
 async function handleRefreshAllSummary() {
@@ -440,6 +589,7 @@ async function handleDeleteCategory(c: BookmarkCategory) {
 
 // ===== 移动端更多菜单 =====
 const moreOptions: DropdownOption[] = [
+  { label: 'AI 智能分类', key: 'ai-classify' },
   { label: '批量改分类', key: 'batch-category' },
   { label: '批量设为公开', key: 'batch-public' },
   { label: '批量设为私有', key: 'batch-private' },
@@ -460,6 +610,7 @@ function onMoreSelect(key: string) {
     case 'batch-summary': handleBatchSummary(); break
     case 'batch-check': handleBatchCheck(); break
     case 'batch-delete': handleBatchDelete(); break
+    case 'ai-classify': openClassify(); break
   }
 }
 
@@ -604,6 +755,10 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
           新增书签
         </n-button>
+        <n-button secondary size="small" @click="openBatchCreate">
+          <template #icon><n-icon><component :is="iconMap.add" /></n-icon></template>
+          批量新增
+        </n-button>
       </n-space>
     </div>
 
@@ -613,6 +768,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
         <n-checkbox :checked="isAllChecked" @update:checked="toggleAll">全选</n-checkbox>
         <span class="batch-count">已选 {{ checkedKeys.length }} 项</span>
         <template v-if="!isMobile">
+          <n-button size="tiny" secondary @click="openClassify">AI 分类</n-button>
           <n-button size="tiny" secondary @click="openBatchCategory">改分类</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(1)">公开</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(0)">私有</n-button>
@@ -932,6 +1088,96 @@ const categoryOptions = computed<SelectOption[]>(() => [
       </template>
     </n-modal>
 
+    <!-- 批量新增弹窗 -->
+    <n-modal v-model:show="batchVisible" preset="card" title="批量新增书签" style="width: min(92vw, 620px)">
+      <n-form label-placement="top">
+        <n-form-item label="网址（一行一个）">
+          <n-input
+            v-model:value="batchForm.urls"
+            type="textarea"
+            :rows="8"
+            placeholder="https://example.com&#10;&#10;# 空行与 # 开头的注释行会被跳过"
+            class="batch-input"
+          />
+          <div class="batch-hint">已识别 {{ batchLineCount }} 条 / 上限 50；同批重复网址自动合并</div>
+        </n-form-item>
+        <div class="batch-options">
+          <n-select
+            v-model:value="batchForm.categoryId"
+            :options="categoryOptions"
+            placeholder="默认分类（未分类）"
+            clearable
+            class="batch-cat"
+          />
+          <n-space>
+            <n-button
+              size="small"
+              :type="batchForm.isPublic === 1 ? 'success' : 'default'"
+              secondary
+              @click="batchForm.isPublic = 1"
+            >公开</n-button>
+            <n-button
+              size="small"
+              :type="batchForm.isPublic === 0 ? 'info' : 'default'"
+              secondary
+              @click="batchForm.isPublic = 0"
+            >私有</n-button>
+          </n-space>
+        </div>
+        <n-form-item label="AI 简介自动生成">
+          <div class="ai-switch">
+            <n-switch v-model:value="batchForm.autoSummary" />
+            <span class="ai-switch-tip">开启后逐条后台抓标题、检测链接并生成 AI 简介，可在卡片上看到进度</span>
+          </div>
+        </n-form-item>
+      </n-form>
+      <n-alert v-if="batchResult?.failed.length" type="warning" :show-icon="false" class="batch-fail">
+        <div class="batch-fail-title">有 {{ batchResult.failed.length }} 条未能新增：</div>
+        <div v-for="(f, i) in batchResult.failed" :key="i" class="batch-fail-item">
+          <n-ellipsis class="batch-fail-line" :tooltip="false">{{ f.line }}</n-ellipsis>
+          <span class="batch-fail-reason">{{ f.reason }}</span>
+        </div>
+      </n-alert>
+      <template #footer>
+        <n-space justify="end">
+          <n-button @click="batchVisible = false">关闭</n-button>
+          <n-button type="primary" :loading="batchSaving" @click="submitBatchCreate">新增</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
+    <!-- AI 智能分类弹窗 -->
+    <n-modal v-model:show="classifyVisible" preset="card" title="AI 智能分类" style="width: min(92vw, 640px)">
+      <div v-if="classifyLoading" class="classify-loading">
+        <n-spin size="large" />
+        <span class="classify-loading-text">AI 正在分析 {{ checkedKeys.length }} 条书签并生成分类方案…</span>
+      </div>
+      <div v-else-if="classifyPlan" class="classify-plan">
+        <div
+          v-for="(a, i) in classifyPlan.actions"
+          :key="i"
+          class="plan-action"
+          :class="{ 'plan-action-invalid': a.status === 'invalid' }"
+        >
+          <n-tag size="small" :bordered="false" :type="a.status === 'invalid' ? 'error' : 'primary'" class="plan-tag">
+            {{ actionTypeLabels[a.type] || a.type }}
+          </n-tag>
+          <span class="plan-text">{{ actionSummary(a) }}</span>
+          <span v-if="a.status === 'invalid'" class="plan-invalid">将被忽略（{{ a.reason }}）</span>
+          <span v-if="actionPreview(a)" class="plan-preview">{{ actionPreview(a) }}</span>
+        </div>
+        <div class="plan-stats">共 {{ classifyPlan.bookmarkCount }} 条书签将移动分类</div>
+      </div>
+      <div v-else class="classify-empty">未能生成方案，请重新生成或稍后重试</div>
+      <template #footer>
+        <n-space justify="end">
+          <n-button :disabled="classifyLoading" @click="classifyVisible = false">取消</n-button>
+          <n-button secondary :disabled="classifyLoading" :loading="classifyLoading" @click="runSuggest">重新生成</n-button>
+          <n-button type="primary" :disabled="!classifyPlan || classifyLoading" :loading="classifyApplying" @click="submitClassify">确认执行</n-button>
+        </n-space>
+      </template>
+    </n-modal>
+
     <!-- 分类新增/编辑弹窗 -->
     <n-modal v-model:show="catModalVisible" preset="card" :title="catEditing ? '编辑分类' : '新增分类'" style="width: min(92vw, 420px)">
       <n-input v-model:value="catName" placeholder="分类名称" @keyup.enter="submitCategory" />
@@ -1118,6 +1364,54 @@ const categoryOptions = computed<SelectOption[]>(() => [
 .ai-switch { display: flex; align-items: center; gap: var(--sp-2); }
 .ai-switch-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
 
+.batch-input { width: 100%; }
+.batch-hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: var(--sp-1); }
+.batch-options { display: flex; align-items: center; gap: var(--sp-3); margin-bottom: var(--sp-3); }
+.batch-cat { width: 240px; }
+.batch-fail { margin-bottom: var(--sp-2); }
+.batch-fail-title { font-weight: 600; margin-bottom: var(--sp-1); }
+.batch-fail-item {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: 2px 0;
+  font-size: var(--fs-xs);
+}
+.batch-fail-line { flex: 1; min-width: 0; color: var(--c-text-2); }
+.batch-fail-reason { flex-shrink: 0; color: var(--c-error, #d03050); }
+
+.classify-loading {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--sp-3);
+  padding: 40px 0;
+}
+.classify-loading-text { font-size: var(--fs-sm); color: var(--c-text-2); }
+.classify-plan { display: flex; flex-direction: column; gap: var(--sp-2); }
+.classify-empty { text-align: center; color: var(--c-text-3); padding: 40px 0; font-size: var(--fs-sm); }
+.plan-action {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  padding: var(--sp-2) var(--sp-3);
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+}
+.plan-action-invalid { opacity: 0.7; }
+.plan-tag { flex-shrink: 0; }
+.plan-text { font-size: var(--fs-sm); color: var(--c-text-1); }
+.plan-invalid { font-size: var(--fs-xs); color: var(--c-error, #d03050); }
+.plan-preview {
+  width: 100%;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  padding-left: calc(var(--fs-sm) + var(--sp-2));
+}
+.plan-stats { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: var(--sp-1); }
+
 @media (max-width: 768px) {
   .toolbar { gap: var(--sp-2); }
   .search-input { width: 100%; }
@@ -1125,5 +1419,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
   .toolbar-actions { margin-left: 0; width: 100%; justify-content: flex-end; }
   .content { flex-direction: column; }
   .cards-grid { grid-template-columns: 1fr; }
+  .batch-cat { width: 100%; }
+  .batch-options { flex-wrap: wrap; }
 }
 </style>

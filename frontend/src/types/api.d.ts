@@ -853,3 +853,45 @@ export interface BookmarkFetchInfo {
   title: string | null
   exists: boolean
 }
+
+/** 批量新增参数：一行一 URL（空行 / # 注释行跳过，批次内重复合并） */
+export interface BookmarkBatchCreate {
+  urls: string
+  categoryId?: number | null
+  isPublic?: number
+  skipAiSummary?: boolean
+}
+
+/** 批量新增结果：成功条数 + 逐行失败明细 */
+export interface BookmarkBatchCreateResult {
+  inserted: number
+  failed: { line: string; reason: string }[]
+}
+
+/** AI 分类方案动作 */
+export interface BookmarkPlanAction {
+  type: 'create' | 'assign' | 'rename' | 'merge' | 'delete'
+  name?: string | null
+  categoryId?: number | null
+  fromCategoryIds?: number[]
+  bookmarkIds?: number[]
+  /** ok 待执行 / invalid 无效将被忽略 */
+  status?: string
+  reason?: string | null
+  /** create 撞已有分类名时复用的既有分类 id */
+  resolvedCategoryId?: number | null
+  /** 复用/新建后的实际分类名 */
+  resolvedName?: string | null
+}
+
+/** AI 分类方案（差异树数据源） */
+export interface BookmarkClassifyPlan {
+  actions: BookmarkPlanAction[]
+  bookmarkCount: number
+}
+
+/** AI 分类执行结果 */
+export interface BookmarkClassifyApplyResult {
+  executed: number
+  actions: BookmarkPlanAction[]
+}

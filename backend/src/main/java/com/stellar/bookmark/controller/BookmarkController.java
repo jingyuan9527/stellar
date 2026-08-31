@@ -2,13 +2,18 @@ package com.stellar.bookmark.controller;
 
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.annotation.Log;
+import com.stellar.bookmark.dto.BookmarkBatchCreateDTO;
 import com.stellar.bookmark.dto.BookmarkBatchDTO;
 import com.stellar.bookmark.dto.BookmarkCategoryDTO;
 import com.stellar.bookmark.dto.BookmarkCategoryReorderDTO;
 import com.stellar.bookmark.dto.BookmarkQueryDTO;
 import com.stellar.bookmark.dto.BookmarkSaveDTO;
+import com.stellar.bookmark.service.BookmarkAiClassifyService;
 import com.stellar.bookmark.service.BookmarkService;
+import com.stellar.bookmark.vo.BookmarkBatchCreateResultVO;
 import com.stellar.bookmark.vo.BookmarkCategoryVO;
+import com.stellar.bookmark.vo.BookmarkClassifyApplyResultVO;
+import com.stellar.bookmark.vo.BookmarkClassifyPlanVO;
 import com.stellar.bookmark.vo.BookmarkFetchInfoVO;
 import com.stellar.bookmark.vo.BookmarkJobResultVO;
 import com.stellar.bookmark.vo.BookmarkVO;
@@ -45,6 +50,7 @@ import java.util.List;
 public class BookmarkController {
 
     private final BookmarkService bookmarkService;
+    private final BookmarkAiClassifyService bookmarkAiClassifyService;
 
     // ===== 游客公开浏览 =====
 
@@ -70,6 +76,14 @@ public class BookmarkController {
     @Log(title = "书签", type = OperationType.INSERT)
     public Result<BookmarkVO> create(@Valid @RequestBody BookmarkSaveDTO dto) {
         return Result.success(bookmarkService.create(dto));
+    }
+
+    /** 批量新增：一行一 URL，落库即返回，标题/健康检测/AI 简介异步后置处理。 */
+    @PostMapping("/batch")
+    @AdminOnly
+    @Log(title = "书签", type = OperationType.INSERT)
+    public Result<BookmarkBatchCreateResultVO> createBatch(@Valid @RequestBody BookmarkBatchCreateDTO dto) {
+        return Result.success(bookmarkService.createBatch(dto));
     }
 
     @PutMapping("/{id}")
@@ -140,6 +154,25 @@ public class BookmarkController {
     @Log(title = "书签", type = OperationType.OTHER)
     public Result<BookmarkJobResultVO> checkAll() {
         return Result.success(bookmarkService.checkAll());
+    }
+
+    // ===== AI 智能分类（选中书签 → 方案 → 确认执行） =====
+
+    /** 生成分类方案（仅调用一次 LLM 产结构化动作清单，不入库；每日限流防误触烧额度）。 */
+    @PostMapping("/ai/classify/suggest")
+    @AdminOnly
+    @RateLimit(daily = 50)
+    @Log(title = "书签AI分类", type = OperationType.OTHER)
+    public Result<BookmarkClassifyPlanVO> classifySuggest(@RequestBody List<Long> ids) {
+        return Result.success(bookmarkAiClassifyService.suggest(ids));
+    }
+
+    /** 执行分类方案（单事务，全成或全失；invalid 动作跳过并回显原因）。 */
+    @PostMapping("/ai/classify/apply")
+    @AdminOnly
+    @Log(title = "书签AI分类", type = OperationType.UPDATE)
+    public Result<BookmarkClassifyApplyResultVO> classifyApply(@RequestBody BookmarkClassifyPlanVO plan) {
+        return Result.success(bookmarkAiClassifyService.apply(plan));
     }
 
     // ===== 新增弹窗 URL 即时抓取预览 =====

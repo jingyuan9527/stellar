@@ -2,6 +2,7 @@ package com.stellar.bookmark.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import com.stellar.bookmark.dto.BookmarkBatchCreateDTO;
 import com.stellar.bookmark.dto.BookmarkBatchDTO;
 import com.stellar.bookmark.dto.BookmarkCategoryDTO;
 import com.stellar.bookmark.dto.BookmarkCategoryReorderDTO;
@@ -11,6 +12,7 @@ import com.stellar.bookmark.entity.Bookmark;
 import com.stellar.bookmark.entity.BookmarkCategory;
 import com.stellar.bookmark.mapper.BookmarkCategoryMapper;
 import com.stellar.bookmark.mapper.BookmarkMapper;
+import com.stellar.bookmark.vo.BookmarkBatchCreateResultVO;
 import com.stellar.bookmark.vo.BookmarkCategoryVO;
 import com.stellar.bookmark.vo.BookmarkFetchInfoVO;
 import com.stellar.bookmark.vo.BookmarkJobResultVO;
@@ -27,8 +29,11 @@ import org.springframework.util.StringUtils;
 
 import java.net.URI;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -166,6 +171,97 @@ public class BookmarkService {
         // 异步后置：健康检测 + AI 简介（失败仅状态置失败，不阻塞）；skipAiSummary 时跳过 AI 简介
         bookmarkAiService.postCreateAsync(bookmark.getId(), url, skipAiSummary);
         return toVO(bookmark);
+    }
+
+    /** 批量新增上限：输入行数超限直接拒绝，护住异步后置的总体耗时与 AI 额度 */
+    public static final int BATCH_CREATE_MAX = 50;
+
+    /**
+     * 批量新增：一行一 URL，解析→规范化→批次内去重→一次查重→逐条落库，
+     * 无效 URL / 已收藏跳过并记入失败明细，标题/健康检测/AI 简介全部挪入异步后置（落库即返回）。
+     */
+    @Transactional
+    public BookmarkBatchCreateResultVO createBatch(BookmarkBatchCreateDTO dto) {
+        BookmarkBatchCreateResultVO vo = new BookmarkBatchCreateResultVO();
+        List<String> rawLines = parseBatchLines(dto.getUrls());
+        if (rawLines.isEmpty()) {
+            throw new BusinessException("请输入至少一个网址");
+        }
+        if (rawLines.size() > BATCH_CREATE_MAX) {
+            throw new BusinessException("单批最多新增 " + BATCH_CREATE_MAX + " 条，当前 " + rawLines.size() + " 条");
+        }
+        // 1) 逐行规范化 + 批次内去重（保留首个出现行，供失败明细回显输入原文）
+        Map<String, String> urlByLine = new LinkedHashMap<>();
+        for (String line : rawLines) {
+            String url;
+            try {
+                url = normalizeUrl(line);
+            } catch (Exception e) {
+                addBatchFailed(vo, line, e.getMessage());
+                continue;
+            }
+            urlByLine.putIfAbsent(url, line);
+        }
+        if (urlByLine.isEmpty()) {
+            return vo;
+        }
+        // 2) DB 查重一次批量查询，命中放在失败明细
+        Set<String> existingUrls = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>()
+                        .in(Bookmark::getUrl, urlByLine.keySet()))
+                .stream().map(Bookmark::getUrl)
+                .collect(Collectors.toSet());
+        // 3) 逐条落库（标题留空，后置任务异步抓取）
+        boolean skipAiSummary = Boolean.TRUE.equals(dto.getSkipAiSummary());
+        int isPublic = dto.getIsPublic() == null ? 0 : dto.getIsPublic();
+        List<Long> insertedIds = new ArrayList<>();
+        for (Map.Entry<String, String> entry : urlByLine.entrySet()) {
+            String url = entry.getKey();
+            if (existingUrls.contains(url)) {
+                addBatchFailed(vo, entry.getValue(), "该网址已收藏");
+                continue;
+            }
+            Bookmark bookmark = new Bookmark();
+            bookmark.setUrl(url);
+            bookmark.setCategoryId(dto.getCategoryId());
+            bookmark.setIsPublic(isPublic);
+            bookmark.setIsPinned(0);
+            bookmark.setSummaryStatus(skipAiSummary ? 0 : 1);
+            bookmark.setCheckStatus(1);
+            bookmark.setCreateTime(LocalDateTime.now());
+            bookmark.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.insert(bookmark);
+            insertedIds.add(bookmark.getId());
+        }
+        vo.setInserted(insertedIds.size());
+        log.info("[书签] 批量新增完成 inserted={} failed={} skipAiSummary={}",
+                vo.getInserted(), vo.getFailed().size(), skipAiSummary);
+        // 4) 异步后置：抓标题 + 健康检测 + AI 简介（单线程串行处理整批）
+        if (!insertedIds.isEmpty()) {
+            bookmarkAiService.postCreateBatchAsync(insertedIds, skipAiSummary);
+        }
+        return vo;
+    }
+
+    /** 解析批量输入：按行拆分、去空白，跳过空行与 # 注释行。 */
+    private List<String> parseBatchLines(String urls) {
+        List<String> result = new ArrayList<>();
+        for (String line : urls.split("\\r?\\n")) {
+            String trimmed = line.trim();
+            if (trimmed.isEmpty() || trimmed.startsWith("#")) {
+                continue;
+            }
+            result.add(trimmed);
+        }
+        return result;
+    }
+
+    /** 追加一条失败明细。 */
+    private void addBatchFailed(BookmarkBatchCreateResultVO vo, String line, String reason) {
+        BookmarkBatchCreateResultVO.FailedItem item = new BookmarkBatchCreateResultVO.FailedItem();
+        item.setLine(line);
+        item.setReason(reason);
+        vo.getFailed().add(item);
+        log.debug("[书签] 批量新增失败明细 line={} reason={}", line, reason);
     }
 
     /** 编辑书签：仅更新可编辑字段，URL 变更时重新查重并异步复检、清空简介状态。 */

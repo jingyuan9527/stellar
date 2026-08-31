@@ -1,7 +1,11 @@
 import { request } from './request'
 import type {
   Bookmark,
+  BookmarkBatchCreate,
+  BookmarkBatchCreateResult,
   BookmarkCategory,
+  BookmarkClassifyApplyResult,
+  BookmarkClassifyPlan,
   BookmarkFetchInfo,
   BookmarkJobResult,
   BookmarkQuery,
@@ -72,6 +76,21 @@ export function checkAllBookmarks() {
 /** 新增弹窗 URL 即时抓取预览（标题/查重，不落库） */
 export function fetchBookmarkInfo(url: string) {
   return request<BookmarkFetchInfo>({ url: '/bookmarks/fetch-info', method: 'get', params: { url } })
+}
+
+/** 批量新增：一行一 URL，落库即返回，标题/健康检测/AI 简介异步后置 */
+export function createBookmarks(data: BookmarkBatchCreate) {
+  return request<BookmarkBatchCreateResult>({ url: '/bookmarks/batch', method: 'post', data })
+}
+
+/** AI 分类：生成分类方案（不入库，限流） */
+export function bookmarkClassifySuggest(ids: number[]) {
+  return request<BookmarkClassifyPlan>({ url: '/bookmarks/ai/classify/suggest', method: 'post', data: ids, timeout: 120000 })
+}
+
+/** AI 分类：执行方案（单事务，全成或全失） */
+export function bookmarkClassifyApply(plan: BookmarkClassifyPlan) {
+  return request<BookmarkClassifyApplyResult>({ url: '/bookmarks/ai/classify/apply', method: 'post', data: plan })
 }
 
 /** 分类列表（含计数角标） */
