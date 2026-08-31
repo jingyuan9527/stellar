@@ -63,6 +63,10 @@ public class BookmarkService {
 
     public Page<BookmarkVO> page(BookmarkQueryDTO query) {
         LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
+        // 默认排除密藏书签（isSecret=null 或 0）；仅 isSecret=1 筛选时列出密藏
+        if (!Integer.valueOf(1).equals(query.getIsSecret())) {
+            wrapper.eq(Bookmark::getIsSecret, 0);
+        }
         if (StringUtils.hasText(query.getKeyword())) {
             String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
             wrapper.and(w -> {
@@ -99,10 +103,10 @@ public class BookmarkService {
         return voPage;
     }
 
-    /** 游客公开页：仅公开且未失效书签（is_valid=0 隐藏，NULL 未检测放行），脱敏（不含 note）。 */
+    /** 游客公开页：仅公开且未失效书签（is_valid=0 隐藏，NULL 未检测放行），脱敏（不含 note）；密藏书签无条件排除。 */
     public Page<BookmarkVO> pagePublic(BookmarkQueryDTO query) {
         LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
-        wrapper.eq(Bookmark::getIsPublic, 1).ne(Bookmark::getIsValid, 0);
+        wrapper.eq(Bookmark::getIsPublic, 1).ne(Bookmark::getIsValid, 0).eq(Bookmark::getIsSecret, 0);
         if (StringUtils.hasText(query.getKeyword())) {
             String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
             wrapper.and(w -> {
@@ -149,7 +153,10 @@ public class BookmarkService {
         bookmark.setSummary(dto.getSummary());
         bookmark.setNote(dto.getNote());
         bookmark.setCategoryId(dto.getCategoryId());
-        bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
+        boolean secret = Integer.valueOf(1).equals(dto.getIsSecret());
+        bookmark.setIsSecret(secret ? 1 : 0);
+        // 密藏强制私有：跨越公开/私有维度
+        bookmark.setIsPublic(secret ? 0 : (dto.getIsPublic() == null ? 0 : dto.getIsPublic()));
         bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
         boolean skipAiSummary = Boolean.TRUE.equals(dto.getSkipAiSummary());
         bookmark.setSummaryStatus(skipAiSummary ? 0 : 1);
@@ -213,6 +220,7 @@ public class BookmarkService {
         // 3) 逐条落库（标题留空，后置任务异步抓取）
         boolean skipAiSummary = Boolean.TRUE.equals(dto.getSkipAiSummary());
         int isPublic = dto.getIsPublic() == null ? 0 : dto.getIsPublic();
+        boolean secret = Integer.valueOf(1).equals(dto.getIsSecret());
         List<Long> insertedIds = new ArrayList<>();
         for (Map.Entry<String, String> entry : urlByLine.entrySet()) {
             String url = entry.getKey();
@@ -223,7 +231,8 @@ public class BookmarkService {
             Bookmark bookmark = new Bookmark();
             bookmark.setUrl(url);
             bookmark.setCategoryId(dto.getCategoryId());
-            bookmark.setIsPublic(isPublic);
+            bookmark.setIsSecret(secret ? 1 : 0);
+            bookmark.setIsPublic(secret ? 0 : isPublic);
             bookmark.setIsPinned(0);
             bookmark.setSummaryStatus(skipAiSummary ? 0 : 1);
             bookmark.setCheckStatus(1);
@@ -285,7 +294,10 @@ public class BookmarkService {
         bookmark.setSummary(dto.getSummary());
         bookmark.setNote(dto.getNote());
         bookmark.setCategoryId(dto.getCategoryId());
-        bookmark.setIsPublic(dto.getIsPublic() == null ? 0 : dto.getIsPublic());
+        boolean secret = Integer.valueOf(1).equals(dto.getIsSecret());
+        bookmark.setIsSecret(secret ? 1 : 0);
+        // 密藏强制私有；非密藏时按传入 isPublic（默认私有）
+        bookmark.setIsPublic(secret ? 0 : (dto.getIsPublic() == null ? 0 : dto.getIsPublic()));
         bookmark.setIsPinned(dto.getIsPinned() == null ? 0 : dto.getIsPinned());
         bookmark.setSummaryStatus(StringUtils.hasText(dto.getSummary()) ? 2 : 0);
         if (urlChanged) {
@@ -339,6 +351,21 @@ public class BookmarkService {
             bookmarkMapper.updateById(b);
         }
         log.info("[书签] 批量切公开 count={} isPublic={}", dto.getIds().size(), dto.getIsPublic());
+    }
+
+    /** 批量设密藏/移出密藏：设密藏强制私有；移出密藏回私有（不自动公开）。 */
+    @Transactional
+    public void batchSecret(BookmarkBatchDTO dto) {
+        boolean secret = Integer.valueOf(1).equals(dto.getIsSecret());
+        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
+        for (Bookmark b : list) {
+            b.setIsSecret(secret ? 1 : 0);
+            // 设密藏强制私有；移出密藏回私有，避免误公开
+            b.setIsPublic(0);
+            b.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.updateById(b);
+        }
+        log.info("[书签] 批量设密藏 count={} isSecret={}", dto.getIds().size(), dto.getIsSecret());
     }
 
     /** 批量刷新 AI 简介（串行，逐条 try/catch 汇总，逐条更新生成状态供前端轮询）。 */
@@ -565,6 +592,7 @@ public class BookmarkService {
         vo.setNote(b.getNote());
         vo.setCategoryId(b.getCategoryId());
         vo.setIsPublic(b.getIsPublic());
+        vo.setIsSecret(b.getIsSecret());
         vo.setIsValid(b.getIsValid());
         vo.setIsPinned(b.getIsPinned());
         vo.setValidCheckedAt(b.getValidCheckedAt());

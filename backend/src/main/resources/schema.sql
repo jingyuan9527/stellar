@@ -1073,6 +1073,7 @@ CREATE TABLE IF NOT EXISTS bookmark (
 -- 为历史库补列（mode=always 首次启动自动执行，幂等；须在 COMMENT ON COLUMN 前）
 ALTER TABLE bookmark ADD COLUMN IF NOT EXISTS summary_status SMALLINT DEFAULT 0;
 ALTER TABLE bookmark ADD COLUMN IF NOT EXISTS check_status SMALLINT DEFAULT 0;
+ALTER TABLE bookmark ADD COLUMN IF NOT EXISTS is_secret SMALLINT DEFAULT 0;
 COMMENT ON TABLE  bookmark IS '书签表(站主收藏,公开书签游客可浏览)';
 COMMENT ON COLUMN bookmark.id IS '主键';
 COMMENT ON COLUMN bookmark.url IS '收藏网址(业务层补齐scheme并查重,无DB唯一约束)';
@@ -1081,6 +1082,7 @@ COMMENT ON COLUMN bookmark.summary IS 'AI简介或手动编辑(20-60字,空=未�
 COMMENT ON COLUMN bookmark.note IS '备注(可搜索)';
 COMMENT ON COLUMN bookmark.category_id IS '分类ID(null=未分类)';
 COMMENT ON COLUMN bookmark.is_public IS '是否公开: 0私有 1公开';
+COMMENT ON COLUMN bookmark.is_secret IS '是否密藏: 1是(仅token链接可达,所有公开/管理页排除) 0否';
 COMMENT ON COLUMN bookmark.is_valid IS '链接有效性: 1正常 0失效 NULL未检测';
 COMMENT ON COLUMN bookmark.is_pinned IS '是否置顶: 0否 1是(优先排序)';
 COMMENT ON COLUMN bookmark.valid_checked_at IS '上次链接检测时间';

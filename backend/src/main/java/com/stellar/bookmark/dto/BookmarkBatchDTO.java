@@ -20,4 +20,7 @@ public class BookmarkBatchDTO {
 
     /** 批量切公开/私有：0 私有 1 公开 */
     private Integer isPublic;
+
+    /** 批量设密藏/移出密藏：1 设密藏 0 移出 */
+    private Integer isSecret;
 }

@@ -30,6 +30,9 @@ public class BookmarkVO {
     /** 是否公开：0 私有 1 公开 */
     private Integer isPublic;
 
+    /** 是否密藏：1 是（仅 token 链接可达） 0 否 */
+    private Integer isSecret;
+
     /** 链接有效性：1 正常 0 失效 NULL 未检测 */
     private Integer isValid;
 

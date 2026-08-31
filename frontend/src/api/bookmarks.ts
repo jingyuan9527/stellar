@@ -11,6 +11,8 @@ import type {
   BookmarkQuery,
   BookmarkSave,
   PageResult,
+  SecretAuthResult,
+  SecretBookmarkConfig,
 } from '@/types/api'
 
 /** 游客公开浏览（仅公开且有效书签） */
@@ -51,6 +53,11 @@ export function batchBookmarkCategory(ids: number[], categoryId: number | null) 
 /** 批量切公开/私有 */
 export function batchBookmarkVisibility(ids: number[], isPublic: number) {
   return request<void>({ url: '/bookmarks/batch/visibility', method: 'post', data: { ids, isPublic } })
+}
+
+/** 批量设密藏/移出密藏（1 设密藏 0 移出） */
+export function batchBookmarkSecret(ids: number[], isSecret: number) {
+  return request<void>({ url: '/bookmarks/batch/secret', method: 'post', data: { ids, isSecret } })
 }
 
 /** 批量刷新 AI 简介（串行耗时，加大超时） */
@@ -116,4 +123,36 @@ export function deleteBookmarkCategory(id: number) {
 /** 分类拖拽排序（按展示顺序传 id 列表） */
 export function reorderBookmarkCategories(ids: number[]) {
   return request<void>({ url: '/bookmarks/categories/reorder', method: 'put', data: { ids } })
+}
+
+// ===== 密藏书签 =====
+
+/** 校验 token 是否有效，返回是否需密码（token 无效抛 404） */
+export function secretBookmarkInfo(token: string) {
+  return request<{ needPassword: boolean }>({ url: '/bookmarks/secret/info', method: 'get', params: { token } })
+}
+
+/** 密码解锁，成功返回 sid */
+export function secretBookmarkAuth(token: string, password: string) {
+  return request<SecretAuthResult>({ url: '/bookmarks/secret/auth', method: 'post', data: { token, password } })
+}
+
+/** 密藏列表（验 token+sid） */
+export function secretBookmarkItems(token: string, sid: string) {
+  return request<Bookmark[]>({ url: '/bookmarks/secret/items', method: 'post', data: { token, sid } })
+}
+
+/** 读取密藏配置（管理） */
+export function getSecretBookmarkConfig() {
+  return request<SecretBookmarkConfig>({ url: '/bookmarks/secret/config', method: 'get' })
+}
+
+/** 重置密藏 token（管理） */
+export function resetSecretBookmarkToken() {
+  return request<{ token: string }>({ url: '/bookmarks/secret/config/reset-token', method: 'post' })
+}
+
+/** 设置/清除密藏密码（管理，空=清除） */
+export function setSecretBookmarkPassword(password: string) {
+  return request<void>({ url: '/bookmarks/secret/config/password', method: 'put', data: { password } })
 }

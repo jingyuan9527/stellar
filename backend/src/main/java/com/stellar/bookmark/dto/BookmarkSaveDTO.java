@@ -35,6 +35,9 @@ public class BookmarkSaveDTO {
     /** 是否公开：0 私有 1 公开 */
     private Integer isPublic;
 
+    /** 是否密藏：1 是（强制 isPublic=0，仅 token 链接可达） */
+    private Integer isSecret;
+
     /** 是否置顶：0 否 1 是 */
     private Integer isPinned;
 

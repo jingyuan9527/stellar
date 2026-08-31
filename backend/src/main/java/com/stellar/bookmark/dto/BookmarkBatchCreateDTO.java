@@ -19,6 +19,9 @@ public class BookmarkBatchCreateDTO {
     /** 是否公开：0 私有 1 公开（默认 0） */
     private Integer isPublic;
 
+    /** 是否密藏：1 是（仅 token 链接可达，强制 isPublic=0） */
+    private Integer isSecret;
+
     /** 是否跳过 AI 简介自动生成：true 关闭（跟随单条模式，标题仍抓取、健康检测仍执行） */
     private Boolean skipAiSummary;
 }

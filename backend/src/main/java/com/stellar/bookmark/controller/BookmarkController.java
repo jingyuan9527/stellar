@@ -128,6 +128,14 @@ public class BookmarkController {
         return Result.success();
     }
 
+    @PostMapping("/batch/secret")
+    @AdminOnly
+    @Log(title = "书签", type = OperationType.UPDATE)
+    public Result<Void> batchSecret(@Valid @RequestBody BookmarkBatchDTO dto) {
+        bookmarkService.batchSecret(dto);
+        return Result.success();
+    }
+
     @PostMapping("/batch/ai-summary")
     @AdminOnly
     @Log(title = "书签", type = OperationType.OTHER)

@@ -321,6 +321,12 @@ export const routes: RouteRecordRaw[] = [
     ],
   },
   {
+    path: '/bookmarks/secret/:token',
+    name: 'BookmarksSecret',
+    component: () => import('@/views/bookmarks/secret.vue'),
+    meta: { title: '密藏', requiresAuth: false, hidden: true },
+  },
+  {
     path: '/:pathMatch(.*)*',
     name: 'NotFound',
     component: () => import('@/views/404.vue'),

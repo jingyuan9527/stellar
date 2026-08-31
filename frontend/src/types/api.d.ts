@@ -803,6 +803,7 @@ export interface Bookmark {
   categoryId: number | null
   categoryName: string | null
   isPublic: number
+  isSecret: number
   isValid: number | null
   isPinned: number
   validCheckedAt: string | null
@@ -818,6 +819,7 @@ export interface BookmarkQuery {
   keyword?: string
   isPublic?: number
   isValid?: number
+  isSecret?: number
   categoryId?: number
 }
 
@@ -829,6 +831,7 @@ export interface BookmarkSave {
   note?: string
   categoryId?: number | null
   isPublic?: number
+  isSecret?: number
   isPinned?: number
   /** 新增时跳过 AI 简介自动生成（true=关闭自动获取简介，标题仍照常抓取） */
   skipAiSummary?: boolean
@@ -859,6 +862,7 @@ export interface BookmarkBatchCreate {
   urls: string
   categoryId?: number | null
   isPublic?: number
+  isSecret?: number
   skipAiSummary?: boolean
 }
 
@@ -894,4 +898,16 @@ export interface BookmarkClassifyPlan {
 export interface BookmarkClassifyApplyResult {
   executed: number
   actions: BookmarkPlanAction[]
+}
+
+/** 密藏页配置（管理） */
+export interface SecretBookmarkConfig {
+  token: string
+  needPassword: boolean
+  url: string
+}
+
+/** 密藏页解锁结果 */
+export interface SecretAuthResult {
+  sid: string
 }

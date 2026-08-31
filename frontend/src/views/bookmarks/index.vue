@@ -10,7 +10,7 @@ import BrandEmpty from '@/components/BrandEmpty.vue'
 import StateError from '@/components/StateError.vue'
 import {
   getBookmarks, createBookmark, createBookmarks, updateBookmark, deleteBookmark, deleteBookmarks,
-  batchBookmarkCategory, batchBookmarkVisibility, batchBookmarkSummary, batchBookmarkCheck,
+  batchBookmarkCategory, batchBookmarkVisibility, batchBookmarkSecret, batchBookmarkSummary, batchBookmarkCheck,
   refreshAllBookmarkSummary, checkAllBookmarks, fetchBookmarkInfo,
   bookmarkClassifySuggest, bookmarkClassifyApply,
   getBookmarkCategories, createBookmarkCategory, updateBookmarkCategory,
@@ -32,6 +32,7 @@ const query = reactive({
   keyword: '',
   isPublic: undefined as number | undefined,
   isValid: undefined as number | undefined,
+  isSecret: undefined as number | undefined,
   categoryId: undefined as number | undefined,
 })
 const list = ref<Bookmark[]>([])
@@ -45,28 +46,31 @@ const categories = ref<BookmarkCategory[]>([])
 const activeCategory = ref<number | undefined>(undefined)
 const categoryDrawer = ref(false)
 
-// 虚拟分组：全部/公开/私有/失效/未分类
+// 虚拟分组：全部/公开/私有/失效/未分类/密藏
 const virtualGroups = [
   { key: 'all', label: '全部', icon: 'list' },
   { key: 'public', label: '公开', icon: 'eye' },
   { key: 'private', label: '私有', icon: 'lock' },
   { key: 'invalid', label: '失效', icon: 'closeCircle' },
   { key: 'uncategorized', label: '未分类', icon: 'folder' },
+  { key: 'secret', label: '密藏', icon: 'lock' },
 ]
 
 // ===== 视图筛选 =====
-const viewFilter = ref<'all' | 'public' | 'private' | 'valid' | 'invalid'>('all')
+const viewFilter = ref<'all' | 'public' | 'private' | 'valid' | 'invalid' | 'secret'>('all')
 const viewOptions: SelectOption[] = [
   { label: '全部', value: 'all' },
   { label: '公开', value: 'public' },
   { label: '私有', value: 'private' },
   { label: '正常', value: 'valid' },
   { label: '失效', value: 'invalid' },
+  { label: '密藏', value: 'secret' },
 ]
 
 function applyViewFilter() {
   query.isPublic = viewFilter.value === 'public' ? 1 : viewFilter.value === 'private' ? 0 : undefined
   query.isValid = viewFilter.value === 'valid' ? 1 : viewFilter.value === 'invalid' ? 0 : undefined
+  query.isSecret = viewFilter.value === 'secret' ? 1 : undefined
   query.pageNum = 1
   load()
 }
@@ -84,6 +88,7 @@ async function load(silent = false) {
       keyword: query.keyword || undefined,
       isPublic: query.isPublic,
       isValid: query.isValid,
+      isSecret: query.isSecret,
       categoryId: query.categoryId,
     })
     list.value = res.records
@@ -154,6 +159,11 @@ function selectVirtual(g: { key: string }) {
       activeCategory.value = -1
       query.categoryId = -1
       break
+    case 'secret':
+      viewFilter.value = 'secret'
+      activeCategory.value = undefined
+      query.categoryId = undefined
+      break
   }
   query.pageNum = 1
   load()
@@ -167,6 +177,7 @@ function onPageChange(page: number) {
 
 function isVirtualActive(key: string) {
   if (key === 'uncategorized') return activeCategory.value === -1
+  if (key === 'secret') return activeCategory.value === undefined && viewFilter.value === 'secret'
   if (key === 'all') return activeCategory.value === undefined && viewFilter.value === 'all'
   if (key === 'public') return activeCategory.value === undefined && viewFilter.value === 'public'
   if (key === 'private') return activeCategory.value === undefined && viewFilter.value === 'private'
@@ -191,6 +202,7 @@ const form = reactive<BookmarkSave>({
   note: '',
   categoryId: undefined,
   isPublic: 0,
+  isSecret: 0,
   isPinned: 0,
 })
 const formRules: FormRules = {
@@ -203,7 +215,7 @@ const autoSummary = ref(true)
 
 function openCreate() {
   editing.value = null
-  Object.assign(form, { url: '', title: '', summary: '', note: '', categoryId: activeCategory.value && activeCategory.value !== -1 ? activeCategory.value : undefined, isPublic: 0, isPinned: 0 })
+  Object.assign(form, { url: '', title: '', summary: '', note: '', categoryId: activeCategory.value && activeCategory.value !== -1 ? activeCategory.value : undefined, isPublic: 0, isSecret: 0, isPinned: 0 })
   autoSummary.value = true
   fetchExists.value = false
   modalVisible.value = true
@@ -218,6 +230,7 @@ function openEdit(b: Bookmark) {
     note: b.note || '',
     categoryId: b.categoryId,
     isPublic: b.isPublic,
+    isSecret: b.isSecret,
     isPinned: b.isPinned,
   })
   fetchExists.value = false
@@ -261,6 +274,12 @@ async function submit() {
   }
 }
 
+/** 可见性三态：公开/私有/密藏（密藏强制私有，后端兜底） */
+function setVisibility(v: 'public' | 'private' | 'secret') {
+  form.isSecret = v === 'secret' ? 1 : 0
+  form.isPublic = v === 'public' ? 1 : 0
+}
+
 // ===== 单条操作 =====
 async function handleDelete(b: Bookmark) {
   await deleteBookmark(b.id)
@@ -291,6 +310,7 @@ async function handleTogglePublic(b: Bookmark) {
     note: b.note || '',
     categoryId: b.categoryId,
     isPublic: b.isPublic === 1 ? 0 : 1,
+    isSecret: 0,
     isPinned: b.isPinned,
   })
   message.success(b.isPublic === 1 ? '已设为私有' : '已设为公开')
@@ -318,6 +338,13 @@ async function submitBatchCategory() {
 async function handleBatchVisibility(isPublic: number) {
   await batchBookmarkVisibility([...checkedKeys.value], isPublic)
   message.success(isPublic === 1 ? '已批量设为公开' : '已批量设为私有')
+  checkedKeys.value = []
+  load()
+}
+
+async function handleBatchSecret(isSecret: number) {
+  await batchBookmarkSecret([...checkedKeys.value], isSecret)
+  message.success(isSecret === 1 ? '已批量设为密藏' : '已批量移出密藏')
   checkedKeys.value = []
   load()
 }
@@ -593,6 +620,8 @@ const moreOptions: DropdownOption[] = [
   { label: '批量改分类', key: 'batch-category' },
   { label: '批量设为公开', key: 'batch-public' },
   { label: '批量设为私有', key: 'batch-private' },
+  { label: '批量设为密藏', key: 'batch-secret' },
+  { label: '批量移出密藏', key: 'batch-unsecret' },
   { label: '批量刷新简介', key: 'batch-summary' },
   { label: '批量检测链接', key: 'batch-check' },
   { label: '批量删除', key: 'batch-delete' },
@@ -607,6 +636,8 @@ function onMoreSelect(key: string) {
     case 'batch-category': openBatchCategory(); break
     case 'batch-public': handleBatchVisibility(1); break
     case 'batch-private': handleBatchVisibility(0); break
+    case 'batch-secret': handleBatchSecret(1); break
+    case 'batch-unsecret': handleBatchSecret(0); break
     case 'batch-summary': handleBatchSummary(); break
     case 'batch-check': handleBatchCheck(); break
     case 'batch-delete': handleBatchDelete(); break
@@ -668,6 +699,7 @@ const checkTip = (status: number | null) => {
 function statusTag(b: Bookmark) {
   if (b.checkStatus === 1) return { text: '检测中', type: 'warning' as const }
   if (b.isValid === 0) return { text: '失效', type: 'error' as const }
+  if (b.isSecret === 1) return { text: '密藏', type: 'warning' as const }
   if (b.isPublic === 1) return { text: '公开', type: 'success' as const }
   return { text: '私有', type: 'info' as const }
 }
@@ -772,6 +804,8 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <n-button size="tiny" secondary @click="openBatchCategory">改分类</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(1)">公开</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(0)">私有</n-button>
+          <n-button size="tiny" secondary @click="handleBatchSecret(1)">密藏</n-button>
+          <n-button size="tiny" secondary @click="handleBatchSecret(0)">移出密藏</n-button>
           <n-button size="tiny" secondary @click="handleBatchSummary">刷新简介</n-button>
           <n-button size="tiny" secondary @click="handleBatchCheck">检测链接</n-button>
           <n-popconfirm @positive-click="handleBatchDelete">
@@ -1053,16 +1087,22 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <n-space>
             <n-button
               size="small"
-              :type="form.isPublic === 1 ? 'success' : 'default'"
+              :type="form.isSecret === 0 && form.isPublic === 1 ? 'success' : 'default'"
               secondary
-              @click="form.isPublic = 1"
+              @click="setVisibility('public')"
             >公开</n-button>
             <n-button
               size="small"
-              :type="form.isPublic === 0 ? 'info' : 'default'"
+              :type="form.isSecret === 0 && form.isPublic === 0 ? 'info' : 'default'"
               secondary
-              @click="form.isPublic = 0"
+              @click="setVisibility('private')"
             >私有</n-button>
+            <n-button
+              size="small"
+              :type="form.isSecret === 1 ? 'warning' : 'default'"
+              secondary
+              @click="setVisibility('secret')"
+            >密藏</n-button>
           </n-space>
         </n-form-item>
         <n-form-item label="置顶">

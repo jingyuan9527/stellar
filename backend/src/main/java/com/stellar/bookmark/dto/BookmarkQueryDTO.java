@@ -23,6 +23,9 @@ public class BookmarkQueryDTO {
     /** 有效性过滤：null 全部，0 失效，1 正常 */
     private Integer isValid;
 
+    /** 密藏过滤：null 排除密藏(默认不列出)；1 仅密藏；0 排除密藏 */
+    private Integer isSecret;
+
     /** 分类 ID：null 全部；-1 未分类；其他 指定分类 */
     private Long categoryId;
 }
