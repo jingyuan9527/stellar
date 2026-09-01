@@ -142,6 +142,11 @@ export function secretBookmarkItems(token: string, sid: string) {
   return request<Bookmark[]>({ url: '/bookmarks/secret/items', method: 'post', data: { token, sid } })
 }
 
+/** 上锁：使当前 sid 立即失效（服务端销 Redis key） */
+export function secretBookmarkLock(token: string, sid: string) {
+  return request<void>({ url: '/bookmarks/secret/lock', method: 'post', data: { token, sid } })
+}
+
 /** 读取密藏配置（管理） */
 export function getSecretBookmarkConfig() {
   return request<SecretBookmarkConfig>({ url: '/bookmarks/secret/config', method: 'get' })

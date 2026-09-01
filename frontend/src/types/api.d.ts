@@ -910,4 +910,6 @@ export interface SecretBookmarkConfig {
 /** 密藏页解锁结果 */
 export interface SecretAuthResult {
   sid: string
+  /** 会话过期时间戳（毫秒），后端下发，展示借阅期用 */
+  expireAt: number
 }

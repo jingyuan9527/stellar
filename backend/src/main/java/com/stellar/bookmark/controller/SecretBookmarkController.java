@@ -49,14 +49,13 @@ public class SecretBookmarkController {
         return Result.success(Map.of("needPassword", secretBookmarkService.needPassword(token)));
     }
 
-    /** 密码解锁：验 token+密码，成功下发 sid；token/密码错 404。 */
+    /** 密码解锁：验 token+密码，成功下发 sid+expireAt；token/密码错 404。 */
     @PostMapping("/auth")
     @PublicAccess
     @RateLimit(daily = 30)
     @Log(title = "密藏书签", type = OperationType.OTHER)
-    public Result<Map<String, Object>> auth(@Valid @RequestBody SecretAuthDTO dto) {
-        String sid = secretBookmarkService.auth(dto.getToken(), dto.getPassword());
-        return Result.success(Map.of("sid", sid));
+    public Result<SecretBookmarkService.AuthResult> auth(@Valid @RequestBody SecretAuthDTO dto) {
+        return Result.success(secretBookmarkService.auth(dto.getToken(), dto.getPassword()));
     }
 
     /** 密藏列表：验 token+sid，返回脱敏书签；无效 404。 */
@@ -66,6 +65,16 @@ public class SecretBookmarkController {
     @Log(title = "密藏书签", type = OperationType.QUERY)
     public Result<List<BookmarkVO>> items(@Valid @RequestBody SecretItemsDTO dto) {
         return Result.success(secretBookmarkService.items(dto.getToken(), dto.getSid()));
+    }
+
+    /** 上锁：验 token+sid，使该 sid 立即失效；无效 404。 */
+    @PostMapping("/lock")
+    @PublicAccess
+    @RateLimit(daily = 30)
+    @Log(title = "密藏书签", type = OperationType.UPDATE)
+    public Result<Void> lock(@Valid @RequestBody SecretItemsDTO dto) {
+        secretBookmarkService.lock(dto.getToken(), dto.getSid());
+        return Result.success();
     }
 
     // ===== 管理配置 =====

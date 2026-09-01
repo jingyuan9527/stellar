@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NIcon, NInput, NSpin } from 'naive-ui'
-import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems } from '@/api/bookmarks'
+import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems, secretBookmarkLock } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 
@@ -10,14 +10,12 @@ import { iconMap } from '@/utils/icons'
  * 密藏书签页：token 链接可达的只读陈列页。
  * <p>与后台书签管理页解耦——本页只有展示能力，增删改统一走后台（token 仅授予读权限）。
  * <p>会话：解锁后 sid 存 sessionStorage（关标签即失效，不长期落盘），刷新无需重输口令。
+ * <p>借阅期（SID_TTL）由后端下发 expireAt，前端不再硬编码；设口令时可「上锁」主动作废 sid。
  */
 
 const route = useRoute()
 const token = String(route.params.token || '')
 
-/** 借阅期；与后端 SecretBookmarkService 的 SID_TTL(7 天) 对齐 */
-// TODO: 后端 auth() 若改为返回 expireAt，前端应改用后端值，消除此处硬编码耦合
-const SID_TTL_MS = 7 * 24 * 60 * 60 * 1000
 const DAY_MS = 24 * 60 * 60 * 1000
 const SESSION_KEY = `secret_sid:${token}`
 const ALL = '__all__'
@@ -30,6 +28,8 @@ type PageState = 'loading' | 'locked' | 'unlocked' | 'notfound' | 'expired'
 interface SecretSession {
   sid: string
   expireAt: number
+  /** 会话建立时是否设了口令；决定页脚按钮是「上锁」还是「刷新」 */
+  needPassword?: boolean
 }
 
 const state = ref<PageState>('loading')
@@ -39,6 +39,8 @@ const authError = ref('')
 const list = ref<Bookmark[]>([])
 const loadingList = ref(false)
 const session = ref<SecretSession | null>(null)
+/** 是否设了口令：未设时「上锁」无意义（后端 auth() 会跳过密码校验直接发 sid） */
+const needPassword = ref(false)
 
 const keyword = ref('')
 const activeKeyword = ref('')
@@ -63,8 +65,8 @@ function readSession(): SecretSession | null {
   }
 }
 
-function saveSession(sid: string): SecretSession {
-  const next: SecretSession = { sid, expireAt: Date.now() + SID_TTL_MS }
+function saveSession(sid: string, needPwd: boolean, expireAt: number): SecretSession {
+  const next: SecretSession = { sid, expireAt, needPassword: needPwd }
   try {
     sessionStorage.setItem(SESSION_KEY, JSON.stringify(next))
   } catch {
@@ -221,18 +223,20 @@ async function init() {
   const cached = readSession()
   if (cached) {
     session.value = cached
+    needPassword.value = !!cached.needPassword
     await loadItems(cached.sid, true)
     return
   }
   try {
     const info = await secretBookmarkInfo(token)
+    needPassword.value = info.needPassword
     if (info.needPassword) {
       state.value = 'locked'
       return
     }
     // 未设口令：token 即凭据，直接换 sid
     const res = await secretBookmarkAuth(token, '')
-    session.value = saveSession(res.sid)
+    session.value = saveSession(res.sid, false, res.expireAt)
     await loadItems(res.sid, false)
   } catch {
     state.value = 'notfound'
@@ -248,7 +252,7 @@ async function submitAuth() {
   authError.value = ''
   try {
     const res = await secretBookmarkAuth(token, password.value)
-    session.value = saveSession(res.sid)
+    session.value = saveSession(res.sid, true, res.expireAt)
     await loadItems(res.sid, false)
   } catch {
     authError.value = '口令错误'
@@ -257,8 +261,25 @@ async function submitAuth() {
   }
 }
 
-/** 上锁：仅清除本地 sid（Redis 中的 key 到期自动失效），回到口令页 */
-function lock() {
+/** 刷新（未设口令）：重新 auth 换新 sid，让旧 sid 失效（后端 TTL 到期或上锁后亦然） */
+async function refresh() {
+  try {
+    const res = await secretBookmarkAuth(token, '')
+    session.value = saveSession(res.sid, false, res.expireAt)
+    await loadItems(res.sid, false)
+  } catch {
+    state.value = 'notfound'
+  }
+}
+
+/** 上锁：服务端销当前 sid（Redis key 立即失效），再清本地回到口令页 */
+async function lock() {
+  try {
+    const sid = session.value?.sid
+    if (sid) await secretBookmarkLock(token, sid)
+  } catch {
+    // 服务端上锁失败（网络等）：降级仅清本地，不影响主流程
+  }
   clearSession()
   password.value = ''
   authError.value = ''
@@ -426,7 +447,9 @@ onBeforeUnmount(() => {
 
         <footer class="vault-foot">
           共 {{ list.length }} 条<template v-if="remainDays"> · 借阅期剩 {{ remainDays }} 天</template>
-          <button class="vault-foot-btn" @click="lock">上锁</button>
+          <button class="vault-foot-btn" @click="needPassword ? lock() : refresh()">
+            {{ needPassword ? '上锁' : '刷新' }}
+          </button>
         </footer>
       </div>
     </div>

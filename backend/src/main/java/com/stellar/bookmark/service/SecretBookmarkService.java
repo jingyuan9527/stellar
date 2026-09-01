@@ -97,8 +97,8 @@ public class SecretBookmarkService {
         return StringUtils.hasText(sysSettingService.get(KEY_PASSWORD, null));
     }
 
-    /** 密码解锁：验 token+密码，成功发 sid。 */
-    public String auth(String token, String password) {
+    /** 密码解锁：验 token+密码，成功发 sid 并返回过期时间。 */
+    public AuthResult auth(String token, String password) {
         String storedToken = sysSettingService.get(KEY_TOKEN, null);
         if (!StringUtils.hasText(storedToken) || !constantTimeEquals(storedToken, token)) {
             throw notFound();
@@ -112,6 +112,20 @@ public class SecretBookmarkService {
             throw notFound();
         }
         return issueSid(token);
+    }
+
+    /** 上锁：使指定 sid 立即失效（删除 Redis key）；token 无效返回 404 防探测。 */
+    public void lock(String token, String sid) {
+        String storedToken = sysSettingService.get(KEY_TOKEN, null);
+        if (!StringUtils.hasText(storedToken) || !constantTimeEquals(storedToken, token)) {
+            throw notFound();
+        }
+        String sidToken = stringRedisTemplate.opsForValue().get(SID_PREFIX + sid);
+        if (!StringUtils.hasText(sidToken) || !constantTimeEquals(sidToken, token)) {
+            throw notFound();
+        }
+        stringRedisTemplate.delete(SID_PREFIX + sid);
+        log.info("[密藏书签] 会话上锁，sid 已作废");
     }
 
     /** 密藏列表：验 token+sid 匹配，返回脱敏（无 note）书签。 */
@@ -150,10 +164,15 @@ public class SecretBookmarkService {
 
     // ===== 私有 helper =====
 
-    private String issueSid(String token) {
+    /** 下发结果：sid + 过期时间戳，前端据此展示借阅期，消除双重 TTL 配置。 */
+    public record AuthResult(String sid, long expireAt) {
+    }
+
+    private AuthResult issueSid(String token) {
         String sid = generateToken();
+        long expireAt = System.currentTimeMillis() + SID_TTL.toMillis();
         stringRedisTemplate.opsForValue().set(SID_PREFIX + sid, token, SID_TTL);
-        return sid;
+        return new AuthResult(sid, expireAt);
     }
 
     private String generateToken() {
