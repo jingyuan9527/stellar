@@ -4,20 +4,18 @@
           xsi:schemaLocation="http://maven.apache.org/SETTINGS/1.0.0 https://maven.apache.org/xsd/settings-1.0.0.xsd">
     <!--
       Docker 构建专用 Maven 镜像源（仅 CI/服务器镜像构建使用，不含任何凭据）。
-      为什么：构建机冷启动直连 Maven Central 频繁被打 429（Too Many Requests），
-      dependency:go-offline 冷拉 parent/插件/依赖全量失败；本地开发走用户级 ~/.m2/settings.xml 不受影响。
-      aliyun central 每 5 分钟全量同步 Central，可平替；spring 仓库代理 repo.spring.io。
+      为什么：镜像构建在 GitHub Actions 上，直连 Maven Central 官方 CDN（repo1.maven.org）
+      经 Fastly/Cloudflare 加速，全球高可用，CI 环境最稳；本为规避本地构建机 429 引入的
+      阿里云镜像，转而依赖单一国内镜像源反而引入 502 偶发故障，故弃用。
+      依赖均为 release 版、全部在 Central，spring 仓库镜像一并去掉（repo.spring.io 现已要求认证）。
+      dependency:go-offline 冷拉 parent/插件/依赖全量失败时由 Dockerfile 重试 3 次兜底；
+      本地开发走用户级 ~/.m2/settings.xml 不受影响。
     -->
     <mirrors>
         <mirror>
-            <id>aliyun-central</id>
-            <mirrorOf>central</mirrorOf>
-            <url>https://maven.aliyun.com/repository/central</url>
-        </mirror>
-        <mirror>
-            <id>aliyun-spring</id>
-            <mirrorOf>spring</mirrorOf>
-            <url>https://maven.aliyun.com/repository/spring</url>
+            <id>maven-central</id>
+            <mirrorOf>central,spring</mirrorOf>
+            <url>https://repo1.maven.org/maven2/</url>
         </mirror>
     </mirrors>
 </settings>
