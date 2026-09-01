@@ -1,14 +1,18 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSpace, useMessage } from 'naive-ui'
+import {
+  NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSpace, NSwitch, useMessage,
+} from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { getSetting, setSetting } from '@/api/ai'
 import {
   getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkPassword,
 } from '@/api/bookmarks'
+import { useSettingStore } from '@/store/setting'
 import type { SecretBookmarkConfig } from '@/types/api'
 
 const message = useMessage()
+const settingStore = useSettingStore()
 
 // 限流阈值来源 sys_setting，与后端 RateLimitService 内置默认一致；页面未改时后端按内置默认兜底
 const form = reactive({
@@ -59,6 +63,29 @@ const secretLoading = ref(false)
 const secretResetting = ref(false)
 const secretPassword = ref('')
 const secretPasswordSaving = ref(false)
+const secretToggling = ref(false)
+
+/**
+ * 切换密藏总开关。开关本身常驻可见——若关闭后连开关一起隐藏，
+ * 站主将无法重新开启（死锁）。关闭时清空 config，避免陈旧链接残留在页面上。
+ */
+async function handleToggleSecret(v: boolean) {
+  secretToggling.value = true
+  try {
+    await settingStore.setSecretEnabled(v)
+    if (v) {
+      await loadSecret()
+    } else {
+      secretConfig.value = null
+      secretPassword.value = ''
+    }
+    message.success(v ? '已开启密藏' : '已关闭密藏，后台入口已隐藏')
+  } catch {
+    // 写入失败时 store 内状态未变更，开关自动回弹
+  } finally {
+    secretToggling.value = false
+  }
+}
 
 async function loadSecret() {
   secretLoading.value = true
@@ -125,9 +152,13 @@ async function handleClearPassword() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
   load()
-  loadSecret()
+  // 开关关闭时不拉取密藏配置：config() 有「首次访问自动生成 token」的副作用，关闭期间不应触发生成
+  await settingStore.loadSecretEnabled()
+  if (settingStore.secretEnabled) {
+    loadSecret()
+  }
 })
 </script>
 
@@ -151,39 +182,58 @@ onMounted(() => {
     </NCard>
 
     <NCard title="密藏书签" :bordered="false">
-      <div v-if="secretLoading" class="secret-loading">加载中…</div>
-      <div v-else-if="secretConfig" class="secret-config">
-        <div class="secret-row">
-          <span class="secret-label">访问链接</span>
-          <div class="secret-link-wrap">
-            <span class="secret-link">{{ secretLink() }}</span>
-            <NButton size="small" secondary @click="copySecretLink">复制</NButton>
+      <div class="secret-row">
+        <span class="secret-label">启用密藏</span>
+        <NSwitch
+          :value="settingStore.secretEnabled"
+          :loading="secretToggling"
+          @update:value="handleToggleSecret"
+        />
+        <span class="secret-toggle-tip">
+          {{ settingStore.secretEnabled ? '已启用' : '已关闭，后台入口已隐藏' }}
+        </span>
+      </div>
+
+      <template v-if="settingStore.secretEnabled">
+        <div v-if="secretLoading" class="secret-loading">加载中…</div>
+        <div v-else-if="secretConfig" class="secret-config">
+          <div class="secret-row">
+            <span class="secret-label">访问链接</span>
+            <div class="secret-link-wrap">
+              <span class="secret-link">{{ secretLink() }}</span>
+              <NButton size="small" secondary @click="copySecretLink">复制</NButton>
+            </div>
           </div>
-        </div>
-        <div class="secret-row">
-          <span class="secret-label">访问密码</span>
-          <div class="secret-pwd-wrap">
-            <NInput
-              v-model:value="secretPassword"
-              type="password"
-              show-password-on="click"
-              placeholder="设置访问密码（留空保存=清除）"
-              class="secret-pwd-input"
-              @keyup.enter="handleSavePassword"
-            />
-            <NButton size="small" type="primary" :loading="secretPasswordSaving" @click="handleSavePassword">设置</NButton>
-            <NButton v-if="secretConfig.needPassword" size="small" secondary :loading="secretPasswordSaving" @click="handleClearPassword">清除密码</NButton>
+          <div class="secret-row">
+            <span class="secret-label">访问密码</span>
+            <div class="secret-pwd-wrap">
+              <NInput
+                v-model:value="secretPassword"
+                type="password"
+                show-password-on="click"
+                placeholder="设置访问密码（留空保存=清除）"
+                class="secret-pwd-input"
+                @keyup.enter="handleSavePassword"
+              />
+              <NButton size="small" type="primary" :loading="secretPasswordSaving" @click="handleSavePassword">设置</NButton>
+              <NButton v-if="secretConfig.needPassword" size="small" secondary :loading="secretPasswordSaving" @click="handleClearPassword">清除密码</NButton>
+            </div>
           </div>
+          <div class="secret-row">
+            <span class="secret-label">当前状态</span>
+            <span class="secret-status">{{ secretConfig.needPassword ? '已启用密码保护' : '仅 token 保护' }}</span>
+          </div>
+          <div class="secret-row">
+            <span class="secret-label">重置 token</span>
+            <NButton size="small" secondary :loading="secretResetting" @click="handleResetToken">重置</NButton>
+          </div>
+          <div class="hint">密藏书签仅通过上方链接访问，不在任何菜单/列表展示。重置 token 后旧链接立即失效。</div>
         </div>
-        <div class="secret-row">
-          <span class="secret-label">当前状态</span>
-          <span class="secret-status">{{ secretConfig.needPassword ? '已启用密码保护' : '仅 token 保护' }}</span>
-        </div>
-        <div class="secret-row">
-          <span class="secret-label">重置 token</span>
-          <NButton size="small" secondary :loading="secretResetting" @click="handleResetToken">重置</NButton>
-        </div>
-        <div class="hint">密藏书签仅通过上方链接访问，不在任何菜单/列表展示。重置 token 后旧链接立即失效。</div>
+      </template>
+      <div v-else class="secret-off-hint">
+        密藏入口已全部隐藏：书签管理中不再出现「密藏」分组、筛选与批量操作，本卡片也不再展示访问链接。
+        已存在的密藏书签数据保持不变，重新开启后即可恢复管理。
+        注意：此前已发出的访问链接仍可直接打开；若要让其失效，请先重新开启，再执行重置 token。
       </div>
     </NCard>
   </div>
@@ -220,6 +270,13 @@ onMounted(() => {
 .secret-pwd-wrap { display: flex; align-items: center; gap: 8px; flex: 1; }
 .secret-pwd-input { max-width: 260px; }
 .secret-status { font-size: var(--fs-sm); color: var(--c-text-1); }
+.secret-toggle-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
+.secret-off-hint {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  margin-top: 10px;
+  line-height: 1.7;
+}
 
 @media (max-width: 768px) {
   .secret-row { flex-wrap: wrap; }

@@ -20,10 +20,12 @@ import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkCla
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { useSettingStore } from '@/store/setting'
 
 const message = useMessage()
 const dialog = useDialog()
 const isMobile = useIsMobile()
+const settingStore = useSettingStore()
 
 // ===== 查询状态 =====
 const query = reactive({
@@ -47,25 +49,37 @@ const activeCategory = ref<number | undefined>(undefined)
 const categoryDrawer = ref(false)
 
 // 虚拟分组：全部/公开/私有/失效/未分类/密藏
-const virtualGroups = [
-  { key: 'all', label: '全部', icon: 'list' },
-  { key: 'public', label: '公开', icon: 'eye' },
-  { key: 'private', label: '私有', icon: 'lock' },
-  { key: 'invalid', label: '失效', icon: 'closeCircle' },
-  { key: 'uncategorized', label: '未分类', icon: 'folder' },
-  { key: 'secret', label: '密藏', icon: 'lock' },
-]
+// 密藏总开关关闭时剔除「密藏」——它是密藏书签在后台的唯一入口
+//（默认列表 isSecret=0，密藏书签本就不出现在其他分组里）
+const virtualGroups = computed(() => {
+  const groups = [
+    { key: 'all', label: '全部', icon: 'list' },
+    { key: 'public', label: '公开', icon: 'eye' },
+    { key: 'private', label: '私有', icon: 'lock' },
+    { key: 'invalid', label: '失效', icon: 'closeCircle' },
+    { key: 'uncategorized', label: '未分类', icon: 'folder' },
+  ]
+  if (settingStore.secretEnabled) {
+    groups.push({ key: 'secret', label: '密藏', icon: 'lock' })
+  }
+  return groups
+})
 
 // ===== 视图筛选 =====
 const viewFilter = ref<'all' | 'public' | 'private' | 'valid' | 'invalid' | 'secret'>('all')
-const viewOptions: SelectOption[] = [
-  { label: '全部', value: 'all' },
-  { label: '公开', value: 'public' },
-  { label: '私有', value: 'private' },
-  { label: '正常', value: 'valid' },
-  { label: '失效', value: 'invalid' },
-  { label: '密藏', value: 'secret' },
-]
+const viewOptions = computed<SelectOption[]>(() => {
+  const options: SelectOption[] = [
+    { label: '全部', value: 'all' },
+    { label: '公开', value: 'public' },
+    { label: '私有', value: 'private' },
+    { label: '正常', value: 'valid' },
+    { label: '失效', value: 'invalid' },
+  ]
+  if (settingStore.secretEnabled) {
+    options.push({ label: '密藏', value: 'secret' })
+  }
+  return options
+})
 
 function applyViewFilter() {
   query.isPublic = viewFilter.value === 'public' ? 1 : viewFilter.value === 'private' ? 0 : undefined
@@ -186,7 +200,14 @@ function isVirtualActive(key: string) {
   return false
 }
 
-onMounted(() => {
+onMounted(async () => {
+  // 先确定密藏开关，再决定查什么：关闭时需把停留在「密藏」的筛选兜底重置为「全部」，
+  // 否则会以 isSecret=1 继续查询，页面显示密藏内容却没有任何入口能切走
+  await settingStore.loadSecretEnabled()
+  if (!settingStore.secretEnabled && viewFilter.value === 'secret') {
+    viewFilter.value = 'all'
+    query.isSecret = undefined
+  }
   load()
   loadCategories()
 })
@@ -616,17 +637,26 @@ async function handleDeleteCategory(c: BookmarkCategory) {
 }
 
 // ===== 移动端更多菜单 =====
-const moreOptions: DropdownOption[] = [
-  { label: 'AI 智能分类', key: 'ai-classify' },
-  { label: '批量改分类', key: 'batch-category' },
-  { label: '批量设为公开', key: 'batch-public' },
-  { label: '批量设为私有', key: 'batch-private' },
-  { label: '批量设为密藏', key: 'batch-secret' },
-  { label: '批量移出密藏', key: 'batch-unsecret' },
-  { label: '批量刷新简介', key: 'batch-summary' },
-  { label: '批量检测链接', key: 'batch-check' },
-  { label: '批量删除', key: 'batch-delete' },
-]
+const moreOptions = computed<DropdownOption[]>(() => {
+  const options: DropdownOption[] = [
+    { label: 'AI 智能分类', key: 'ai-classify' },
+    { label: '批量改分类', key: 'batch-category' },
+    { label: '批量设为公开', key: 'batch-public' },
+    { label: '批量设为私有', key: 'batch-private' },
+  ]
+  if (settingStore.secretEnabled) {
+    options.push(
+      { label: '批量设为密藏', key: 'batch-secret' },
+      { label: '批量移出密藏', key: 'batch-unsecret' },
+    )
+  }
+  options.push(
+    { label: '批量刷新简介', key: 'batch-summary' },
+    { label: '批量检测链接', key: 'batch-check' },
+    { label: '批量删除', key: 'batch-delete' },
+  )
+  return options
+})
 
 function onMoreSelect(key: string) {
   if (checkedKeys.value.length === 0) {
@@ -805,8 +835,10 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <n-button size="tiny" secondary @click="openBatchCategory">改分类</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(1)">公开</n-button>
           <n-button size="tiny" secondary @click="handleBatchVisibility(0)">私有</n-button>
-          <n-button size="tiny" secondary @click="handleBatchSecret(1)">密藏</n-button>
-          <n-button size="tiny" secondary @click="handleBatchSecret(0)">移出密藏</n-button>
+          <template v-if="settingStore.secretEnabled">
+            <n-button size="tiny" secondary @click="handleBatchSecret(1)">密藏</n-button>
+            <n-button size="tiny" secondary @click="handleBatchSecret(0)">移出密藏</n-button>
+          </template>
           <n-button size="tiny" secondary @click="handleBatchSummary">刷新简介</n-button>
           <n-button size="tiny" secondary @click="handleBatchCheck">检测链接</n-button>
           <n-popconfirm @positive-click="handleBatchDelete">
@@ -1099,6 +1131,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
               @click="setVisibility('private')"
             >私有</n-button>
             <n-button
+              v-if="settingStore.secretEnabled"
               size="small"
               :type="form.isSecret === 1 ? 'warning' : 'default'"
               secondary
