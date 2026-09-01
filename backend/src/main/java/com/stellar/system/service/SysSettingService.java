@@ -28,8 +28,10 @@ public class SysSettingService {
      * 读取设置值，不存在或为空返回默认值。走 Spring Cache（key=stellar:setting:{key}）。
      * <p>注意：{@link #getAsBoolean} 不调用本方法（Spring AOP 自调用不走代理），
      * 而是各自走独立 cacheName，避免缓存失效。
+     * <p>unless：#result==null 时不写缓存。Redis 缓存禁存 null（disableCachingNullValues），
+     * 键缺失时若尝试缓存 null 会抛 IllegalArgumentException。
      */
-    @Cacheable(cacheNames = "setting", key = "#key")
+    @Cacheable(cacheNames = "setting", key = "#key", unless = "#result == null")
     public String get(String key, String defaultValue) {
         return doGet(key, defaultValue);
     }

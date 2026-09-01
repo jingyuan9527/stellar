@@ -63,10 +63,8 @@ public class BookmarkService {
 
     public Page<BookmarkVO> page(BookmarkQueryDTO query) {
         LambdaQueryWrapper<Bookmark> wrapper = new LambdaQueryWrapper<>();
-        // 默认排除密藏书签（isSecret=null 或 0）；仅 isSecret=1 筛选时列出密藏
-        if (!Integer.valueOf(1).equals(query.getIsSecret())) {
-            wrapper.eq(Bookmark::getIsSecret, 0);
-        }
+        // isSecret 过滤：1 仅密藏、0/null 排除密藏（默认列表不含密藏，密藏群才列）
+        wrapper.eq(Bookmark::getIsSecret, Integer.valueOf(1).equals(query.getIsSecret()) ? 1 : 0);
         if (StringUtils.hasText(query.getKeyword())) {
             String[] words = query.getKeyword().trim().split("[\\s,，、;；]+");
             wrapper.and(w -> {
@@ -99,7 +97,8 @@ public class BookmarkService {
         Page<Bookmark> page = bookmarkMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         Page<BookmarkVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        voPage.setRecords(page.getRecords().stream().map(this::toVO).collect(Collectors.toList()));
+        Map<Long, String> catNames = categoryNameMap();
+        voPage.setRecords(page.getRecords().stream().map(b -> toVO(b, catNames)).collect(Collectors.toList()));
         return voPage;
     }
 
@@ -128,7 +127,8 @@ public class BookmarkService {
         Page<Bookmark> page = bookmarkMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         Page<BookmarkVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
-        voPage.setRecords(page.getRecords().stream().map(this::toPublicVO).collect(Collectors.toList()));
+        Map<Long, String> catNames = categoryNameMap();
+        voPage.setRecords(page.getRecords().stream().map(b -> toPublicVO(b, catNames)).collect(Collectors.toList()));
         return voPage;
     }
 
@@ -584,6 +584,10 @@ public class BookmarkService {
     }
 
     private BookmarkVO toVO(Bookmark b) {
+        return toVO(b, categoryNameMap());
+    }
+
+    private BookmarkVO toVO(Bookmark b, Map<Long, String> catNames) {
         BookmarkVO vo = new BookmarkVO();
         vo.setId(b.getId());
         vo.setUrl(b.getUrl());
@@ -591,6 +595,7 @@ public class BookmarkService {
         vo.setSummary(b.getSummary());
         vo.setNote(b.getNote());
         vo.setCategoryId(b.getCategoryId());
+        vo.setCategoryName(b.getCategoryId() == null ? null : catNames.get(b.getCategoryId()));
         vo.setIsPublic(b.getIsPublic());
         vo.setIsSecret(b.getIsSecret());
         vo.setIsValid(b.getIsValid());
@@ -603,10 +608,20 @@ public class BookmarkService {
         return vo;
     }
 
-    /** 公开页 VO：脱敏，不含 note。 */
     private BookmarkVO toPublicVO(Bookmark b) {
-        BookmarkVO vo = toVO(b);
+        return toPublicVO(b, categoryNameMap());
+    }
+
+    /** 公开页 VO：脱敏，不含 note。 */
+    private BookmarkVO toPublicVO(Bookmark b, Map<Long, String> catNames) {
+        BookmarkVO vo = toVO(b, catNames);
         vo.setNote(null);
         return vo;
+    }
+
+    /** 分类 ID→名称 映射（分页一次取齐，避免 N+1）。 */
+    private Map<Long, String> categoryNameMap() {
+        return categoryMapper.selectList(null).stream()
+                .collect(Collectors.toMap(BookmarkCategory::getId, BookmarkCategory::getName, (a, b) -> a));
     }
 }

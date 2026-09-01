@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { NButton, NIcon, NInput, NSpin, NTag } from 'naive-ui'
 import service from '@/api/request'
-import type { Bookmark } from '@/types/api'
+import type { ApiResult, Bookmark } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { useIsMobile } from '@/composables/useBreakpoint'
 
@@ -36,13 +36,12 @@ function onFaviconError(url: string) {
 async function loadItems(sid: string) {
   loadingList.value = true
   try {
-    const res = await service.post('/bookmarks/secret/items', { token, sid })
-    const data = res.data as { code: number; data: Bookmark[] }
-    if (data.code !== 200) {
+    const res = (await service.post('/bookmarks/secret/items', { token, sid })) as ApiResult<Bookmark[]>
+    if (res.code !== 200) {
       state.value = 'notfound'
       return
     }
-    list.value = data.data
+    list.value = res.data
     state.value = 'unlocked'
   } catch {
     state.value = 'notfound'
@@ -58,23 +57,21 @@ async function init() {
   }
   state.value = 'loading'
   try {
-    const res = await service.get('/bookmarks/secret/info', { params: { token } })
-    const data = res.data as { code: number; data: { needPassword: boolean } }
-    if (data.code !== 200) {
+    const res = (await service.get('/bookmarks/secret/info', { params: { token } })) as ApiResult<{ needPassword: boolean }>
+    if (res.code !== 200) {
       state.value = 'notfound'
       return
     }
-    if (data.data.needPassword) {
+    if (res.data.needPassword) {
       state.value = 'locked'
     } else {
       // 未设密码：token 即凭据，直接解锁
-      const authRes = await service.post('/bookmarks/secret/auth', { token, password: '' })
-      const authData = authRes.data as { code: number; data: { sid: string } }
-      if (authData.code !== 200) {
+      const authRes = (await service.post('/bookmarks/secret/auth', { token, password: '' })) as ApiResult<{ sid: string }>
+      if (authRes.code !== 200) {
         state.value = 'notfound'
         return
       }
-      await loadItems(authData.data.sid)
+      await loadItems(authRes.data.sid)
     }
   } catch {
     state.value = 'notfound'
@@ -89,13 +86,12 @@ async function submitAuth() {
   authing.value = true
   authError.value = ''
   try {
-    const res = await service.post('/bookmarks/secret/auth', { token, password: password.value })
-    const data = res.data as { code: number; data: { sid: string } }
-    if (data.code !== 200) {
+    const res = (await service.post('/bookmarks/secret/auth', { token, password: password.value })) as ApiResult<{ sid: string }>
+    if (res.code !== 200) {
       authError.value = '密码错误'
       return
     }
-    await loadItems(data.data.sid)
+    await loadItems(res.data.sid)
   } catch {
     authError.value = '密码错误'
   } finally {

@@ -165,6 +165,7 @@ function selectVirtual(g: { key: string }) {
       query.categoryId = undefined
       break
   }
+  query.isSecret = viewFilter.value === 'secret' ? 1 : undefined
   query.pageNum = 1
   load()
   categoryDrawer.value = false
