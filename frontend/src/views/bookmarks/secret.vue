@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import { NButton, NIcon, NInput, NSpin } from 'naive-ui'
+import { NButton, NIcon, NInput, NSelect, NSpin } from 'naive-ui'
+import type { SelectOption } from 'naive-ui'
 import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems, secretBookmarkLock } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
 import { iconMap } from '@/utils/icons'
@@ -11,6 +12,7 @@ import { iconMap } from '@/utils/icons'
  * <p>与后台书签管理页解耦——本页只有展示能力，增删改统一走后台（token 仅授予读权限）。
  * <p>会话：解锁后 sid 存 sessionStorage（关标签即失效，不长期落盘），刷新无需重输口令。
  * <p>借阅期（SID_TTL）由后端下发 expireAt，前端不再硬编码；设口令时可「上锁」主动作废 sid。
+ * <p>排序为纯前端行为：后端只下发固定顺序（置顶 + 创建时间倒序），其余序在此重排。
  */
 
 const route = useRoute()
@@ -22,8 +24,26 @@ const ALL = '__all__'
 const UNCATEGORIZED = '未归类'
 /** 逐卡入场动画的延迟上限，防止长列表尾部等待过久 */
 const MAX_STAGGER = 8
+/** 骨架屏占位卡数，与首屏常见列数接近即可 */
+const SKELETON_COUNT = 8
+
+/** favicon 逐级降级：主源 yandex（国内可达性更好），失败再试 Google s2 高清源，都失败才降级为字母块 */
+const FAVICON_SOURCES: ((host: string) => string)[] = [
+  (host) => `https://favicon.yandex.net/favicon/v2/${host}`,
+  (host) => `https://www.google.com/s2/favicons?domain=${host}&sz=128`,
+]
 
 type PageState = 'loading' | 'locked' | 'unlocked' | 'notfound' | 'expired'
+
+/** pinned 沿用后端序（置顶 + 创建时间倒序），其余三档为纯排序、不再特殊照顾置顶 */
+type SortKey = 'pinned' | 'newest' | 'oldest' | 'title'
+
+const SORT_OPTIONS: SelectOption[] = [
+  { label: '置顶优先', value: 'pinned' },
+  { label: '最新添加', value: 'newest' },
+  { label: '最早添加', value: 'oldest' },
+  { label: '标题排序', value: 'title' },
+]
 
 interface SecretSession {
   sid: string
@@ -45,6 +65,7 @@ const needPassword = ref(false)
 const keyword = ref('')
 const activeKeyword = ref('')
 const activeCategory = ref<string>(ALL)
+const sortKey = ref<SortKey>('pinned')
 const searchBoxRef = ref<HTMLElement | null>(null)
 let debounceTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -88,7 +109,7 @@ const remainDays = computed(() =>
   session.value ? Math.max(0, Math.ceil((session.value.expireAt - Date.now()) / DAY_MS)) : 0,
 )
 
-// ===== 展示：分类聚合 / 搜索过滤 / 分组 =====
+// ===== 展示：分类聚合 / 搜索过滤 / 排序 / 分组 =====
 
 /** 分类从列表结果聚合——getBookmarkCategories() 需登录态，游客页不可调用 */
 const categories = computed(() => {
@@ -122,7 +143,24 @@ const filtered = computed(() => {
   })
 })
 
-/** 无命中的分组整组隐藏，不留空标题；组内顺序沿用后端（置顶 + 创建时间倒序） */
+const nameOf = (b: Bookmark) => b.title || hostOf(b.url)
+
+const collator = new Intl.Collator('zh-CN')
+
+function tsOf(b: Bookmark) {
+  const t = b.createTime ? Date.parse(b.createTime) : NaN
+  return Number.isNaN(t) ? 0 : t
+}
+
+function sortItems(items: Bookmark[]): Bookmark[] {
+  if (sortKey.value === 'pinned') return items
+  const arr = [...items]
+  if (sortKey.value === 'newest') return arr.sort((a, b) => tsOf(b) - tsOf(a))
+  if (sortKey.value === 'oldest') return arr.sort((a, b) => tsOf(a) - tsOf(b))
+  return arr.sort((a, b) => collator.compare(nameOf(a), nameOf(b)))
+}
+
+/** 无命中的分组整组隐藏，不留空标题；组内顺序默认沿用后端（置顶 + 创建时间倒序） */
 const groups = computed(() => {
   const bucket = new Map<string, Bookmark[]>()
   for (const b of filtered.value) {
@@ -131,7 +169,7 @@ const groups = computed(() => {
     bucket.get(name)!.push(b)
   }
   return categories.value
-    .map((c) => ({ name: c.name, items: bucket.get(c.name) || [] }))
+    .map((c) => ({ name: c.name, items: sortItems(bucket.get(c.name) || []) }))
     .filter((g) => g.items.length > 0)
 })
 
@@ -149,29 +187,37 @@ function resetFilter() {
   activeCategory.value = ALL
 }
 
-// ===== 展示：favicon / 域名 / 色相 =====
+// ===== 展示：favicon / 域名 / 色相 / 时间 =====
 
-const faviconFailed = ref<Set<string>>(new Set())
+/** url -> 已失败的候选源级数，逐级降级直到耗尽候选用字母块 */
+const faviconLevel = ref<Record<string, number>>({})
 
-function faviconUrl(url: string) {
+function hostnameOf(url: string) {
   try {
-    return `https://favicon.yandex.net/favicon/v2/${new URL(url).hostname}`
+    return new URL(url).hostname
   } catch {
     return ''
   }
 }
 
 function hostOf(url: string) {
-  try {
-    return new URL(url).hostname.replace(/^www\./, '')
-  } catch {
-    // 非法 URL 直接原样显示，不打断渲染
-    return url
-  }
+  // 非法 URL 直接原样显示，不打断渲染
+  return hostnameOf(url).replace(/^www\./, '') || url
+}
+
+function faviconUrl(url: string) {
+  const host = hostnameOf(url)
+  if (!host) return ''
+  const level = faviconLevel.value[url] ?? 0
+  return level < FAVICON_SOURCES.length ? FAVICON_SOURCES[level](host) : ''
+}
+
+function onFaviconError(url: string) {
+  faviconLevel.value[url] = (faviconLevel.value[url] ?? 0) + 1
 }
 
 const hueCache: Record<string, number> = {}
-/** favicon 缺失时降级为色块，色相按分类名哈希，保证同分类一致 */
+/** favicon 缺失时降级为色块，色相按域名哈希，保证同一站点封面配色一致 */
 function hueOf(key: string) {
   if (hueCache[key] == null) {
     let h = 0
@@ -182,7 +228,21 @@ function hueOf(key: string) {
 }
 
 function initialOf(item: Bookmark) {
-  return (item.title || hostOf(item.url) || '?').trim().slice(0, 1).toUpperCase()
+  return nameOf(item).trim().slice(0, 1).toUpperCase() || '?'
+}
+
+function timeLabel(time?: string | null) {
+  if (!time) return ''
+  const date = new Date(time)
+  const t = date.getTime()
+  if (Number.isNaN(t)) return ''
+  const diff = Date.now() - t
+  if (diff < DAY_MS) return '今天'
+  if (diff < 2 * DAY_MS) return '昨天'
+  if (diff < 30 * DAY_MS) return `${Math.floor(diff / DAY_MS)} 天前`
+  if (diff < 365 * DAY_MS) return `${Math.floor(diff / (30 * DAY_MS))} 个月前`
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${date.getFullYear()}-${p(date.getMonth() + 1)}-${p(date.getDate())}`
 }
 
 async function copyUrl(url: string) {
@@ -322,8 +382,10 @@ onBeforeUnmount(() => {
 
     <!-- 口令页（含借阅期过期后的重新解锁） -->
     <div v-else-if="state === 'locked' || state === 'expired'" class="vault-center">
-      <div class="vault-gate">
-        <n-icon size="34" class="vault-gate-icon"><component :is="iconMap.lock" /></n-icon>
+      <form class="vault-gate" @submit.prevent="submitAuth">
+        <div class="vault-gate-badge">
+          <n-icon size="20"><component :is="iconMap.lock" /></n-icon>
+        </div>
         <h1 class="vault-gate-title">密 藏</h1>
         <p class="vault-gate-sub">
           {{ state === 'expired' ? '借阅期已过，请重新输入口令' : '此页需要访问口令' }}
@@ -334,13 +396,12 @@ onBeforeUnmount(() => {
           show-password-on="click"
           placeholder="访问口令"
           class="vault-gate-input"
-          @keyup.enter="submitAuth"
         />
         <p class="vault-gate-msg">{{ authError }}</p>
-        <n-button type="default" :loading="authing" class="vault-gate-btn" @click="submitAuth">
+        <n-button type="primary" attr-type="submit" :loading="authing" block class="vault-gate-btn">
           进 入
         </n-button>
-      </div>
+      </form>
     </div>
 
     <!-- 链接无效 -->
@@ -356,6 +417,15 @@ onBeforeUnmount(() => {
     <div v-else class="vault-main">
       <div class="vault-wrap">
         <header class="vault-hero">
+          <button
+            class="vault-lock"
+            :title="needPassword ? '上锁' : '刷新'"
+            @click="needPassword ? lock() : refresh()"
+          >
+            <n-icon size="14"><component :is="needPassword ? iconMap.lock : iconMap.refresh" /></n-icon>
+            <span class="vault-lock-text">{{ needPassword ? '上锁' : '刷新' }}</span>
+          </button>
+
           <h1>密 藏</h1>
           <p>只对你开放的收藏</p>
 
@@ -364,30 +434,44 @@ onBeforeUnmount(() => {
             <n-input
               v-model:value="keyword"
               placeholder="搜索标题、网址、简介…"
+              clearable
               class="vault-search-input"
               :input-props="{ type: 'search', autocomplete: 'off' }"
             />
             <kbd v-if="!keyword" class="vault-kbd">/</kbd>
           </div>
 
-          <nav v-if="categories.length" class="vault-chips">
-            <button class="vault-chip" :class="{ on: activeCategory === ALL }" @click="activeCategory = ALL">
-              全部 {{ list.length }}
-            </button>
-            <button
-              v-for="c in categories"
-              :key="c.name"
-              class="vault-chip"
-              :class="{ on: activeCategory === c.name }"
-              @click="activeCategory = c.name"
-            >
-              {{ c.name }} {{ c.count }}
-            </button>
-          </nav>
+          <div v-if="categories.length" class="vault-tools">
+            <nav class="vault-chips">
+              <button class="vault-chip" :class="{ on: activeCategory === ALL }" @click="activeCategory = ALL">
+                全部 {{ list.length }}
+              </button>
+              <button
+                v-for="c in categories"
+                :key="c.name"
+                class="vault-chip"
+                :class="{ on: activeCategory === c.name }"
+                @click="activeCategory = c.name"
+              >
+                {{ c.name }} {{ c.count }}
+              </button>
+            </nav>
+            <n-select v-model:value="sortKey" :options="SORT_OPTIONS" size="small" class="vault-sort" />
+          </div>
         </header>
 
-        <div v-if="loadingList" class="vault-center">
-          <n-spin size="large" />
+        <!-- 骨架屏：占位卡结构与真实卡一致，避免加载完成时布局跳动 -->
+        <div v-if="loadingList" class="vault-groups">
+          <div class="vault-grid">
+            <div v-for="i in SKELETON_COUNT" :key="i" class="vault-card vault-card-ghost">
+              <div class="skeleton-line vault-cover-ghost" />
+              <div class="vault-body">
+                <div class="skeleton-line vault-line-title" />
+                <div class="skeleton-line vault-line-sum" />
+                <div class="skeleton-line vault-line-meta" />
+              </div>
+            </div>
+          </div>
         </div>
 
         <section v-else-if="groups.length" class="vault-groups">
@@ -397,7 +481,7 @@ onBeforeUnmount(() => {
               <span>{{ g.items.length }} 条</span>
             </div>
             <div class="vault-grid">
-              <div
+              <article
                 v-for="(b, i) in g.items"
                 :key="b.id"
                 class="vault-card"
@@ -405,33 +489,36 @@ onBeforeUnmount(() => {
                 :style="{ animationDelay: `${Math.min(i, MAX_STAGGER) * 24}ms` }"
               >
                 <a class="vault-card-link" :href="b.url" target="_blank" rel="noopener noreferrer">
-                  <div class="vault-card-top">
+                  <div class="vault-cover" :style="{ '--h': String(hueOf(hostOf(b.url))) }">
                     <img
-                      v-if="faviconUrl(b.url) && !faviconFailed.has(b.url)"
-                      class="vault-fav"
+                      v-if="faviconUrl(b.url)"
+                      class="vault-cover-icon"
                       :src="faviconUrl(b.url)"
                       alt=""
-                      @error="faviconFailed.add(b.url)"
+                      loading="lazy"
+                      @error="onFaviconError(b.url)"
                     />
-                    <span v-else class="vault-fav vault-fav-fallback" :style="{ background: `hsl(${hueOf(b.categoryName || UNCATEGORIZED)} 42% 58%)` }">
-                      {{ initialOf(b) }}
+                    <span v-else class="vault-cover-char">{{ initialOf(b) }}</span>
+                    <span v-if="b.isPinned === 1" class="vault-cover-pin" title="置顶">
+                      <n-icon size="12"><component :is="iconMap.pin" /></n-icon>
                     </span>
-                    <span class="vault-card-title">{{ b.title || hostOf(b.url) }}</span>
-                    <n-icon v-if="b.isPinned === 1" size="13" class="vault-pin" :title="'置顶'">
-                      <component :is="iconMap.pin" />
-                    </n-icon>
                   </div>
-                  <p class="vault-card-sum">{{ b.summary }}</p>
-                  <p class="vault-card-host">
-                    {{ hostOf(b.url) }}{{ b.isValid === 0 ? ' · 链接失效' : '' }}
-                  </p>
+                  <div class="vault-body">
+                    <h3 class="vault-card-title">{{ nameOf(b) }}</h3>
+                    <p v-if="b.summary" class="vault-card-sum">{{ b.summary }}</p>
+                    <p class="vault-card-meta">
+                      <span class="vault-card-host">{{ hostOf(b.url) }}</span>
+                      <span v-if="timeLabel(b.createTime)" class="vault-card-time">{{ timeLabel(b.createTime) }}</span>
+                      <span v-if="b.isValid === 0" class="vault-card-bad">链接失效</span>
+                    </p>
+                  </div>
                 </a>
                 <div class="vault-acts">
                   <button class="vault-act" title="复制链接" @click="copyUrl(b.url)">
                     <n-icon size="13"><component :is="iconMap.copy" /></n-icon>
                   </button>
                 </div>
-              </div>
+              </article>
             </div>
           </section>
         </section>
@@ -447,9 +534,6 @@ onBeforeUnmount(() => {
 
         <footer class="vault-foot">
           共 {{ list.length }} 条<template v-if="remainDays"> · 借阅期剩 {{ remainDays }} 天</template>
-          <button class="vault-foot-btn" @click="needPassword ? lock() : refresh()">
-            {{ needPassword ? '上锁' : '刷新' }}
-          </button>
         </footer>
       </div>
     </div>
@@ -457,40 +541,15 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-/* 局部主题变量：与全局 tokens 解耦，保留本页独立的纸面质感，
-   同时随 [data-theme="dark"] 切换，避免暗色模式下打开被亮屏刺眼 */
+/* 本页为 token 直达的独立全屏页（不挂 BasicLayout），配色一律取 tokens.css：
+   页面底 --c-bg / 卡片底 --c-fill / 品牌色 --c-brand 随主题抽屉联动，暗色由 :root 覆盖自动生效 */
 .vault {
-  --v-bg: #fbfaf9;
-  --v-card: #ffffff;
-  --v-line: #ececea;
-  --v-line-2: #e3e2df;
-  --v-t1: #1a1c1e;
-  --v-t2: #6e7278;
-  --v-t3: #9aa0a6;
-  --v-accent: #6366f1;
-  --v-accent-soft: #f0f1fe;
-  --v-accent-line: #c7c9f8;
-  --v-danger: #c2410c;
-  --v-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
-
   min-height: 100vh;
   min-height: 100dvh;
-  background: var(--v-bg);
-  color: var(--v-t1);
-}
-
-[data-theme='dark'] .vault {
-  --v-bg: #121315;
-  --v-card: #1a1c1f;
-  --v-line: #26282c;
-  --v-line-2: #32353a;
-  --v-t1: #e8eaed;
-  --v-t2: #a0a5ad;
-  --v-t3: #6b7078;
-  --v-accent: #818cf8;
-  --v-accent-soft: rgba(129, 140, 248, 0.16);
-  --v-accent-line: #4c4f8a;
-  --v-danger: #f87171;
+  background:
+    radial-gradient(900px 420px at 50% -180px, color-mix(in srgb, var(--c-brand) 12%, transparent), transparent 70%),
+    var(--c-bg);
+  color: var(--c-text-1);
 }
 
 .vault-center {
@@ -498,43 +557,50 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   min-height: 60vh;
-  padding: 48px 24px;
+  padding: var(--sp-6) var(--sp-5);
 }
 
 /* ===== 口令页 ===== */
 .vault-gate {
   width: 100%;
-  max-width: 300px;
+  max-width: 340px;
+  padding: var(--sp-6) var(--sp-5);
   text-align: center;
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  box-shadow: var(--sh-card);
 }
-.vault-gate-icon {
-  color: var(--v-t3);
-  margin-bottom: 18px;
+.vault-gate-badge {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto var(--sp-4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--c-brand-bg);
+  color: var(--c-brand);
 }
 .vault-gate-title {
-  font-size: 20px;
+  font-size: var(--fs-2xl);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  margin: 0 0 6px;
+  letter-spacing: 0.18em;
+  margin: 0 0 var(--sp-2);
 }
 .vault-gate-sub {
-  font-size: 13px;
-  color: var(--v-t2);
-  margin: 0 0 24px;
-}
-.vault-gate-input {
-  text-align: left;
+  font-size: var(--fs-sm);
+  color: var(--c-text-2);
+  margin: 0 0 var(--sp-5);
 }
 .vault-gate-msg {
-  font-size: 12px;
-  color: var(--v-danger);
-  margin: 10px 0 0;
+  font-size: var(--fs-xs);
+  color: var(--c-error);
+  margin: var(--sp-2) 0 0;
   min-height: 18px;
 }
 .vault-gate-btn {
-  width: 100%;
-  height: 42px;
-  margin-top: 10px;
+  height: 40px;
 }
 
 /* ===== 404 ===== */
@@ -542,16 +608,16 @@ onBeforeUnmount(() => {
   text-align: center;
 }
 .vault-blank-icon {
-  color: var(--v-t3);
+  color: var(--c-text-3);
 }
 .vault-blank-title {
-  font-size: 15px;
+  font-size: var(--fs-lg);
   font-weight: 600;
-  margin: 14px 0 4px;
+  margin: var(--sp-3) 0 var(--sp-1);
 }
 .vault-blank-sub {
-  font-size: 13px;
-  color: var(--v-t3);
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
   margin: 0;
 }
 
@@ -559,138 +625,175 @@ onBeforeUnmount(() => {
 .vault-wrap {
   max-width: 1120px;
   margin: 0 auto;
-  padding: 0 24px;
+  padding: 0 var(--sp-5);
 }
 
 .vault-hero {
+  position: relative;
   padding-top: 72px;
   text-align: center;
 }
 .vault-hero h1 {
-  font-size: 22px;
+  font-size: var(--fs-3xl);
   font-weight: 600;
-  letter-spacing: 0.08em;
-  margin: 0 0 6px;
+  letter-spacing: 0.24em;
+  margin: 0 0 var(--sp-2);
 }
 .vault-hero p {
-  font-size: 13px;
-  color: var(--v-t2);
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
   margin: 0;
+}
+
+.vault-lock {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--sp-1);
+  height: 30px;
+  padding: 0 var(--sp-3);
+  font-family: inherit;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
+  background: transparent;
+  border: 1px solid var(--c-border);
+  border-radius: 999px;
+  transition: color 0.16s ease, border-color 0.16s ease;
+}
+.vault-lock:hover {
+  color: var(--c-brand);
+  border-color: color-mix(in srgb, var(--c-brand) 40%, transparent);
 }
 
 /* ===== 搜索 ===== */
 .vault-search {
   position: relative;
-  max-width: 520px;
-  margin: 28px auto 0;
+  max-width: 480px;
+  margin: var(--sp-6) auto 0;
 }
 .vault-search-icon {
   position: absolute;
-  left: 15px;
-  top: 14px;
-  color: var(--v-t3);
+  left: var(--sp-4);
+  top: 13px;
+  color: var(--c-text-3);
   z-index: 1;
 }
 .vault-search :deep(.n-input) {
   border-radius: 999px;
-  background: var(--v-card);
+  background: var(--c-fill);
 }
 .vault-search :deep(.n-input__input-el) {
-  padding-left: 30px;
+  padding-left: 32px;
   height: 42px;
 }
 .vault-search :deep(.n-input__state-border) {
-  border-color: var(--v-line-2);
+  border-color: var(--c-border);
 }
 .vault-search :deep(.n-input.n-input--focus) {
-  box-shadow: 0 0 0 4px var(--v-accent-soft);
+  box-shadow: 0 0 0 4px var(--c-brand-bg);
 }
 .vault-search :deep(.n-input.n-input--focus .n-input__state-border) {
-  border-color: var(--v-accent-line);
+  border-color: var(--c-brand);
 }
 .vault-kbd {
   position: absolute;
-  right: 14px;
-  top: 13px;
-  font-family: var(--v-mono);
-  font-size: 11px;
-  color: var(--v-t3);
-  border: 1px solid var(--v-line-2);
-  border-radius: 5px;
+  right: var(--sp-4);
+  top: 12px;
+  font-family: var(--mono-font);
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xs);
   padding: 1px 5px;
   pointer-events: none;
 }
 
-/* ===== 分类 chips ===== */
+/* ===== 分类 chips + 排序 ===== */
+.vault-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-3);
+  margin-top: var(--sp-4);
+}
 .vault-chips {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 18px;
+  gap: var(--sp-2);
+  flex: 1;
+  min-width: 0;
 }
 .vault-chip {
-  height: 30px;
-  padding: 0 14px;
-  font-size: 13px;
+  height: 28px;
+  padding: 0 var(--sp-3);
+  font-size: var(--fs-sm);
   font-family: inherit;
-  color: var(--v-t2);
-  border: 1px solid var(--v-line-2);
+  color: var(--c-text-2);
+  border: 1px solid var(--c-border);
   border-radius: 999px;
   background: transparent;
-  transition: all 0.16s ease;
+  transition: color 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 .vault-chip:hover {
-  border-color: var(--v-t3);
-  color: var(--v-t1);
+  border-color: color-mix(in srgb, var(--c-brand) 40%, transparent);
+  color: var(--c-text-1);
 }
 .vault-chip.on {
-  background: var(--v-accent-soft);
-  border-color: var(--v-accent-line);
-  color: var(--v-accent);
-  font-weight: 500;
+  background: var(--c-brand-bg);
+  border-color: color-mix(in srgb, var(--c-brand) 45%, transparent);
+  color: var(--c-brand);
+  font-weight: 600;
+}
+.vault-sort {
+  flex-shrink: 0;
+  width: 108px;
 }
 
 /* ===== 分组 ===== */
 .vault-groups {
-  margin-top: 40px;
+  margin-top: var(--sp-6);
 }
 .vault-group {
-  margin-bottom: 40px;
+  margin-bottom: var(--sp-6);
 }
 .vault-group-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--v-line);
-  margin-bottom: 16px;
+  gap: var(--sp-3);
+  padding-bottom: var(--sp-2);
+  border-bottom: 1px solid var(--c-border);
+  margin-bottom: var(--sp-4);
 }
 .vault-group-head h2 {
-  font-size: 13px;
+  font-size: var(--fs-sm);
   font-weight: 600;
   margin: 0;
-  color: var(--v-t1);
+  color: var(--c-text-1);
 }
 .vault-group-head span {
-  font-size: 12px;
-  color: var(--v-t3);
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
 }
 
 .vault-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  gap: var(--sp-4);
 }
 
-/* ===== 卡片 ===== */
+/* ===== 卡片（Raindrop 式大卡：封面区 + 正文 + 元信息行） ===== */
 .vault-card {
   position: relative;
-  padding: 14px 16px;
-  background: var(--v-card);
-  border: 1px solid var(--v-line);
-  border-radius: 12px;
-  transition: transform 0.16s ease, border-color 0.16s ease;
+  display: flex;
+  flex-direction: column;
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
   animation: vault-rise 0.32s ease both;
 }
 @keyframes vault-rise {
@@ -704,8 +807,9 @@ onBeforeUnmount(() => {
   }
 }
 .vault-card:hover {
-  transform: translateY(-2px);
-  border-color: var(--v-accent-line);
+  transform: translateY(-3px);
+  box-shadow: var(--sh-card);
+  border-color: color-mix(in srgb, var(--c-brand) 45%, transparent);
 }
 /* stretched link：整卡可点，同时让卡片右上角的操作按钮可独立点击 */
 .vault-card-link::after {
@@ -713,68 +817,131 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0;
 }
-.vault-card-top {
+.vault-card-link {
   display: flex;
-  align-items: center;
-  gap: 9px;
+  flex-direction: column;
+  flex: 1;
 }
-.vault-fav {
-  width: 20px;
-  height: 20px;
-  border-radius: 5px;
-  flex-shrink: 0;
+
+/* 封面区：色相来自域名哈希，同一站点配色稳定；亮度由主题决定，见下方暗色覆盖 */
+.vault-cover {
+  --v-cover-s1: 72%;
+  --v-cover-l1: 95%;
+  --v-cover-s2: 55%;
+  --v-cover-l2: 87%;
+  --v-char-l: 34%;
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  font-weight: 600;
-  color: #fff;
+  aspect-ratio: 16 / 9;
+  background: linear-gradient(
+    135deg,
+    hsl(var(--h) var(--v-cover-s1) var(--v-cover-l1)),
+    hsl(var(--h) var(--v-cover-s2) var(--v-cover-l2))
+  );
+}
+[data-theme='dark'] .vault-cover {
+  --v-cover-s1: 28%;
+  --v-cover-l1: 22%;
+  --v-cover-s2: 24%;
+  --v-cover-l2: 15%;
+  --v-char-l: 80%;
+}
+.vault-cover-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: var(--r-md);
+  background: var(--c-fill);
+  box-shadow: var(--sh-card);
+  padding: 5px;
+}
+.vault-cover-char {
+  font-size: var(--fs-5xl);
+  font-weight: 700;
+  line-height: 1;
+  color: hsl(var(--h) 45% var(--v-char-l));
+  user-select: none;
+}
+.vault-cover-pin {
+  position: absolute;
+  top: var(--sp-2);
+  left: var(--sp-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--c-fill) 85%, transparent);
+  color: var(--c-text-2);
+}
+
+.vault-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-2);
+  flex: 1;
+  padding: var(--sp-3) var(--sp-4) var(--sp-4);
 }
 .vault-card-title {
-  flex: 1;
-  min-width: 0;
-  font-size: 14px;
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.vault-pin {
-  flex-shrink: 0;
-  color: var(--v-t3);
-}
-.vault-card-sum {
-  font-size: 13px;
-  line-height: 1.6;
-  color: var(--v-t2);
-  margin: 6px 0 0;
+  font-size: var(--card-title-size);
+  font-weight: var(--card-title-weight);
+  color: var(--c-text-1);
+  margin: 0;
+  line-height: var(--lh-tight);
   display: -webkit-box;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 42px;
+}
+.vault-card-sum {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+  color: var(--c-text-2);
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.vault-card-meta {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  margin: auto 0 0;
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
 }
 .vault-card-host {
-  font-family: var(--v-mono);
-  font-size: 12px;
-  color: var(--v-t3);
-  margin: 6px 0 0;
+  flex: 1;
+  min-width: 0;
+  font-family: var(--mono-font);
+  font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.vault-card-time {
+  flex-shrink: 0;
+}
+.vault-card-bad {
+  flex-shrink: 0;
+  color: var(--c-error);
+}
 .vault-card.bad .vault-card-host {
-  color: var(--v-danger);
+  color: var(--c-error);
 }
 
 /* ===== 卡片操作 ===== */
 .vault-acts {
   position: absolute;
-  top: 12px;
-  right: 12px;
+  top: var(--sp-2);
+  right: var(--sp-2);
   display: flex;
-  gap: 4px;
+  gap: var(--sp-1);
   z-index: 1;
   opacity: 0;
   transition: opacity 0.16s ease;
@@ -789,14 +956,14 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--v-line-2);
-  border-radius: 6px;
-  background: var(--v-card);
-  color: var(--v-t3);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-sm);
+  background: color-mix(in srgb, var(--c-fill) 88%, transparent);
+  color: var(--c-text-2);
 }
 .vault-act:hover {
-  color: var(--v-t1);
-  border-color: var(--v-t3);
+  color: var(--c-brand);
+  border-color: color-mix(in srgb, var(--c-brand) 45%, transparent);
 }
 /* 触摸设备无 hover，操作常驻 */
 @media (hover: none) {
@@ -805,60 +972,79 @@ onBeforeUnmount(() => {
   }
 }
 
+/* ===== 骨架屏 ===== */
+.vault-card-ghost {
+  animation: none;
+}
+.vault-cover-ghost {
+  aspect-ratio: 16 / 9;
+  border-radius: 0;
+}
+.vault-line-title {
+  height: var(--card-title-size);
+  width: 72%;
+}
+.vault-line-sum {
+  height: var(--fs-sm);
+  width: 100%;
+}
+.vault-line-meta {
+  height: var(--fs-xs);
+  width: 44%;
+  margin-top: auto;
+}
+
 /* ===== 空态 / 页脚 ===== */
 .vault-empty {
   text-align: center;
-  padding: 64px 0;
-  color: var(--v-t2);
-  font-size: 13px;
+  padding: var(--sp-6) 0;
+  color: var(--c-text-2);
+  font-size: var(--fs-sm);
 }
 .vault-empty p {
   margin: 0;
 }
 .vault-empty-btn {
-  margin-top: 14px;
-  font-size: 13px;
+  margin-top: var(--sp-3);
+  font-size: var(--fs-sm);
   font-family: inherit;
-  color: var(--v-accent);
+  color: var(--c-brand);
   background: none;
   border: none;
   padding: 0;
 }
 
 .vault-foot {
-  padding: 24px 0 56px;
+  padding: var(--sp-4) 0 var(--sp-6);
   text-align: center;
-  font-size: 12px;
-  color: var(--v-t3);
-}
-.vault-foot-btn {
-  font-size: 12px;
-  font-family: inherit;
-  color: var(--v-t3);
-  background: none;
-  border: none;
-  padding: 0 0 0 4px;
-}
-.vault-foot-btn:hover {
-  color: var(--v-t1);
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
 }
 
 /* ===== 响应式 ===== */
-@media (max-width: 600px) {
+@media (max-width: 768px) {
   .vault-wrap {
-    padding: 0 16px;
+    padding: 0 var(--sp-4);
   }
   .vault-hero {
-    padding-top: 48px;
+    padding-top: var(--sp-6);
   }
   .vault-grid {
-    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
-  .vault-card-sum {
-    min-height: 0;
+}
+@media (max-width: 600px) {
+  .vault-grid {
+    grid-template-columns: 1fr;
+  }
+  .vault-lock-text {
+    display: none;
+  }
+  .vault-lock {
+    padding: 0 var(--sp-2);
   }
   .vault-foot {
-    padding-bottom: calc(56px + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--sp-6) + env(safe-area-inset-bottom));
   }
 }
 
