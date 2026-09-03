@@ -72,6 +72,8 @@ class MemosServiceTest {
     @Mock
     private WebPageFetchTool webPageFetchTool;
     @Mock
+    private com.stellar.infra.notify.OutboundNotifier outboundNotifier;
+    @Mock
     private ExternalCallLogger externalCallLogger;
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
@@ -94,7 +96,7 @@ class MemosServiceTest {
         com.stellar.infra.RedisMutex redisMutex = new com.stellar.infra.RedisMutex(redisTemplate);
         MemosSyncLogStore syncLogStore = new MemosSyncLogStore(memosSyncLogMapper);
         service = new MemosService(memosNoteMapper, memosApiClient, sysSettingService,
-                aiChatService, agentLoopService, webPageFetchTool, externalCallLogger,
+                aiChatService, agentLoopService, webPageFetchTool, outboundNotifier, externalCallLogger,
                 memosRagService, webhookGuard, redisMutex,
                 syncLogStore, tagCodec, new ObjectMapper());
     }

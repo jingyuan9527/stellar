@@ -37,12 +37,14 @@ class ShopOrderServiceTest {
     private ShopCardKeyMapper cardKeyMapper;
     @Mock
     private ShopNotifyService notifyService;
+    @Mock
+    private com.stellar.infra.notify.OutboundNotifier outboundNotifier;
 
     private ShopOrderService service;
 
     @BeforeEach
     void setUp() {
-        service = new ShopOrderService(orderMapper, productMapper, cardKeyMapper, notifyService);
+        service = new ShopOrderService(orderMapper, productMapper, cardKeyMapper, notifyService, outboundNotifier);
     }
 
     private ShopProduct product(long id, int status, String price) {

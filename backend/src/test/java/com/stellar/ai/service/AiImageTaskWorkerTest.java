@@ -42,6 +42,7 @@ class AiImageTaskWorkerTest {
     private ExternalCallLogger externalCallLogger;
     private PlatformTransactionManager transactionManager;
     private com.stellar.infra.AiUpstreamHttp upstreamHttp;
+    private com.stellar.infra.notify.OutboundNotifier outboundNotifier;
     private AiImageTaskWorker worker;
 
     @BeforeEach
@@ -57,9 +58,10 @@ class AiImageTaskWorkerTest {
         // 事务管理器在事务路径测试中用，generateImageBytes/任务不存在等用例不触达，故 lenient
         lenient().when(transactionManager.getTransaction(any(TransactionDefinition.class))).thenReturn(status);
         upstreamHttp = mock(com.stellar.infra.AiUpstreamHttp.class);
+        outboundNotifier = mock(com.stellar.infra.notify.OutboundNotifier.class);
         worker = new AiImageTaskWorker(aiModelService, aiTaskMapper, fileService,
                 sysAiUsageService, new ObjectMapper(), publisher, externalCallLogger, transactionManager,
-                upstreamHttp);
+                upstreamHttp, outboundNotifier);
     }
 
     private AiResolvedConfig imageCfg() {

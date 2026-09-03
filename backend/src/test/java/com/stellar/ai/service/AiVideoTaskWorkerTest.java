@@ -33,6 +33,7 @@ class AiVideoTaskWorkerTest {
     private AiVideoService aiVideoService;
     private AiTaskMapper aiTaskMapper;
     private AiNotifyPublisher publisher;
+    private com.stellar.infra.notify.OutboundNotifier outboundNotifier;
     private AiVideoTaskWorker worker;
 
     @BeforeEach
@@ -40,7 +41,8 @@ class AiVideoTaskWorkerTest {
         aiVideoService = mock(AiVideoService.class);
         aiTaskMapper = mock(AiTaskMapper.class);
         publisher = mock(AiNotifyPublisher.class);
-        worker = new AiVideoTaskWorker(aiVideoService, aiTaskMapper, publisher, new ObjectMapper());
+        outboundNotifier = mock(com.stellar.infra.notify.OutboundNotifier.class);
+        worker = new AiVideoTaskWorker(aiVideoService, aiTaskMapper, publisher, new ObjectMapper(), outboundNotifier);
     }
 
     private AiTask pendingVideo(Long id, LocalDateTime created, String extra) {

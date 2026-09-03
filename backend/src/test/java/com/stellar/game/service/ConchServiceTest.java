@@ -10,7 +10,9 @@ import com.stellar.game.dto.ConchAskDTO;
 import com.stellar.game.entity.ConchAnswer;
 import com.stellar.game.entity.ConchRecord;
 import com.stellar.game.mapper.ConchAnswerMapper;
+import com.stellar.game.mapper.ConchFavoriteMapper;
 import com.stellar.game.mapper.ConchRecordMapper;
+import com.stellar.game.mapper.ConchShareMapper;
 import com.stellar.system.service.FileService;
 import com.stellar.game.vo.ConchAskResultVO;
 import com.stellar.game.vo.ConchRecordVO;
@@ -49,6 +51,10 @@ class ConchServiceTest {
     private AiChatService aiChatService;
     @Mock
     private SysSettingService sysSettingService;
+    @Mock
+    private ConchFavoriteMapper favoriteMapper;
+    @Mock
+    private ConchShareMapper shareMapper;
 
     private final ObjectMapper objectMapper = new ObjectMapper();
     private ConchService conchService;
@@ -56,7 +62,7 @@ class ConchServiceTest {
     @BeforeEach
     void setUp() {
         conchService = new ConchService(answerMapper, recordMapper, fileService,
-                aiChatService, sysSettingService, objectMapper);
+                aiChatService, sysSettingService, objectMapper, favoriteMapper, shareMapper);
     }
 
     private ConchAnswer answer(Long id, String text, int enabled, int sort) {
