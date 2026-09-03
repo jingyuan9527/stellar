@@ -90,6 +90,14 @@ export function createBookmarks(data: BookmarkBatchCreate) {
   return request<BookmarkBatchCreateResult>({ url: '/bookmarks/batch', method: 'post', data })
 }
 
+/** 浏览器书签 HTML 导入：上传文件，可选按文件夹建分类 */
+export function importBookmarksHtml(file: File, createCategories: boolean) {
+  const fd = new FormData()
+  fd.append('file', file)
+  fd.append('createCategories', String(createCategories))
+  return request<BookmarkBatchCreateResult>({ url: '/bookmarks/import-html', method: 'post', data: fd })
+}
+
 /** AI 分类：生成分类方案（不入库，限流） */
 export function bookmarkClassifySuggest(ids: number[]) {
   return request<BookmarkClassifyPlan>({ url: '/bookmarks/ai/classify/suggest', method: 'post', data: ids, timeout: 120000 })

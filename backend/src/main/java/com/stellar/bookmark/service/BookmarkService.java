@@ -285,6 +285,101 @@ public class BookmarkService {
         return vo;
     }
 
+    /** 单次 HTML 导入上限：护住异步后置总体耗时与 AI 额度。 */
+    public static final int IMPORT_MAX = 1000;
+
+    /**
+     * 浏览器书签 HTML（Netscape Bookmark File Format）导入：解析 → 规范化 → 批次内去重 →
+     * DB 查重 → 逐条落库（带标题/分类）→ 异步后置标题/健康检测/AI 简介；返回汇总。
+     * <p>createCategories=true 时把 HTML 文件夹映射为书签分类（已存在则复用）。
+     */
+    @Transactional
+    public BookmarkBatchCreateResultVO importHtml(String html, boolean createCategories) {
+        List<BookmarkHtmlImporter.Parsed> parsed = BookmarkHtmlImporter.parse(html);
+        if (parsed.isEmpty()) {
+            throw new BusinessException("未解析到任何书签");
+        }
+        if (parsed.size() > IMPORT_MAX) {
+            throw new BusinessException("单次最多导入 " + IMPORT_MAX + " 条，当前 " + parsed.size() + " 条");
+        }
+        // 文件夹 → 分类 ID 映射（已在事务内，顺序建/查一致）
+        Map<String, Long> folderCat = new LinkedHashMap<>();
+        if (createCategories) {
+            for (BookmarkHtmlImporter.Parsed p : parsed) {
+                if (p.folder != null && !p.folder.isEmpty() && !folderCat.containsKey(p.folder)) {
+                    folderCat.put(p.folder, resolveCategory(p.folder));
+                }
+            }
+        }
+        // 规范化 + 批次内去重（保留首个出现）
+        Map<String, BookmarkHtmlImporter.Parsed> byUrl = new LinkedHashMap<>();
+        BookmarkBatchCreateResultVO vo = new BookmarkBatchCreateResultVO();
+        for (BookmarkHtmlImporter.Parsed p : parsed) {
+            String url;
+            try {
+                url = normalizeUrl(p.url);
+            } catch (Exception e) {
+                addBatchFailed(vo, p.url, e.getMessage());
+                continue;
+            }
+            byUrl.putIfAbsent(url, p);
+        }
+        if (byUrl.isEmpty()) {
+            return vo;
+        }
+        // DB 查重一次
+        Set<String> existing = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>()
+                        .in(Bookmark::getUrl, byUrl.keySet()))
+                .stream().map(Bookmark::getUrl).collect(Collectors.toSet());
+        List<Long> insertedIds = new ArrayList<>();
+        for (Map.Entry<String, BookmarkHtmlImporter.Parsed> entry : byUrl.entrySet()) {
+            String url = entry.getKey();
+            if (existing.contains(url)) {
+                addBatchFailed(vo, url, "该网址已收藏");
+                continue;
+            }
+            BookmarkHtmlImporter.Parsed p = entry.getValue();
+            Bookmark bookmark = new Bookmark();
+            bookmark.setUrl(url);
+            bookmark.setTitle(StringUtils.hasText(p.title) ? p.title.trim() : null);
+            bookmark.setNote(StringUtils.hasText(p.tags) ? "标签: " + p.tags : null);
+            if (createCategories && p.folder != null) {
+                bookmark.setCategoryId(folderCat.get(p.folder));
+            }
+            bookmark.setIsSecret(0);
+            bookmark.setIsPublic(0);
+            bookmark.setIsPinned(0);
+            bookmark.setSummaryStatus(1);
+            bookmark.setCheckStatus(1);
+            bookmark.setCreateTime(LocalDateTime.now());
+            bookmark.setUpdateTime(LocalDateTime.now());
+            bookmarkMapper.insert(bookmark);
+            insertedIds.add(bookmark.getId());
+        }
+        vo.setInserted(insertedIds.size());
+        log.info("[书签] HTML 导入完成 inserted={} failed={} createCategories={}",
+                vo.getInserted(), vo.getFailed().size(), createCategories);
+        // 异步后置：抓标题 + 健康检测 + AI 简介
+        if (!insertedIds.isEmpty()) {
+            String[] subject = resolveSubject();
+            afterCommit(() -> bookmarkAiService.postCreateBatchAsync(insertedIds, false,
+                    subject[0], subject[1]));
+        }
+        return vo;
+    }
+
+    /** 按文件夹名解析分类：已存在则复用，否则新建。 */
+    private Long resolveCategory(String name) {
+        BookmarkCategory existing = categoryMapper.selectOne(new LambdaQueryWrapper<BookmarkCategory>()
+                .eq(BookmarkCategory::getName, name));
+        if (existing != null) {
+            return existing.getId();
+        }
+        BookmarkCategoryDTO dto = new BookmarkCategoryDTO();
+        dto.setName(name);
+        return createCategory(dto).getId();
+    }
+
     /** 解析批量输入：按行拆分、去空白，跳过空行与 # 注释行。 */
     private List<String> parseBatchLines(String urls) {
         List<String> result = new ArrayList<>();

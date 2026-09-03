@@ -19,6 +19,7 @@ import com.stellar.bookmark.vo.BookmarkJobResultVO;
 import com.stellar.bookmark.vo.BookmarkVO;
 import com.stellar.common.Result;
 import com.stellar.common.annotation.AdminOnly;
+import com.stellar.common.BusinessException;
 import com.stellar.common.annotation.PublicAccess;
 import com.stellar.common.annotation.RateLimit;
 import com.stellar.enums.OperationType;
@@ -37,6 +38,12 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+
+import org.springframework.http.MediaType;
+import org.springframework.web.multipart.MultipartFile;
+
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 
 /**
  * 书签接口：站主（管理员）收藏管理 + 游客公开浏览。
@@ -84,6 +91,21 @@ public class BookmarkController {
     @Log(title = "书签", type = OperationType.INSERT)
     public Result<BookmarkBatchCreateResultVO> createBatch(@Valid @RequestBody BookmarkBatchCreateDTO dto) {
         return Result.success(bookmarkService.createBatch(dto));
+    }
+
+    /** 浏览器书签 HTML 导入：上传 bookmarks.html，可选把文件夹映射为分类。 */
+    @PostMapping(value = "/import-html", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @AdminOnly
+    @Log(title = "书签", type = OperationType.INSERT)
+    public Result<BookmarkBatchCreateResultVO> importHtml(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "createCategories", defaultValue = "false") boolean createCategories) {
+        try {
+            String html = new String(file.getBytes(), StandardCharsets.UTF_8);
+            return Result.success(bookmarkService.importHtml(html, createCategories));
+        } catch (IOException e) {
+            throw new BusinessException("读取书签文件失败");
+        }
     }
 
     @PutMapping("/{id}")

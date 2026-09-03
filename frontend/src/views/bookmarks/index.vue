@@ -14,7 +14,7 @@ import {
   refreshAllBookmarkSummary, checkAllBookmarks, fetchBookmarkInfo,
   bookmarkClassifySuggest, bookmarkClassifyApply,
   getBookmarkCategories, createBookmarkCategory, updateBookmarkCategory,
-  deleteBookmarkCategory, reorderBookmarkCategories,
+  deleteBookmarkCategory, reorderBookmarkCategories, importBookmarksHtml,
 } from '@/api/bookmarks'
 import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkClassifyPlan, BookmarkJobResult, BookmarkPlanAction, BookmarkSave } from '@/types/api'
 import { iconMap } from '@/utils/icons'
@@ -235,6 +235,25 @@ const fetchLoading = ref(false)
 const fetchExists = ref(false)
 // 新增时是否自动生成 AI 简介（关闭则后端跳过，仅健康检测）
 const autoSummary = ref(true)
+
+const fileInput = ref<HTMLInputElement | null>(null)
+const importing = ref(false)
+const createCategories = ref(false)
+async function onImportBookmarks(e: Event) {
+  const target = e.target as HTMLInputElement
+  const file = target.files?.[0]
+  if (!file) return
+  importing.value = true
+  try {
+    const res = await importBookmarksHtml(file, createCategories.value)
+    message.success(`导入完成：成功 ${res.inserted} 条，失败 ${res.failed.length} 条`)
+  } catch {
+    // 拦截器已提示
+  } finally {
+    importing.value = false
+    target.value = ''
+  }
+}
 
 function openCreate() {
   editing.value = null
@@ -828,6 +847,9 @@ const categoryOptions = computed<SelectOption[]>(() => [
           <template #icon><n-icon><component :is="iconMap.bookmark" /></n-icon></template>
           新增书签
         </n-button>
+        <n-button size="small" :loading="importing" @click="fileInput?.click()">导入 HTML</n-button>
+        <n-checkbox v-model:checked="createCategories" style="margin-left: 8px">按文件夹建分类</n-checkbox>
+        <input ref="fileInput" type="file" accept=".html,.htm" style="display: none" @change="onImportBookmarks" />
         <n-button secondary size="small" @click="openBatchCreate">
           <template #icon><n-icon><component :is="iconMap.add" /></n-icon></template>
           批量新增
