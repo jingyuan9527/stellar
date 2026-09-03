@@ -46,13 +46,10 @@ const router = useRouter()
   overflow: hidden;
   width: 100%;
   max-width: 560px;
-  border-radius: var(--r-xl);
-  border: 1px solid var(--c-border);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--c-brand) 8%, transparent),
-    color-mix(in srgb, var(--c-info) 8%, transparent)
-  );
+  border-radius: var(--r-2xl);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
+  color: #fff;
   padding: 56px 32px;
 }
 
@@ -74,7 +71,7 @@ const router = useRouter()
   height: 260px;
   top: -120px;
   right: -80px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-brand) 30%, transparent), transparent 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), transparent 70%);
 }
 
 .nf-glow-b {
@@ -82,7 +79,7 @@ const router = useRouter()
   height: 220px;
   bottom: -110px;
   left: -70px;
-  background: radial-gradient(circle, color-mix(in srgb, var(--c-info) 30%, transparent), transparent 70%);
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 70%);
 }
 
 .nf-actions {
@@ -92,10 +89,11 @@ const router = useRouter()
   flex-wrap: wrap;
 }
 
+/* 渐变底上 tagline 提白保对比 */
 .nf-tagline {
   margin: 0;
   font-size: var(--fs-sm);
-  color: var(--c-text-3);
+  color: rgba(255, 255, 255, 0.75);
 }
 
 @media (max-width: 768px) {

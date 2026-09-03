@@ -269,7 +269,7 @@ const prettyText = computed(() => {
   flex-direction: column;
   min-height: 0;
   border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-xl);
   overflow: hidden;
   background-color: var(--c-fill-2);
 }

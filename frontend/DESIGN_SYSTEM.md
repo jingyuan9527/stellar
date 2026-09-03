@@ -12,8 +12,8 @@
 ### 1.1 颜色
 | Token | 浅色 | 深色 | 用途 |
 |---|---|---|---|
-| `--c-brand` | `--primary-color`(默认 `#18a058`) | 同浅 | 品牌主色（跟随主题色切换） |
-| `--c-info` | `#2080f0` | 同浅 | 辅助信息色 / **链接色** |
+| `--c-brand` | `--primary-color`(默认 `#3b82f6` 蓝紫) | 同浅 | 品牌主色（跟随主题色切换） |
+| `--c-info` | `#2563eb` | 同浅 | 辅助信息色 / **链接色** |
 | `--c-success` | `#18a058` | `#63d8a8` | 成功 / 上升 |
 | `--c-warning` | `#f0a020` | `#ffb84d` | 警告 |
 | `--c-error` | `#d03050` | `#ff6b81` | 错误 / 下降 |
@@ -22,14 +22,17 @@
 | `--c-error-bg` | `color-mix(...error 12%)` | 自动 | 错误柔化底 / `StateError` 底 |
 | `--c-brand-bg` | `color-mix(...brand 12%)` | 自动 | 选中态浅底 / 气泡 |
 | `--c-info-bg` | `color-mix(...info 12%)` | 自动 | 信息浅底 |
-| `--c-text-1` | `#1f2329` | `#e8eaed` | 主文本 / 标题 |
-| `--c-text-2` | `#5b6168` | `#a8aeb8` | 次文本 / 卡片元信息 |
-| `--c-text-3` | `#8a9099` | `#6b7280` | 弱文本 / 占位 / 空态文案（**替代 opacity 压字**） |
-| `--c-bg` | `#f5f6f8` | `#0f1115` | 页面底 |
-| `--c-fill` | `#ffffff` | `#1a1d23` | 卡片底 |
-| `--c-fill-2` | `rgba(127,127,127,.1)` | `rgba(255,255,255,.06)` | 次级填充 / 图标底 / 代码块底 |
-| `--c-border` | `rgba(0,0,0,.08)` | `rgba(255,255,255,.08)` | 边框 / 分割线 |
+| `--c-text-1` | `#18181b`(zinc-900) | `#f4f4f5`(zinc-100) | 主文本 / 标题 |
+| `--c-text-2` | `#52525b`(zinc-600) | `#a1a1aa`(zinc-400) | 次文本 / 卡片元信息 |
+| `--c-text-3` | `#71717a`(zinc-500) | `#71717a`(zinc-500) | 弱文本 / 占位 / 空态文案（**替代 opacity 压字**） |
+| `--c-bg` | `#fafafa`(zinc-50) | `#1c1c1f` | 页面底 |
+| `--c-fill` | `#ffffff` | `#2a2a2e` | 卡片底 |
+| `--c-fill-2` | `rgba(24,24,27,.05)` | `rgba(255,255,255,.06)` | 次级填充 / 图标底 / 代码块底 |
+| `--c-border` | `rgba(24,24,27,.08)` | `rgba(255,255,255,.08)` | 边框 / 分割线 |
 | `--c-scrollbar` | `rgba(128,128,128,.35)` | `rgba(255,255,255,.15)` | 滚动条 |
+| `--c-grad-a / -b` | `#3b82f6` / `#8b5cf6` | `#60a5fa` / `#a78bfa` | **Bento 渐变强调卡端点**（蓝紫默认） |
+| `--c-grad-sunset-a / -b` | `#f97316` / `#ec4899` | 提亮 | 橙粉渐变备用 |
+| `--c-grad-mint-a / -b` | `#10b981` / `#06b6d4` | 提亮 | 绿青渐变备用 |
 
 > 状态色柔化底用 `color-mix(in srgb, var(--c-x) N%, transparent)` 写，**暗色自动提亮保对比**，不要再手搓底。
 
@@ -38,13 +41,15 @@
 |---|---|---|
 | `--sp-1..6` | `4/8/12/16/24/32px` | 间距阶梯 |
 | `--r-xs/sm/md/lg/xl` | `4/6/8/12/16px` | 圆角：xs 角标 · sm 控件 · md 小卡/条目 · lg 卡片/弹窗 · xl 大容器 |
-| `--sh-card` | `0 2px 12px rgba(0,0,0,.06)`（暗 `.3`） | 卡片阴影 |
+| `--sh-card` | `0 1px 2px rgba(24,24,27,.04), 0 2px 8px rgba(24,24,27,.06)`（暗 `.3`） | 卡片静态阴影 |
+| `--sh-hover` | `0 8px 30px rgba(24,24,27,.08)`（暗 `.45`） | **hover 宽柔扩散阴影**（Bento widget 手感） |
 | `--font-sans` | 系统中文字体栈 | 全局正文 |
 | `--mono-font` | 等宽栈 | 代码 / 数值 |
 | `--card-pad` | `18px` | 卡片内边距 |
 | `--card-title-size / -weight` | `15px / 600` | 卡片标题尺度 |
 | `--card-meta-size` | `13px` | 卡片元信息尺度 |
 | `--modal-sm / -md / -lg` | `420 / 560 / 720px` | 弹窗宽度档（保留 `maxWidth:90vw` + 移动端 `isMobile?'92%':var(--modal-*)`） |
+| `--r-xs/sm/md/lg/xl/2xl` | `4/6/8/12/16/20px` | 圆角：xs 角标 · sm 控件 · md 小卡/条目 · lg 卡片 · **xl 卡片主档（Bento）** · 2xl 大容器/Hero |
 | `--fs-xs…5xl` | `12/13/14/15/16/18/20/24/32px` | **字号阶梯：全站唯一字号来源，禁止裸 px 字号**。xs 角标 · sm 弱/元信息 · md 正文 · lg 卡片标题 · xl 区块标题 · 2xl 大数字/价格 · 3xl 页标题 · 4xl 认证页标题 · 5xl 超大标题 |
 | `--lh-tight / -snug / -normal` | `1.25 / 1.5 / 1.75` | 行高三档，配合字号阶梯使用 |
 
@@ -66,7 +71,12 @@
 | `:focus-visible` | `outline:2px solid var(--c-info)` `offset:2px` | 全局键盘焦点环（点击不显示） |
 | `@keyframes list-in` | `opacity 0→1 + translateY(8px→0)` | 列表 stagger 入场（接 `animation: list-in .3s ease both; animation-delay: idx*40ms`） |
 | `.page-enter/leave` | `opacity + translateY` `0.18s` | `BasicLayout` `RouterView` 切换过渡 |
-| `prefers-reduced-motion` | 关停 shimmer / page / list-in | 无障碍兜底 |
+| `.bento-grid` | CSS Grid `1/2/4` 列响应式 + `--sp-4/5` 间隙 | Bento 网格基类（桌面四列、大卡跨列） |
+| `.bento-card` | `--r-xl` 圆角 + `--sh-card` + hover 上浮`scale(1.01)`+`--sh-hover` | Bento 卡片基类（widget 手感） |
+| `.bento-card-grad` | `--c-grad-a→--c-grad-b` 渐变 + 白字 | Bento 强调渐变卡（主内容承载） |
+| `.bento-icon` | 40px 圆角图标块，`group-hover` scale(1.1) 变色 | 卡片内图标联动 |
+| `.bento-hero` | `--r-2xl` + 渐变底 + 白字 | 公开落地页大 Hero 容器 |
+| `prefers-reduced-motion` | 关停 shimmer / page / list-in / bento 动效 | 无障碍兜底 |
 
 ---
 
@@ -203,3 +213,40 @@ rg -n 'rgba\(\s*12[0-9],\s*12[0-9],\s*12[0-9]' src --glob '!src/views/tools/cove
 
 ### 8.3 新增同类 KPI 时
 复用 `.kpi-delta` + `deltaPct`；后端若需新区间聚合，仿 `selectTotalsBetween` 加 mapper 方法，VO 加 `period*/prevPeriod*` 字段，**不要在前端手搓"假环比"**。
+
+---
+
+## 9. Bento Grid 全站风格约定（2026-09-03 迁移后固化）
+
+> 全站视觉基调，任何新页面必须遵守。源 stylekit `/styles/bento-grid`，host 后台布局 admin-panel 模板。
+
+### 9.1 落地方式
+- **禁止**在 .vue 模板铺 Tailwind 类。Bento 全翻译进 token/工具类，页面走 CSS 变量 + `global.css` 基类（本文件 Section 2）。
+- NaiveUI 圆角统一 `themeOverrides`（common `--r-lg`，Card/DataTable `--r-xl`，Dialog `--r-xl`），不逐页写。
+- NCard 全局 hover 阴影扩撒在 `global.css`（`.n-card:hover`），页面无需重复。
+
+### 9.2 卡片规范（必守）
+- 网格用 `.bento-grid`；卡片大小不一，大卡跨 `2` 列（小屏单列防溢出）。
+- 圆角卡 `--r-xl`，大容器/Hero `--r-2xl`；**禁** `rounded-none/sm`、卡上 `border-radius: 4-6px`。
+- hover：`translateY(-4px) scale(1.01)` + `--sh-hover`，`ease-out .2s`；图标 group-hover `scale(1.1)`。
+- 主内容卡用 `.bento-card-grad` 渐变强调；卡片留白充足，不堆内容。
+- 间隙统一 `--sp-4/5`。
+- `prefers-reduced-motion` 下关停悬浮动效。
+
+### 9.3 禁项
+- 单侧粗边框竖条（blocktitle 左竖条已改品牌方块标记，如 `PageHeader.vue`）。
+- 渐变文字（background-clip:text）、bounce/elastic、腻玻璃态。
+- 组件里直接写 Bento hex（zinc 系/grad 端点一律走 token）。
+
+### 9.4 后台壳（admin-panel）
+- 侧栏 `LayoutSider`（logo 渐变徽章 + `LayoutMenu` pill active）。
+- 顶栏 `LayoutHeader`（面包屑 + 主题/改密/退出动作区）。
+- 多标签 `LayoutTabs` pill active（保留，不去除）。
+- 游客态 `PublicHeader` logo 渐变徽章 + nav pill。
+
+### 9.5 新页面自检（追加于 Section 7）
+- [ ] 网格 `.bento-grid`，卡片尺寸有差（非全等）
+- [ ] 至少一个 `.bento-card-grad` 主卡
+- [ ] hover 上浮+阴影扩撒+图标联动齐全
+- [ ] 无竖条/无 Bento 禁类/无裸 hex
+- [ ] 暗色可读、移动端无溢出

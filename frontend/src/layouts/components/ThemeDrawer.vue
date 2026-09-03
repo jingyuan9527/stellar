@@ -12,7 +12,7 @@ const show = computed({
   set: (v: boolean) => emit('update:show', v),
 })
 
-const presetColors = ['#6366f1', '#2080f0', '#18a058', '#f0a020', '#d03050', '#8a2be2']
+const presetColors = ['#3b82f6', '#6366f1', '#8b5cf6', '#2080f0', '#18a058', '#f0a020', '#d03050']
 </script>
 
 <template>

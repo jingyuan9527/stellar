@@ -15,6 +15,10 @@ export default defineConfig({
       'fill-2': 'var(--c-fill-2)',
       border: 'var(--c-border)',
     },
+    boxShadow: {
+      card: 'var(--sh-card)',
+      hover: 'var(--sh-hover)',
+    },
   },
   shortcuts: {
     'flex-center': 'flex items-center justify-center',

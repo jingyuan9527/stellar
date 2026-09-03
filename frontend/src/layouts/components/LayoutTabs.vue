@@ -83,7 +83,7 @@ function handleAction(key: string) {
   display: flex;
   align-items: center;
   height: 40px;
-  padding: 0 8px;
+  padding: 0 12px;
   border-bottom: 1px solid var(--n-border-color, rgba(0, 0, 0, 0.06));
 }
 
@@ -105,9 +105,9 @@ function handleAction(key: string) {
   display: flex;
   align-items: center;
   gap: 4px;
-  height: 28px;
+  height: 26px;
   padding: 0 10px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-md);
   font-size: var(--fs-sm);
   color: var(--c-text-2);
   white-space: nowrap;
@@ -121,10 +121,10 @@ function handleAction(key: string) {
   color: var(--c-text-1);
 }
 
+/* active 态：品牌浅底 + 主题色字（bento pill 语言，去底部竖条） */
 .tab-item.active {
   background: var(--c-brand-bg);
   color: var(--c-brand);
-  box-shadow: inset 0 -2px 0 var(--c-brand);
   font-weight: 600;
 }
 

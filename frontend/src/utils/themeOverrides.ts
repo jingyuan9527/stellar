@@ -25,15 +25,16 @@ export function buildThemeOverrides(primary: string): GlobalThemeOverrides {
       primaryColorHover: colorMix(primary, 12),
       primaryColorPressed: colorMix(primary, -12),
       primaryColorSuppl: colorMix(primary, 12),
-      borderRadius: 'var(--r-sm)',
+      // Bento：圆角档对齐 rounded-xl（12px）语义
+      borderRadius: 'var(--r-lg)',
     },
     Button: {
-      borderRadiusMedium: 'var(--r-sm)',
-      borderRadiusSmall: 'var(--r-xs)',
+      borderRadiusMedium: 'var(--r-md)',
+      borderRadiusSmall: 'var(--r-sm)',
     },
-    Card: { borderRadius: 'var(--r-md)' },
-    Input: { borderRadius: 'var(--r-sm)' },
-    DataTable: { borderRadius: 'var(--r-md)' },
-    Dialog: { borderRadius: 'var(--r-lg)' },
+    Card: { borderRadius: 'var(--r-xl)' },
+    Input: { borderRadius: 'var(--r-md)' },
+    DataTable: { borderRadius: 'var(--r-xl)' },
+    Dialog: { borderRadius: 'var(--r-xl)' },
   }
 }

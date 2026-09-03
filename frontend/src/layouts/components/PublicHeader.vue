@@ -93,9 +93,11 @@ function go(to: string) {
 <template>
   <div class="public-header">
     <div class="ph-logo" @click="go('/home')">
-      <NIcon size="22" :color="themeStore.primaryColor">
-        <component :is="iconMap.grid" />
-      </NIcon>
+      <div class="ph-logo-badge">
+        <NIcon size="18" color="#fff">
+          <component :is="iconMap.grid" />
+        </NIcon>
+      </div>
       <span class="ph-logo-text">Stellar</span>
     </div>
 
@@ -174,6 +176,18 @@ function go(to: string) {
   user-select: none;
 }
 
+/* Bento 品牌小块：渐变圆角徽章 */
+.ph-logo-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
+}
+
 .ph-logo-text {
   font-size: var(--fs-xl);
   font-weight: 700;
@@ -182,32 +196,27 @@ function go(to: string) {
 
 .ph-nav {
   display: flex;
-  gap: 28px;
+  gap: var(--sp-2);
 }
 
 .ph-nav-item {
   font-size: var(--fs-md);
   color: var(--c-text-2);
   cursor: pointer;
-  padding: 4px 0;
-  transition: color 0.2s;
-  position: relative;
+  padding: 5px 12px;
+  border-radius: var(--r-md);
+  transition: background 0.2s, color 0.2s;
 }
 
-.ph-nav-item:hover,
+.ph-nav-item:hover {
+  color: var(--c-brand);
+  background: var(--c-fill-2);
+}
+
 .ph-nav-item.active {
   color: var(--c-brand);
-}
-
-.ph-nav-item.active::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: -2px;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--c-brand);
+  background: var(--c-brand-bg);
+  font-weight: 600;
 }
 
 .ph-actions {

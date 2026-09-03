@@ -8,7 +8,7 @@ import LayoutMenu from './LayoutMenu.vue'
 const themeStore = useThemeStore()
 
 function renderLogoIcon() {
-  return h(NIcon, { size: 26, color: themeStore.primaryColor }, { default: () => h(iconMap.grid) })
+  return h(NIcon, { size: 20, color: '#fff' }, { default: () => h(iconMap.grid) })
 }
 </script>
 
@@ -24,7 +24,9 @@ function renderLogoIcon() {
     @expand="themeStore.siderCollapsed = false"
   >
     <div class="logo" :class="{ collapsed: themeStore.siderCollapsed }">
-      <component :is="renderLogoIcon" />
+      <div class="logo-badge">
+        <component :is="renderLogoIcon" />
+      </div>
       <span v-show="!themeStore.siderCollapsed" class="logo-text">Stellar</span>
     </div>
     <LayoutMenu :collapsed="themeStore.siderCollapsed" />
@@ -37,13 +39,7 @@ function renderLogoIcon() {
   align-items: center;
   gap: 10px;
   height: 56px;
-  padding: 0 18px;
-  border-bottom: 1px solid var(--c-border);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--c-brand) 8%, transparent),
-    color-mix(in srgb, var(--c-info) 8%, transparent)
-  );
+  padding: 0 14px;
   overflow: hidden;
   white-space: nowrap;
 }
@@ -51,6 +47,19 @@ function renderLogoIcon() {
 .logo.collapsed {
   justify-content: center;
   padding: 0;
+}
+
+/* Bento 品牌小块：渐变圆角，呼应强调卡语言 */
+.logo-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
 }
 
 .logo-text {

@@ -6,8 +6,8 @@ export function getChartColors() {
   const s = getComputedStyle(document.documentElement)
   const v = (name: string, fallback: string) => s.getPropertyValue(name).trim() || fallback
   return {
-    brand: v('--c-brand', '#18a058'),
-    info: v('--c-info', '#2080f0'),
+    brand: v('--c-brand', '#3b82f6'),
+    info: v('--c-info', '#2563eb'),
     success: v('--c-success', '#18a058'),
     warning: v('--c-warning', '#f0a020'),
     error: v('--c-error', '#d03050'),

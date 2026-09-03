@@ -32,21 +32,21 @@ withDefaults(defineProps<{
 .hero {
   position: relative;
   overflow: hidden;
-  border-radius: var(--r-lg);
+  border-radius: var(--r-2xl);
 }
 
+/* Bento Hero：渐变强调卡，文字白，光斑保留做景深 */
 .hero-full {
   padding: 72px 32px 64px;
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--c-brand) 10%, var(--c-bg)),
-    color-mix(in srgb, var(--c-info) 10%, var(--c-bg))
-  );
-  border: 1px solid var(--c-border);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
+  color: #fff;
 }
 
 .hero-inner-card {
   padding: var(--sp-6) var(--sp-5);
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
 }
 
 .hero-glow {
@@ -57,7 +57,24 @@ withDefaults(defineProps<{
   opacity: 0.5;
 }
 
-.hero-glow-a {
+/* 渐变底上用白光斑，避免有色光斑糊掉对比 */
+.hero-full .hero-glow-a {
+  width: 360px;
+  height: 360px;
+  top: -140px;
+  right: -100px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.18), transparent 70%);
+}
+
+.hero-full .hero-glow-b {
+  width: 300px;
+  height: 300px;
+  bottom: -120px;
+  left: -80px;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.12), transparent 70%);
+}
+
+.hero-inner-card .hero-glow-a {
   width: 360px;
   height: 360px;
   top: -140px;
@@ -65,7 +82,7 @@ withDefaults(defineProps<{
   background: radial-gradient(circle, color-mix(in srgb, var(--c-brand) 30%, transparent), transparent 70%);
 }
 
-.hero-glow-b {
+.hero-inner-card .hero-glow-b {
   width: 300px;
   height: 300px;
   bottom: -120px;
@@ -79,6 +96,15 @@ withDefaults(defineProps<{
   display: flex;
   flex-direction: column;
   align-items: center;
+}
+
+/* 渐变底上文字主/次色统一提白，保对比 */
+.hero-full .hero-eyebrow {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.hero-full .hero-subtitle {
+  color: rgba(255, 255, 255, 0.75);
 }
 
 .hero-eyebrow {

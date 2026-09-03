@@ -70,6 +70,21 @@ a {
   border-radius: var(--r-lg);
 }
 
+/* ===== Naive NCard Bento 手感兜底（全站卡片统一，替代逐页 :deep hover）=====
+   圆角由 themeOverrides 定为 --r-xl；此处统一配合 hover 上浮 + 阴影扩散。 */
+.n-card {
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
+}
+.n-card:hover {
+  box-shadow: var(--sh-hover);
+}
+/* 数据大卡内部禁 hover 上浮（如嵌套在 .no-lift 容器，避免图表区位移） */
+
+/* 区块标题容器常配 NGrid 间隙，bento 网格间隙一致 */
+.n-grid {
+  --n-grid-gap: var(--sp-4);
+}
+
 /* 错误提示条（收敛自各页自造 .alert/.bubble.error）：随语义色自适应深浅主题 */
 .alert-error {
   background: var(--c-error-bg);
@@ -180,6 +195,108 @@ a {
   transform: translateY(-4px);
 }
 
+/* ===== Bento Grid 工具类（对齐 stylekit bento-grid 规范）=====
+   用法：外层 `.bento-grid` 定列与间隙；卡片用 `.bento-card` / `.bento-card-grad`；
+   桌面四列、大卡跨 2 列（`.bento-span-2`）、内部图标 `.bento-icon` group-hover 联动。 */
+.bento-grid {
+  display: grid;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+.bento-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  padding: var(--card-pad);
+  background: var(--c-fill);
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-xl);
+  box-shadow: var(--sh-card);
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
+}
+.bento-card:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--sh-hover);
+}
+/* Bento 强调渐变卡：蓝紫默认，暗色提亮 */
+.bento-card-grad {
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  color: #fff;
+}
+.bento-card-grad .card-title,
+.bento-card-grad .card-meta {
+  color: rgba(255, 255, 255, 0.92);
+}
+.bento-card-grad .card-meta {
+  color: rgba(255, 255, 255, 0.72);
+}
+/* 卡片内图标：hover 时独立变色 + 放大（group-hover 联动） */
+.bento-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+  border-radius: var(--r-lg);
+  background: var(--c-fill-2);
+  color: var(--c-brand);
+  transition: transform 0.2s ease-out, color 0.2s ease-out, background 0.2s ease-out;
+}
+.bento-card:hover .bento-icon {
+  transform: scale(1.1);
+  color: var(--c-brand);
+  background: var(--c-brand-bg);
+}
+.bento-card-grad .bento-icon {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+.bento-card-grad:hover .bento-icon {
+  background: rgba(255, 255, 255, 0.3);
+  transform: scale(1.1);
+}
+/* 大卡跨两行两列（hero 级），小卡 1x1 填剩余 */
+.bento-span-2 {
+  grid-column: span 1;
+}
+.bento-span-row-2 {
+  grid-row: span 1;
+}
+
+@media (min-width: 768px) {
+  .bento-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
+  .bento-span-2 {
+    grid-column: span 2;
+  }
+}
+
+@media (min-width: 1025px) {
+  .bento-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
+  .bento-span-2 {
+    grid-column: span 2;
+  }
+  .bento-span-row-2 {
+    grid-row: span 2;
+  }
+}
+
+/* Bento hero 渐变背景（公开落地页） */
+.bento-hero {
+  position: relative;
+  border-radius: var(--r-2xl);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  color: #fff;
+  overflow: hidden;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .skeleton-line {
     animation: none;
@@ -194,6 +311,18 @@ a {
   .page-enter-from,
   .page-leave-to {
     opacity: 1;
+    transform: none;
+  }
+  .bento-card,
+  .bento-card-grad {
+    transition: none;
+  }
+  .bento-card:hover,
+  .bento-card-grad:hover {
+    transform: none;
+  }
+  .bento-card:hover .bento-icon,
+  .bento-card-grad:hover .bento-icon {
     transform: none;
   }
 }

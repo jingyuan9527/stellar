@@ -496,7 +496,7 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="stats-grid">
-          <div class="stat-item">
+          <div class="stat-item stat-grad">
             <span class="stat-label">总得分</span>
             <span class="stat-value score">{{ result?.score }}/{{ TOTAL_QUESTIONS }}</span>
           </div>
@@ -758,18 +758,44 @@ onBeforeUnmount(() => {
 
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 24px;
 }
+
+@media (min-width: 768px) {
+  .stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  /* Bento：主得分卡跨 2 列 */
+  .stats-grid .stat-grad {
+    grid-column: span 2;
+  }
+}
+
 .stat-item {
   text-align: center;
   padding: 16px;
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: var(--c-fill-2);
 }
+
+/* Bento 渐变主卡：总得分突出 */
+.stat-item.stat-grad {
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+}
+
+.stat-item.stat-grad .stat-label,
+.stat-item.stat-grad .stat-value {
+  color: #fff;
+}
+
+.stat-item.stat-grad .stat-label {
+  color: rgba(255, 255, 255, 0.75);
+}
+
 .stat-label { display: block; font-size: var(--fs-xs); color: var(--c-text-3); margin-bottom: 4px; }
-.stat-value { font-size: var(--fs-4xl); font-weight: 800; }
+.stat-value { font-size: var(--fs-4xl); font-weight:  800; }
 .stat-value.score { color: var(--c-brand); }
 .stat-value.accuracy { color: var(--c-info); }
 .stat-value.time { color: var(--c-warning); }

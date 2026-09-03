@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NCard, NSpace, NButton, NInput, NIcon, NAlert, NTag, useMessage } from 'naive-ui'
+import { NCard, NSpace, NButton, NInput, NIcon, NAlert, NTag, NGrid, NGridItem, useMessage } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import { iconMap } from '@/utils/icons'
 import { askConch, favoriteConch, createConchShare, getMyFavorites, unfavoriteConch } from '@/api/conch'
@@ -172,20 +172,35 @@ onBeforeUnmount(() => {
       </NSpace>
     </NCard>
 
-    <NCard v-if="authStore.isLogin" title="我的收藏" :bordered="false">
-      <div v-if="myFavorites.length === 0" class="hint">还没有收藏，去占卜后点击「收藏」沉淀喜欢的回答吧。</div>
-      <NSpace v-else vertical :size="12">
-        <div v-for="f in myFavorites" :key="f.id" class="fav-item">
-          <div class="fav-text">{{ f.answerText }}</div>
-          <NSpace size="small">
-            <NButton v-if="f.audioUrl" size="small" @click="playFav(f)">播放</NButton>
-            <NButton size="small" type="error" @click="removeFav(f)">取消收藏</NButton>
+    <!-- 收藏 + 说明：桌面端并列 -->
+    <NGrid v-if="authStore.isLogin" :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
+      <NGridItem span="4 m:2 l:1">
+        <NCard title="我的收藏" :bordered="false" class="conch-side-card">
+          <div v-if="myFavorites.length === 0" class="hint">还没有收藏，去占卜后点击「收藏」沉淀喜欢的回答吧。</div>
+          <NSpace v-else vertical :size="12">
+            <div v-for="f in myFavorites" :key="f.id" class="fav-item">
+              <div class="fav-text">{{ f.answerText }}</div>
+              <NSpace size="small">
+                <NButton v-if="f.audioUrl" size="small" @click="playFav(f)">播放</NButton>
+                <NButton size="small" type="error" @click="removeFav(f)">取消收藏</NButton>
+              </NSpace>
+            </div>
           </NSpace>
-        </div>
-      </NSpace>
-    </NCard>
+        </NCard>
+      </NGridItem>
+      <NGridItem span="4 m:2 l:1">
+        <NCard title="使用说明" :bordered="false" class="conch-side-card">
+          <ul class="tips">
+            <li>神奇海螺是海绵宝宝里的占卜道具，像神奇八号球：问问题，拉绳，随机得到一句预设回答。</li>
+            <li>本站海螺由 AI 理解你的问题语义，从预设回答里挑出最贴切的几条，再随机选一条回答你。</li>
+            <li>回答的语音由管理员预先上传，提问后自动播放，同时展示文字。</li>
+            <li>对游客开放，按 IP 单日限 10 次。管理员可在"游戏 → 海螺管理"维护回答库。</li>
+          </ul>
+        </NCard>
+      </NGridItem>
+    </NGrid>
 
-    <NCard title="使用说明" :bordered="false">
+    <NCard v-else title="使用说明" :bordered="false">
       <ul class="tips">
         <li>神奇海螺是海绵宝宝里的占卜道具，像神奇八号球：问问题，拉绳，随机得到一句预设回答。</li>
         <li>本站海螺由 AI 理解你的问题语义，从预设回答里挑出最贴切的几条，再随机选一条回答你。</li>
@@ -203,6 +218,11 @@ onBeforeUnmount(() => {
   gap: 16px;
 }
 
+.conch-side-card {
+  height: 100%;
+  border-radius: var(--r-xl);
+}
+
 .form-row {
   display: flex;
   flex-direction: column;
@@ -217,7 +237,7 @@ onBeforeUnmount(() => {
   gap: 16px;
   min-height: 240px;
   padding: 24px;
-  border-radius: 12px;
+  border-radius: var(--r-xl);
   background: var(--n-color, transparent);
   border: 1px solid var(--c-border);
 }

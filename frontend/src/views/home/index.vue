@@ -109,6 +109,10 @@ onMounted(async () => {
               v-for="(c, ci) in group.items"
               :key="c.key"
               class="tool-card"
+              :class="{
+                'tool-card-lg': ci === 0 && group.items.length > 1,
+                'tool-card-grad': ci === 1 && group.items.length > 1,
+              }"
               :style="{ animationDelay: `${(gi * 3 + ci) * 60}ms` }"
               @click="openTool(c)"
             >
@@ -180,14 +184,42 @@ onMounted(async () => {
   margin: 0;
   font-size: var(--fs-3xl);
   font-weight: 700;
-  padding-left: var(--sp-3);
-  border-left: 4px solid var(--c-brand);
+  display: flex;
+  align-items: baseline;
+  gap: var(--sp-3);
 }
 
+/* 品牌方块标记（bento 同源），非色条 */
+.group-title::before {
+  content: '';
+  flex-shrink: 0;
+  align-self: center;
+  width: 12px;
+  height: 12px;
+  border-radius: var(--r-sm);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
+}
+
+/* Bento 网格：桌面 4 列，卡片大小不一，一致间隙 */
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+@media (min-width: 768px) {
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
+}
+
+@media (min-width: 1025px) {
+  .cards-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: var(--sp-5);
+  }
 }
 
 .tool-card {
@@ -196,31 +228,77 @@ onMounted(async () => {
   align-items: center;
   gap: 14px;
   padding: var(--sp-5);
-  border-radius: var(--r-md);
+  border-radius: var(--r-xl);
   background: var(--c-fill);
   border: 1px solid var(--c-border);
+  box-shadow: var(--sh-card);
   cursor: pointer;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
   animation: list-in 0.5s ease both;
 }
 
+/* Bento 特卡：每组合里第一个卡片跨 2 列放大为主卡 */
+.tool-card-lg {
+  grid-column: span 1;
+}
+
+@media (min-width: 768px) {
+  .tool-card-lg {
+    grid-column: span 2;
+  }
+}
+
+/* 渐变强调卡：组内第二个用品牌渐变；暗色自动提亮 */
+.tool-card-grad {
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  border-color: transparent;
+  color: #fff;
+}
+
+.tool-card-grad .tool-card-title,
+.tool-card-grad .tool-card-desc {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.tool-card-grad .tool-card-desc {
+  color: rgba(255, 255, 255, 0.72);
+}
+
+.tool-card-grad .tool-card-icon {
+  background: rgba(255, 255, 255, 0.2);
+  color: #fff;
+}
+
+.tool-card-grad .tool-card-arrow {
+  color: rgba(255, 255, 255, 0.8);
+}
+
 .tool-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--sh-card);
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--sh-hover);
   border-color: var(--c-brand);
+}
+
+.tool-card-grad:hover {
+  border-color: transparent;
 }
 
 /* 后台配置开放的工具在游客视角标注登录门槛 */
 .tool-card-badge {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 10px;
+  right: 10px;
   font-size: var(--fs-xs);
   line-height: 1;
   padding: 4px 8px;
-  border-radius: var(--r-xs);
+  border-radius: var(--r-md);
   background: var(--c-warning-bg);
   color: var(--c-warning);
+}
+
+.tool-card-grad .tool-card-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
 }
 
 .tool-card-icon {
@@ -229,10 +307,17 @@ onMounted(async () => {
   justify-content: center;
   width: 42px;
   height: 42px;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-lg);
   background: var(--c-fill-2);
   color: var(--c-brand);
   flex-shrink: 0;
+  transition: transform 0.2s ease-out, color 0.2s ease-out, background 0.2s ease-out;
+}
+
+/* 图标 group-hover 独立响应 */
+.tool-card:hover .tool-card-icon {
+  transform: scale(1.1);
+  background: var(--c-brand-bg);
 }
 
 .tool-card-body {

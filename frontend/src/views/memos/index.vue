@@ -1204,16 +1204,18 @@ onMounted(() => {
 
 .note-card {
   border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
+  border-radius: var(--r-lg);
   padding: 10px 12px;
   background: var(--c-fill-2);
-  transition: border-color 0.2s, background-color 0.2s;
+  transition: border-color 0.2s, background-color 0.2s, transform 0.2s ease-out, box-shadow 0.2s ease-out;
   animation: list-in 0.3s ease both;
 }
 
 .note-card:hover {
   border-color: var(--c-info);
   background: var(--c-fill-2);
+  box-shadow: var(--sh-hover);
+  transform: translateY(-1px);
 }
 
 .note-card.card-deleted {

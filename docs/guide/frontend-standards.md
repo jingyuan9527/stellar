@@ -4,6 +4,56 @@
 > 来源：`work/ui-refactor-spec.md`（2026-08-22 UI 重构）落地后沉淀，为**永久规范**。冲突时以 [`RULES.md`](../../RULES.md) 为准。
 > 违反本规范的 PR 视为不合格 PR。
 
+## 零、全局风格基调：Bento Grid（便当盒）+ Admin-Panel 后台壳
+
+> 来源：`work/bento-grid-migration.md`（2026-09-03 全站风格迁移）落地后固化，为永久约定。
+> 后续**所有新增页面 / 组件**必须遵循本节，禁止风格漂移。
+
+### 0.1 风格来源
+
+- 视觉风格 = **Bento Grid（便当盒布局）**，定义见 stylekit `/styles/bento-grid`。
+- 后台布局 = **StyleKit admin-panel 模板**（侧栏导航 + 顶栏 + 内容区），多标签页栏（`LayoutTabs`）保留并融入风格。
+
+### 0.2 Bento 翻译进 token 体系（唯一落地方式）
+
+**禁止**在模板中直接铺 Tailwind 类（`bg-zinc-50`、`grid-cols-4`、`hover:-translate-y-1` 等）。Bento 已翻译为语义 token，页面一律走 CSS 变量 / 工具类：
+
+| Bento 元素 | 落点 |
+|---|---|
+| zinc 中性背景 / 卡片底 | `--c-bg`（`#fafafa`）/ `--c-fill` / `--c-fill-2` 微调为 zinc 灵魂 |
+| 文字三级 zinc-900/600/500 | `--c-text-1/2/3` |
+| 圆角 rounded-xl/2xl | `--r-xl`(16px) / `--r-2xl`(20px)；卡片统一 `--r-xl` |
+| 渐变强调卡 blue→purple | `--c-grad-a/--c-grad-b`（默认蓝紫，暗色提亮）或 `--c-grad-sunset-*`、`--c-grad-mint-*` |
+| hover 宽柔阴影（widget 手感） | `--sh-card`(静)→`--sh-hover`(`0 8px 30px` 扩撒) |
+| Bento 卡基类 | global.css `.bento-card` / `.bento-card-grad` / `.bento-grid` / `.bento-icon` |
+| 网格列与跨度 | `.bento-grid`（1/2/4 列响应式）+ CSS Grid `grid-column: span 2` |
+| 主题色 | `--c-brand` 跟随 `store/theme.ts`（默认 `#3b82f6` 蓝紫，可切换） |
+
+### 0.3 卡片硬性规则（Bento）
+
+- 使用 CSS Grid（`.bento-grid`），卡片大小不一（大卡 `span 2`、小卡 1x1），间隙一致（`--sp-4/5`）。
+- 卡片圆角 `--r-xl`（16px）起；**禁止** `rounded-none` / `rounded-sm` / `border-radius: 4-6px` 于卡片（内嵌图标/胶囊/文本高亮可小圆角）。
+- hover 上浮微放大：`translateY(-4px) scale(1.01)` + `box-shadow: var(--sh-hover)`，过渡 `ease-out` 0.2s。
+- 卡片内图标 group-hover 独立响应：`scale(1.1)` + 变色（`--c-brand-bg` 底）。
+- 大卡放主内容，小卡放图标/数字/标签；卡片内不堆砌过多内容；整页留白充足。
+- 所有可交互卡片面板需 `prefers-reduced-motion` 降级（关停 transform/shadow 过渡）。
+
+### 0.4 禁项（出现即改）
+
+- 单侧粗边框装饰（`border-left: 4px solid --c-brand` 竖条）——区块标题改为品牌方块标记 + pill 样式（见 `PageHeader.vue`）。
+- 渐变色文字（background-clip: text）、bounce/elastic 缓动、砸玻璃态堆叠。
+- 直接写 Bento 色彩 hex 于组件（必须走 token）。
+
+### 0.5 新增页面自检（Bento 增补）
+
+- [ ] 卡片网格走 `.bento-grid`，卡片尺寸有差异（非全等）
+- [ ] 间隙统一 `--sp-4/5`，无 gap-1/2/10/12 式杂乱
+- [ ] hover 上浮 + 阴影扩散 + 图标 group-hover 联动
+- [ ] 至少一个渐变强调卡（`.bento-card-grad`）承载主内容
+- [ ] 暗色下渐变/中性色可读，圆角 `--r-xl` 起
+
+---
+
 ## 一、设计 Token（唯一真相源）
 
 所有颜色 / 字号 / 间距 / 圆角 / 阴影必须引用 `src/styles/tokens.css` 的 CSS 变量。

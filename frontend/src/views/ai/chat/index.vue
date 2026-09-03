@@ -661,7 +661,7 @@ onMounted(() => {
   font-size: var(--fs-xl);
   line-height: 1;
   padding: 2px 6px;
-  border-radius: 4px;
+  border-radius: var(--r-xs);
   flex-shrink: 0;
 }
 .session-del:hover {

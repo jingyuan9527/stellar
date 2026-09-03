@@ -423,7 +423,7 @@ onBeforeUnmount(() => {
 .drawer-video {
   width: 100%;
   max-height: 560px;
-  border-radius: 4px;
+  border-radius: var(--r-lg);
 }
 
 .drawer-prompt {

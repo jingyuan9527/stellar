@@ -788,8 +788,20 @@ onBeforeUnmount(() => {
 
 .vault-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+  grid-template-columns: repeat(1, minmax(0, 1fr));
   gap: var(--sp-4);
+}
+
+@media (min-width: 768px) {
+  .vault-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1025px) {
+  .vault-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* ===== 卡片（Raindrop 式大卡：封面区 + 正文 + 元信息行） ===== */
@@ -799,10 +811,15 @@ onBeforeUnmount(() => {
   flex-direction: column;
   background: var(--c-fill);
   border: 1px solid var(--c-border);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
+  box-shadow: var(--sh-card);
   overflow: hidden;
-  transition: transform 0.18s ease, box-shadow 0.18s ease, border-color 0.18s ease;
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
   animation: vault-rise 0.32s ease both;
+}
+.vault-card:hover {
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--sh-hover);
 }
 @keyframes vault-rise {
   from {
@@ -813,11 +830,6 @@ onBeforeUnmount(() => {
     opacity: 1;
     transform: none;
   }
-}
-.vault-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--sh-card);
-  border-color: color-mix(in srgb, var(--c-brand) 45%, transparent);
 }
 /* stretched link：整卡可点，同时让卡片右上角的操作按钮可独立点击 */
 .vault-card-link::after {

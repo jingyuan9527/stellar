@@ -418,7 +418,7 @@ onBeforeUnmount(() => {
   max-width: 100%;
   max-height: 70vh;
   object-fit: contain;
-  border-radius: 4px;
+  border-radius: var(--r-lg);
   display: block;
   margin: 0 auto;
 }

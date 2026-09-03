@@ -99,24 +99,45 @@ onMounted(load)
         </HeroSection>
       </NCard>
 
-      <!-- 关于我 -->
-      <section v-if="safeAbout" class="section">
-        <PageHeader title="关于我" />
-        <NCard :bordered="false">
-          <!-- 已经过 sanitizeHtml 白名单净化 -->
-          <div class="about-content" v-html="safeAbout"></div>
-        </NCard>
-      </section>
-
-      <!-- 技能 -->
-      <section v-if="skills.length" class="section">
-        <PageHeader title="技能栈" />
-        <NCard :bordered="false">
-          <NSpace :size="8">
-            <NTag v-for="t in skills" :key="t" size="medium" :bordered="false">{{ t }}</NTag>
-          </NSpace>
-        </NCard>
-      </section>
+      <!-- 信息区：Bento 2 列网格（关于 span-2 + 技能 span-1 + 联系 span-1） -->
+      <NGrid v-if="safeAbout || skills.length || profile?.location || linkItems.length" :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive class="about-grid">
+        <NGridItem v-if="safeAbout" span="4 m:2 l:2">
+          <NCard :bordered="false" class="about-text-card">
+            <PageHeader title="关于我" />
+            <div class="about-content" v-html="safeAbout"></div>
+          </NCard>
+        </NGridItem>
+        <NGridItem v-if="skills.length" span="4 m:2 l:1">
+          <NCard :bordered="false" class="about-text-card skills-card">
+            <PageHeader title="技能栈" />
+            <NSpace :size="8">
+              <NTag v-for="t in skills" :key="t" size="medium" :bordered="false">{{ t }}</NTag>
+            </NSpace>
+          </NCard>
+        </NGridItem>
+        <NGridItem v-if="profile?.location || linkItems.length" span="4 m:4 l:1">
+          <NCard :bordered="false" class="about-text-card contact-card">
+            <PageHeader title="联系方式" />
+            <div class="contact">
+              <p v-if="profile?.location" class="contact-item">
+                <NIcon size="15" class="contact-ico"><component :is="iconMap.location" /></NIcon>
+                所在地：{{ profile.location }}
+              </p>
+              <NSpace v-if="linkItems.length" :size="8">
+                <NButton
+                  v-for="l in linkItems"
+                  :key="l.key"
+                  size="small"
+                  secondary
+                  tag="a"
+                  :href="l.href"
+                  :target="l.key === 'email' ? undefined : '_blank'"
+                >{{ l.label }}</NButton>
+              </NSpace>
+            </div>
+          </NCard>
+        </NGridItem>
+      </NGrid>
 
       <!-- 项目展示 -->
       <section v-if="projects.length" class="section">
@@ -137,30 +158,6 @@ onMounted(load)
             </NCard>
           </NGridItem>
         </NGrid>
-      </section>
-
-      <!-- 联系方式：与 Hero 共用同一份 linkItems -->
-      <section v-if="profile?.location || linkItems.length" class="section">
-        <PageHeader title="联系方式" />
-        <NCard :bordered="false">
-          <div class="contact">
-            <p v-if="profile?.location" class="contact-item">
-              <NIcon size="15" class="contact-ico"><component :is="iconMap.location" /></NIcon>
-              所在地：{{ profile.location }}
-            </p>
-            <NSpace v-if="linkItems.length" :size="8">
-              <NButton
-                v-for="l in linkItems"
-                :key="l.key"
-                size="small"
-                secondary
-                tag="a"
-                :href="l.href"
-                :target="l.key === 'email' ? undefined : '_blank'"
-              >{{ l.label }}</NButton>
-            </NSpace>
-          </div>
-        </NCard>
       </section>
 
       <!-- 全空兜底 -->
@@ -242,6 +239,15 @@ onMounted(load)
   gap: var(--sp-3);
 }
 
+.about-grid {
+  width: 100%;
+}
+
+.about-text-card {
+  height: 100%;
+  border-radius: var(--r-xl);
+}
+
 .about-content {
   line-height: var(--lh-normal);
 }
@@ -252,6 +258,28 @@ onMounted(load)
 
 .about-content :deep(h3) {
   margin: var(--sp-4) 0 var(--sp-2);
+}
+
+/* Bento 渐变主卡：联系方式突出 */
+.about-text-card.contact-card {
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+}
+
+.about-text-card.contact-card :deep(.page-header),
+.about-text-card.contact-card :deep(.page-header .page-title) {
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.about-text-card.contact-card :deep(.page-header::before) {
+  background: rgba(255, 255, 255, 0.6);
+}
+
+.about-text-card.contact-card .contact-item {
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.about-text-card.contact-card .contact-ico {
+  color: rgba(255, 255, 255, 0.65);
 }
 
 .contact-item {
@@ -271,14 +299,15 @@ onMounted(load)
 .project-card {
   height: 100%;
   overflow: hidden;
-  border-left: 4px solid var(--project-accent, var(--c-brand));
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
+  border-radius: var(--r-xl);
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
   animation: list-in 0.3s ease both;
 }
 
 .project-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--sh-card);
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--sh-hover);
+  border-color: var(--project-accent, var(--c-brand));
 }
 
 .project-card :deep(.n-card__content) {

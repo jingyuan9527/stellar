@@ -28,7 +28,7 @@ onMounted(async () => {
 
 <template>
   <div class="share-page">
-    <NCard title="神奇海螺 · 分享" :bordered="false">
+    <NCard title="神奇海螺 · 分享" :bordered="false" class="share-card">
       <NAlert v-if="!data && !loading" type="error" :bordered="false">分享不存在或已失效</NAlert>
       <div v-else-if="data" class="share-body">
         <div class="answer-label">海螺说：</div>
@@ -45,19 +45,31 @@ onMounted(async () => {
 <style scoped>
 .share-page {
   max-width: 640px;
+  margin: 0 auto;
 }
+
+/* Bento 渐变主卡：分享结果承接核心信息 */
+.share-card {
+  border-radius: var(--r-2xl);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+}
+
+.share-card :deep(.n-card-header__title) {
+  color: rgba(255, 255, 255, 0.85);
+}
+
 .share-body {
   text-align: center;
 }
 .answer-label {
   font-size: var(--fs-sm);
-  color: var(--c-text-3);
+  color: rgba(255, 255, 255, 0.75);
   margin-bottom: 8px;
 }
 .answer-text {
   font-size: var(--fs-5xl);
   font-weight: 700;
-  color: var(--c-brand);
+  color: #fff;
   line-height: 1.4;
 }
 .back {

@@ -273,7 +273,7 @@ onMounted(loadStats)
 
 <template>
   <div class="dashboard">
-    <!-- 欢迎卡 -->
+    <!-- 欢迎卡：Bento 渐变强调卡 -->
     <NCard class="welcome-card" :bordered="false">
       <div class="welcome">
         <div class="welcome-text">
@@ -288,8 +288,8 @@ onMounted(loadStats)
     <!-- AI 调用概览 -->
     <div class="section-title">AI 调用概览</div>
     <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem v-for="(item, idx) in aiKpiCards" :key="item.label" span="4 m:2 l:1">
-        <NCard :bordered="false" class="stat-card" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
+      <NGridItem v-for="(item, idx) in aiKpiCards" :key="item.label" :span="idx === 0 ? '4 m:2 l:2' : '4 m:2 l:1'">
+        <NCard :bordered="false" class="stat-card" :class="{ 'stat-grad': idx === 0 }" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
           <div class="stat">
             <div class="stat-icon" :style="{ background: item.color + '1a' }">
               <component :is="renderStatIcon(item.icon, item.color)" />
@@ -312,11 +312,11 @@ onMounted(loadStats)
     <!-- 今日生成 -->
     <div class="section-title">今日生成</div>
     <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem v-for="(item, idx) in todayKpiCards" :key="item.label" span="4 m:2 l:1">
-        <NCard :bordered="false" class="stat-card" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
+      <NGridItem v-for="(item, idx) in todayKpiCards" :key="item.label" :span="idx === 0 ? '4 m:2 l:2' : '4 m:2 l:1'">
+        <NCard :bordered="false" class="stat-card" :class="{ 'stat-grad': idx === 0 }" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
           <div class="stat">
-            <div class="stat-icon" :style="{ background: item.color + '1a' }">
-              <component :is="renderStatIcon(item.icon, item.color)" />
+            <div class="stat-icon" :style="{ background: idx === 0 ? 'rgba(255,255,255,0.2)' : item.color + '1a' }">
+              <component :is="renderStatIcon(item.icon, idx === 0 ? '#fff' : item.color)" />
             </div>
             <NStatistic :label="item.label" :value="formatNumber(item.value)" />
           </div>
@@ -458,11 +458,21 @@ onMounted(loadStats)
 .welcome-text h2 {
   margin: 0 0 8px;
   font-size: var(--fs-4xl);
+  color: #fff;
 }
 
 .welcome-text p {
   margin: 0;
-  color: var(--c-text-3);
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.welcome-card {
+  border-radius: var(--r-2xl);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+}
+
+.welcome-card :deep(.n-card__content) {
+  padding: 24px 26px;
 }
 
 .section-title {
@@ -541,6 +551,24 @@ onMounted(loadStats)
   border-radius: var(--r-lg);
   background: var(--c-fill-2);
   flex-shrink: 0;
+}
+
+/* Bento 渐变主卡：AI 总消耗突出 */
+.stat-card.stat-grad {
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+}
+
+.stat-card.stat-grad :deep(.n-statistic-label),
+.stat-card.stat-grad :deep(.n-statistic-value) {
+  color: #fff;
+}
+
+.stat-card.stat-grad :deep(.n-statistic-label) {
+  color: rgba(255, 255, 255, 0.78);
+}
+
+.stat-card.stat-grad .stat-icon {
+  background: rgba(255, 255, 255, 0.2);
 }
 
 /* AI 生成质量卡 */
@@ -648,7 +676,7 @@ onMounted(loadStats)
 }
 
 :deep(.n-card:hover) {
-  box-shadow: var(--sh-card);
+  box-shadow: var(--sh-hover);
   transform: translateY(-2px);
 }
 

@@ -51,6 +51,6 @@ function copyText() {
 }
 
 .content-image {
-  border-radius: 4px;
+  border-radius: var(--r-lg);
 }
 </style>

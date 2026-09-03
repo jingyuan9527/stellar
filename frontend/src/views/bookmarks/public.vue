@@ -183,8 +183,20 @@ function onFaviconError(url: string) {
 
 .cards-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-  gap: 14px;
+  grid-template-columns: repeat(1, minmax(0, 1fr));
+  gap: var(--sp-4);
+}
+
+@media (min-width: 768px) {
+  .cards-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 1025px) {
+  .cards-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 .bookmark-card {
@@ -192,16 +204,17 @@ function onFaviconError(url: string) {
   flex-direction: column;
   gap: var(--sp-2);
   padding: var(--sp-4);
-  border-radius: var(--r-lg);
+  border-radius: var(--r-xl);
   background: var(--c-fill);
   border: 1px solid var(--c-border);
+  box-shadow: var(--sh-card);
   text-decoration: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease, border-color 0.2s ease;
+  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
   animation: list-in 0.5s ease both;
 }
 .bookmark-card:hover {
-  transform: translateY(-3px);
-  box-shadow: var(--sh-card);
+  transform: translateY(-4px) scale(1.01);
+  box-shadow: var(--sh-hover);
   border-color: var(--c-brand);
 }
 
@@ -250,8 +263,4 @@ function onFaviconError(url: string) {
 }
 
 .pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
-
-@media (max-width: 768px) {
-  .cards-grid { grid-template-columns: 1fr; }
-}
 </style>

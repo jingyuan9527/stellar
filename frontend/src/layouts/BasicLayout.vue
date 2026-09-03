@@ -85,9 +85,11 @@ onBeforeUnmount(() => {
       <NDrawer v-model:show="mobileSiderShow" placement="left" :width="240" class="mobile-sider">
         <NDrawerContent :native-scrollbar="false">
           <div class="mobile-logo">
-            <NIcon size="26" :color="themeStore.primaryColor">
-              <component :is="iconMap.grid" />
-            </NIcon>
+            <div class="mobile-logo-badge">
+              <NIcon size="20" color="#fff">
+                <component :is="iconMap.grid" />
+              </NIcon>
+            </div>
             <span class="mobile-logo-text">Stellar</span>
           </div>
           <LayoutMenu @select="mobileSiderShow = false" />
@@ -153,6 +155,7 @@ onBeforeUnmount(() => {
 
 .layout-content:not(.public-content) {
   --content-height: calc(100vh - 96px);
+  background: var(--c-bg);
 }
 
 .mobile-logo {
@@ -162,6 +165,18 @@ onBeforeUnmount(() => {
   height: 56px;
   padding: 0 18px;
   border-bottom: 1px solid var(--n-border-color, rgba(0, 0, 0, 0.06));
+}
+
+.mobile-logo-badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--r-lg);
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
 }
 
 .mobile-logo-text {

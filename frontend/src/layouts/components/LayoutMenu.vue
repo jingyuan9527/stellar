@@ -74,24 +74,19 @@ function handleSelect(key: string) {
 /* Naive NMenu 默认 ::before 即带 8px 左右内缩（与侧栏边缘留 8px）+ --n-border-radius 圆角，
    圆角统一到 --r-md，故此处只补品牌色竖条与选中底，不再重复造底。 */
 
-/* active 态：品牌浅底 + 左侧 3px 品牌色竖条 */
+/* active 态：品牌浅底 pill（bento 卡片语言），圆角由 Naive 圆角档承接 */
 :deep(.n-menu-item-content--selected::before) {
   background: var(--c-brand-bg);
-  box-shadow: inset 3px 0 0 var(--c-brand);
 }
 
-/* 分组标题（子菜单项）：沿用首页 group-title 语言 —— 12px/600 品牌色 + 左侧 3px 品牌色竖条 */
+/* 分组标题（子菜单项）：12px/600 品牌色 */
 :deep(.n-submenu > .n-menu-item-content .n-menu-item-content-header) {
   font-size: var(--fs-xs);
   font-weight: 600;
   color: var(--c-brand);
 }
 
-:deep(.n-submenu > .n-menu-item-content::before) {
-  box-shadow: inset 3px 0 0 var(--c-brand);
-}
-
-/* 折叠态分组标题只剩图标，去掉竖条避免突兀 */
+/* 折叠态分组标题只剩图标 */
 :deep(.n-menu--collapsed .n-submenu > .n-menu-item-content::before) {
   box-shadow: none;
 }

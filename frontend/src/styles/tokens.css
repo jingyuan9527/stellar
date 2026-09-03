@@ -3,12 +3,12 @@
    深色由 [data-theme="dark"] 覆盖；--c-brand/--c-info 不随暗色变，语义色（success/warning/error）暗色提亮保对比。 */
 
 :root {
-  /* 主题色默认值，App.vue 运行时覆盖；此处仅防 FOUC */
-  --primary-color: #6366f1;
+  /* 主题色默认值，App.vue 运行时覆盖；此处仅防 FOUC。默认蓝紫（Bento 渐变灵魂），可切换 */
+  --primary-color: #3b82f6;
 
   /* 品牌色（跟随主题色切换）+ 辅助信息色 */
   --c-brand: var(--primary-color);
-  --c-info: #2080f0;
+  --c-info: #2563eb;
 
   /* 语义色：成功/警告/错误（暗色分别提亮） */
   --c-success: #18a058;
@@ -24,16 +24,24 @@
   --c-brand-bg: color-mix(in srgb, var(--c-brand) 12%, transparent);
   --c-info-bg: color-mix(in srgb, var(--c-info) 12%, transparent);
 
-  /* 文字三级（主/次/弱） */
-  --c-text-1: #1f2329;
-  --c-text-2: #5b6168;
-  --c-text-3: #8a9099;
+  /* 文字三级（主/次/弱）—— zinc 色阶灵魂 */
+  --c-text-1: #18181b;
+  --c-text-2: #52525b;
+  --c-text-3: #71717a;
 
-  /* 背景与填充（页面底/卡片底/次级填充） */
-  --c-bg: #f5f6f8;
+  /* 背景与填充（页面底/卡片底/次级填充）—— zinc 中性 */
+  --c-bg: #fafafa;
   --c-fill: #ffffff;
-  --c-fill-2: rgba(127, 127, 127, 0.1);
-  --c-border: rgba(0, 0, 0, 0.08);
+  --c-fill-2: rgba(24, 24, 27, 0.05);
+  --c-border: rgba(24, 24, 27, 0.08);
+
+  /* Bento 强调渐变卡端点（蓝紫默认，暗色自动提亮） */
+  --c-grad-a: #3b82f6;
+  --c-grad-b: #8b5cf6;
+  --c-grad-sunset-a: #f97316;
+  --c-grad-sunset-b: #ec4899;
+  --c-grad-mint-a: #10b981;
+  --c-grad-mint-b: #06b6d4;
 
   /* 间距 */
   --sp-1: 4px;
@@ -64,22 +72,24 @@
   --card-title-size: 15px;
   --card-title-weight: 600;
   --card-meta-size: 13px;
-  --card-radius: var(--r-md);
+  --card-radius: var(--r-lg);
 
   /* 弹窗宽度档位：sm 改密/打标签/清除缓存，md 知识库/记忆/评估，lg 人设/模板/AI配置 */
   --modal-sm: 420px;
   --modal-md: 560px;
   --modal-lg: 720px;
 
-  /* 圆角阶梯：xs 角标/胶囊内嵌，sm 控件，md 小卡/条目，lg 卡片，xl 大容器 */
+  /* Bento 卡片：大圆角档，对齐 rounded-xl/2xl 语义 */
   --r-xs: 4px;
   --r-sm: 6px;
   --r-md: 8px;
   --r-lg: 12px;
   --r-xl: 16px;
+  --r-2xl: 20px;
 
-  /* 阴影 */
-  --sh-card: 0 2px 12px rgba(0, 0, 0, 0.06);
+  /* 阴影：静态卡片轻投影，hover 扩散为宽柔（Bento widget 手感） */
+  --sh-card: 0 1px 2px rgba(24, 24, 27, 0.04), 0 2px 8px rgba(24, 24, 27, 0.06);
+  --sh-hover: 0 8px 30px rgba(24, 24, 27, 0.08);
 
   /* 滚动条 */
   --c-scrollbar: rgba(128, 128, 128, 0.35);
@@ -105,21 +115,30 @@
 }
 
 [data-theme='dark'] {
-  --c-text-1: #e8eaed;
-  --c-text-2: #a8aeb8;
-  --c-text-3: #6b7280;
+  --c-text-1: #f4f4f5;
+  --c-text-2: #a1a1aa;
+  --c-text-3: #71717a;
 
   /* 暗色下语义色提亮，确保弱背景上的对比度 ≥ 4.5:1 */
   --c-success: #63d8a8;
   --c-warning: #ffb84d;
   --c-error: #ff6b81;
 
-  --c-bg: #0f1115;
-  --c-fill: #1a1d23;
+  --c-bg: #1c1c1f;
+  --c-fill: #2a2a2e;
   --c-fill-2: rgba(255, 255, 255, 0.06);
   --c-border: rgba(255, 255, 255, 0.08);
 
-  --sh-card: 0 2px 12px rgba(0, 0, 0, 0.3);
+  /* 暗色渐变端点提亮保对比 */
+  --c-grad-a: #60a5fa;
+  --c-grad-b: #a78bfa;
+  --c-grad-sunset-a: #fb923c;
+  --c-grad-sunset-b: #f472b6;
+  --c-grad-mint-a: #34d399;
+  --c-grad-mint-b: #22d3ee;
+
+  --sh-card: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --sh-hover: 0 8px 30px rgba(0, 0, 0, 0.45);
 
   --c-scrollbar: rgba(255, 255, 255, 0.15);
 
