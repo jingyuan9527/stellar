@@ -28,6 +28,7 @@ import com.stellar.memos.vo.MemosSyncLogVO;
 import com.stellar.memos.vo.MemosSyncResultVO;
 import com.stellar.memos.vo.MemosWebhookConfigVO;
 import com.stellar.system.service.SysSettingService;
+import com.stellar.infra.notify.OutboundNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -108,6 +109,7 @@ public class MemosService {
     private final AiChatService aiChatService;
     private final AiAgentLoopService agentLoopService;
     private final WebPageFetchTool webPageFetchTool;
+    private final OutboundNotifier outboundNotifier;
     private final ExternalCallLogger externalCallLogger;
     private final MemosRagService memosRagService;
     private final MemosWebhookGuard webhookGuard;
@@ -310,6 +312,8 @@ public class MemosService {
         log.info("[备忘同步] 同步完成 fetched={} created={} updated={} markedDeleted={} conflicts={} errors={}",
                 result.getFetched(), result.getCreated(), result.getUpdated(),
                 result.getMarkedDeleted(), result.getConflicts(), result.getErrors());
+        outboundNotifier.push("memos.sync", "备忘同步完成",
+                "新增 " + result.getCreated() + " / 更新 " + result.getUpdated() + " / 标记删除 " + result.getMarkedDeleted());
         return result;
     }
 

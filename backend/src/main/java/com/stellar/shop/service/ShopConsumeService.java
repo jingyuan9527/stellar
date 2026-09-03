@@ -13,6 +13,7 @@ import com.stellar.shop.mapper.ShopOrderMapper;
 import com.stellar.shop.mapper.ShopProductMapper;
 import com.stellar.shop.vo.ShopConsumeVO;
 import com.stellar.system.service.UserService;
+import com.stellar.infra.notify.OutboundNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -40,6 +41,7 @@ public class ShopConsumeService {
     private final ShopConsumeMapper consumeMapper;
     private final ShopProductMapper productMapper;
     private final UserService userService;
+    private final OutboundNotifier outboundNotifier;
 
     /**
      * 前台自助兑换：买家提交卡密钥 + 所得说明。
@@ -110,6 +112,7 @@ public class ShopConsumeService {
         orderMapper.updateById(order);
 
         log.info("[核销] operatorId={} orderId={} cardKeyId={} note={}", operatorId, order.getId(), key.getId(), note);
+        outboundNotifier.push("shop.consume", "卡密已核销", "订单号 " + order.getOrderNo() + " 已核销");
         ShopProduct product = productMapper.selectById(order.getProductId());
         ShopConsumeVO vo = toVO(consume, order);
         // 核销成功才交付商品内容（文本/图片）

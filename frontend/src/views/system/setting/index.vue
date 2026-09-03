@@ -152,8 +152,46 @@ async function handleClearPassword() {
   }
 }
 
+// ===== 钉钉通知推送 =====
+const dingForm = reactive({
+  enabled: false,
+  webhook: '',
+  secret: '',
+})
+const dingSaving = ref(false)
+
+async function loadDing() {
+  try {
+    const [e, w, s] = await Promise.all([
+      getSetting('notify.dingtalk.enabled'),
+      getSetting('notify.dingtalk.webhook'),
+      getSetting('notify.dingtalk.secret'),
+    ])
+    dingForm.enabled = e === '1' || e === 'true'
+    dingForm.webhook = w ?? ''
+    dingForm.secret = s ?? ''
+  } catch {
+    // 读取失败沿用默认值
+  }
+}
+
+async function saveDing() {
+  dingSaving.value = true
+  try {
+    await setSetting('notify.dingtalk.enabled', dingForm.enabled ? '1' : '0')
+    await setSetting('notify.dingtalk.webhook', dingForm.webhook)
+    await setSetting('notify.dingtalk.secret', dingForm.secret)
+    message.success('钉钉通知配置已保存')
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    dingSaving.value = false
+  }
+}
+
 onMounted(async () => {
   load()
+  loadDing()
   // 开关关闭时不拉取密藏配置：config() 有「首次访问自动生成 token」的副作用，关闭期间不应触发生成
   await settingStore.loadSecretEnabled()
   if (settingStore.secretEnabled) {
@@ -235,6 +273,26 @@ onMounted(async () => {
         已存在的密藏书签数据保持不变，重新开启后即可恢复管理。
         注意：此前已发出的访问链接仍可直接打开；若要让其失效，请先重新开启，再执行重置 token。
       </div>
+    </NCard>
+
+    <NCard title="通知推送（钉钉）" :bordered="false">
+      <NForm :model="dingForm" label-placement="left" label-width="120">
+        <NFormItem label="启用推送">
+          <NSwitch v-model:value="dingForm.enabled" />
+        </NFormItem>
+        <NFormItem label="Webhook 地址">
+          <NInput v-model:value="dingForm.webhook" placeholder="https://oapi.dingtalk.com/robot/send?access_token=..." />
+        </NFormItem>
+        <NFormItem label="加签密钥">
+          <NInput v-model:value="dingForm.secret" type="password" show-password-on="click" placeholder="机器人安全设置中的加签 secret" />
+        </NFormItem>
+        <NFormItem :label="''">
+          <NSpace>
+            <NButton type="primary" :loading="dingSaving" @click="saveDing">保存</NButton>
+          </NSpace>
+        </NFormItem>
+      </NForm>
+      <div class="hint">启用后，备忘同步完成 / 商城订单交付与核销 / AI 图片视频生成完成时将推送至钉钉机器人。未启用或地址为空时不推送。</div>
     </NCard>
   </div>
 </template>

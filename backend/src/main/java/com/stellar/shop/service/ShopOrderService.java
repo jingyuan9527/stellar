@@ -10,6 +10,7 @@ import com.stellar.shop.mapper.ShopCardKeyMapper;
 import com.stellar.shop.mapper.ShopOrderMapper;
 import com.stellar.shop.mapper.ShopProductMapper;
 import com.stellar.shop.vo.ShopOrderVO;
+import com.stellar.infra.notify.OutboundNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -41,6 +42,7 @@ public class ShopOrderService {
     private final ShopProductMapper productMapper;
     private final ShopCardKeyMapper cardKeyMapper;
     private final ShopNotifyService notifyService;
+    private final OutboundNotifier outboundNotifier;
 
     /**
      * 下单（登录用户）：创建待支付订单，发下单确认邮件。
@@ -114,6 +116,7 @@ public class ShopOrderService {
         orderMapper.updateById(order);
 
         log.info("[交付] operatorId={} orderId={} cardKeyId={} 已交付", operatorId, orderId, key.getId());
+        outboundNotifier.push("shop.order", "订单已交付", "订单号 " + order.getOrderNo() + " 已交付");
         notifyService.sendDelivered(order.getBuyerEmail(), order.getOrderNo(),
                 product != null ? product.getName() : "", key.getCardNo());
         return toVO(order, product, key.getCardNo());

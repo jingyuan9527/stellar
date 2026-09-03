@@ -25,6 +25,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.Map;
 import com.stellar.infra.ExternalCallLogger;
+import com.stellar.infra.notify.OutboundNotifier;
 import com.stellar.system.service.FileService;
 
 /**
@@ -45,6 +46,7 @@ public class AiImageTaskWorker {
     private final ExternalCallLogger externalCallLogger;
     private final PlatformTransactionManager transactionManager;
     private final AiUpstreamHttp upstreamHttp;
+    private final OutboundNotifier outboundNotifier;
 
     /**
      * 异步生成图片：调供应商 → 下载/解码 → 存 sys_file → 更新任务记录。
@@ -103,6 +105,7 @@ public class AiImageTaskWorker {
             publisher.publish(new AiNotifyMessage(
                     task.getSubjectType() + ":" + task.getSubjectId(),
                     "image", taskId, "completed"));
+            outboundNotifier.push("ai.image", "AI 图片生成完成", "任务 " + taskId + " 已完成");
             log.info("[AI图片] 异步生成完成 taskId={} fileId={} size={}", taskId, fileId, imageBytes.length);
         } catch (Exception e) {
             log.error("[AI图片] 异步生成失败 taskId={}: {}", taskId, e.getMessage(), e);

@@ -6,6 +6,7 @@ import com.stellar.ai.entity.AiTask;
 import com.stellar.ai.mapper.AiTaskMapper;
 import com.stellar.ai.vo.AiNotifyMessage;
 import com.stellar.ai.vo.AiVideoStatusVO;
+import com.stellar.infra.notify.OutboundNotifier;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -31,6 +32,7 @@ public class AiVideoTaskWorker {
     private final AiTaskMapper aiTaskMapper;
     private final AiNotifyPublisher publisher;
     private final ObjectMapper objectMapper;
+    private final OutboundNotifier outboundNotifier;
 
     private static final long POLL_INTERVAL_MS = 5_000;
     private static final long POLL_TIMEOUT_MS = 10 * 60 * 1_000;
@@ -78,6 +80,7 @@ public class AiVideoTaskWorker {
             if ("completed".equals(status)) {
                 // getTask 内部已将本地行置 completed + file_id
                 publisher.publish(new AiNotifyMessage(subject, "video", taskId, "completed"));
+                outboundNotifier.push("ai.video", "AI 视频生成完成", "任务 " + taskId + " 已完成");
                 log.info("[AI视频] 轮询完成 taskId={} videoId={}", taskId, videoId);
             } else if ("failed".equals(status)) {
                 publisher.publish(new AiNotifyMessage(subject, "video", taskId, "failed"));
