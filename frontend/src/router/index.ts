@@ -311,6 +311,12 @@ export const routes: RouteRecordRaw[] = [
             meta: { title: '系统设置', icon: 'settings', order: 7, requiresAdmin: true },
           },
           {
+            path: 'scheduler',
+            name: 'SystemScheduler',
+            component: () => import('@/views/system/scheduler/index.vue'),
+            meta: { title: '定时任务', icon: 'timer', order: 9, requiresAdmin: true },
+          },
+          {
             path: 'users',
             name: 'SystemUsers',
             component: () => import('@/views/system/user/index.vue'),

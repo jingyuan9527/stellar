@@ -1094,3 +1094,36 @@ CREATE INDEX IF NOT EXISTS idx_bookmark_category ON bookmark (category_id);
 CREATE INDEX IF NOT EXISTS idx_bookmark_public ON bookmark (is_public, is_valid);
 -- 书签搜索 title/summary/note 走 LIKE '%kw%'，pg_trgm GIN 索引避免全表扫（pg_trgm 已在备忘段建立）
 CREATE INDEX IF NOT EXISTS idx_bookmark_text_trgm ON bookmark USING gin ((coalesce(title,'') || ' ' || coalesce(summary,'') || ' ' || coalesce(note,'')) gin_trgm_ops);
+
+-- ===== 定时任务中心（03） =====
+CREATE TABLE IF NOT EXISTS scheduled_task (
+    id           BIGSERIAL PRIMARY KEY,
+    name         VARCHAR(128) NOT NULL,
+    type         VARCHAR(32)  NOT NULL,
+    cron         VARCHAR(64)  NOT NULL,
+    payload      TEXT,
+    enabled      SMALLINT     DEFAULT 1,
+    last_run     TIMESTAMP,
+    next_run     TIMESTAMP,
+    status       VARCHAR(32)  DEFAULT 'idle',
+    error_msg    TEXT,
+    deleted      SMALLINT     DEFAULT 0,
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    update_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  scheduled_task IS '定时任务：AI模板/网页抓取/简报邮件';
+COMMENT ON COLUMN scheduled_task.type IS 'AI_TEMPLATE / FETCH_URL / REPORT';
+COMMENT ON COLUMN scheduled_task.payload IS '动作参数JSON';
+COMMENT ON COLUMN scheduled_task.next_run IS '下次执行时间(调度器据此扫描)';
+
+CREATE TABLE IF NOT EXISTS scheduled_task_log (
+    id           BIGSERIAL PRIMARY KEY,
+    task_id      BIGINT       NOT NULL,
+    status       VARCHAR(32)  NOT NULL,
+    output       TEXT,
+    error_msg    TEXT,
+    duration_ms  BIGINT,
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  scheduled_task_log IS '定时任务执行历史';
+CREATE INDEX IF NOT EXISTS idx_scheduled_task_log_task ON scheduled_task_log (task_id, create_time);
