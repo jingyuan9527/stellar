@@ -8,7 +8,11 @@ import {
 import type { SelectGroupOption, SelectOption } from 'naive-ui'
 import { iconMap } from '@/utils/icons'
 import { useAuthStore } from '@/store/auth'
-import { synthesizeEdgeTts, synthesizeAiTts, getTtsRecordPage, getTtsRecordAudio } from '@/api/tts'
+import {
+  synthesizeEdgeTts, synthesizeAiTts, getTtsRecordPage, getTtsRecordAudio,
+  batchSynthesizeTts, getTtsPlaylists, getTtsPlaylist, deleteTtsPlaylist, getTtsTrackAudio,
+} from '@/api/tts'
+import type { TtsPlaylistDetail } from '@/api/tts'
 import { getAiModelsByType } from '@/api/ai'
 import type { AiModel, TtsRecord } from '@/types/api'
 import { formatTime } from '@/utils/format'
@@ -178,11 +182,120 @@ function goToAiConfig() {
 
 onMounted(() => {
   loadModels()
-  if (authStore.isLogin) loadRecentRecords()
+  if (authStore.isLogin) {
+    loadRecentRecords()
+    loadPlaylists()
+  }
 })
+
+// ===== 批量合成 / 播放列表（06） =====
+const batchTitle = ref('')
+const batchTexts = ref('')
+const batchSynthesizing = ref(false)
+const playlists = ref<{ id: number; title: string }[]>([])
+const playlistOptions = computed(() => playlists.value.map((p) => ({ label: p.title, value: p.id })))
+const selectedPlaylistId = ref<number | null>(null)
+const currentDetail = ref<TtsPlaylistDetail | null>(null)
+const currentTrackIndex = ref(-1)
+const playlistAudioUrl = ref<string | null>(null)
+
+async function loadPlaylists() {
+  try {
+    const res = await getTtsPlaylists(1, 50)
+    playlists.value = res.records
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function handleBatchSynthesize() {
+  if (!authStore.isLogin) {
+    message.warning('请先登录')
+    return
+  }
+  const texts = batchTexts.value.split('\n').map((t) => t.trim()).filter(Boolean)
+  if (!texts.length) {
+    message.warning('请至少输入一段文本')
+    return
+  }
+  batchSynthesizing.value = true
+  try {
+    await batchSynthesizeTts({
+      title: batchTitle.value.trim() || undefined,
+      texts,
+      voice: edgeVoice.value as string,
+      rate: edgeRate.value,
+      pitch: edgePitch.value,
+      volume: edgeVolume.value,
+    })
+    message.success('批量合成完成，已生成播放列表')
+    batchTexts.value = ''
+    await loadPlaylists()
+    if (playlists.value.length) {
+      selectedPlaylistId.value = playlists.value[0].id
+      await onPlaylistChange(selectedPlaylistId.value)
+    }
+  } catch {
+    // 拦截器已提示
+  } finally {
+    batchSynthesizing.value = false
+  }
+}
+
+async function onPlaylistChange(id: number) {
+  selectedPlaylistId.value = id
+  currentTrackIndex.value = -1
+  if (playlistAudioUrl.value) {
+    URL.revokeObjectURL(playlistAudioUrl.value)
+    playlistAudioUrl.value = null
+  }
+  try {
+    currentDetail.value = await getTtsPlaylist(id)
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+async function playTrack(i: number) {
+  if (!currentDetail.value) return
+  const t = currentDetail.value.tracks[i]
+  currentTrackIndex.value = i
+  try {
+    const blob = await getTtsTrackAudio(t.id)
+    if (playlistAudioUrl.value) URL.revokeObjectURL(playlistAudioUrl.value)
+    playlistAudioUrl.value = URL.createObjectURL(blob)
+  } catch {
+    // 拦截器已提示
+  }
+}
+
+function onTrackEnded() {
+  if (!currentDetail.value) return
+  if (currentTrackIndex.value < currentDetail.value.tracks.length - 1) {
+    playTrack(currentTrackIndex.value + 1)
+  }
+}
+
+async function handleDeletePlaylist() {
+  if (!selectedPlaylistId.value) return
+  try {
+    await deleteTtsPlaylist(selectedPlaylistId.value)
+    message.success('已删除播放列表')
+    currentDetail.value = null
+    selectedPlaylistId.value = null
+    if (playlistAudioUrl.value) {
+      URL.revokeObjectURL(playlistAudioUrl.value)
+      playlistAudioUrl.value = null
+    }
+    await loadPlaylists()
+  } catch {
+    // 拦截器已提示
+  }
+}
 
 onBeforeUnmount(() => {
   revokeAudioUrl()
+  if (playlistAudioUrl.value) URL.revokeObjectURL(playlistAudioUrl.value)
 })
 </script>
 
@@ -325,6 +438,62 @@ onBeforeUnmount(() => {
                 下载 WAV
               </NButton>
             </NSpace>
+          </NSpace>
+        </NTabPane>
+
+        <NTabPane name="playlist" tab="批量 / 播放列表">
+          <NSpace vertical :size="16" style="padding-top: 12px">
+            <NAlert type="info" :bordered="false">
+              多段文本逐条合成（Edge 引擎），自动归入一个播放列表，可顺序连续播放。需登录。
+            </NAlert>
+            <div class="form-row">
+              <span class="form-label">播放列表标题（可空）</span>
+              <NInput v-model:value="batchTitle" placeholder="如：晨间播客" maxlength="200" style="max-width: 360px" />
+            </div>
+            <div class="form-row">
+              <span class="form-label">多段文本（每行一段）</span>
+              <NInput v-model:value="batchTexts" type="textarea" placeholder="第一行&#10;第二行&#10;第三行" :autosize="{ minRows: 5, maxRows: 12 }" />
+            </div>
+            <NAlert type="warning" :bordered="false">
+              将使用当前 Edge 发音人「{{ getVoiceLabel(edgeVoice) }}」与语速/音调/音量逐段合成。
+            </NAlert>
+            <NSpace>
+              <NButton type="primary" :loading="batchSynthesizing" :disabled="!authStore.isLogin" @click="handleBatchSynthesize">
+                {{ batchSynthesizing ? '合成中...' : '批量合成' }}
+              </NButton>
+              <NButton v-if="!authStore.isLogin" @click="message.warning('请先登录')">登录后可用</NButton>
+            </NSpace>
+
+            <NDivider />
+
+            <div class="form-row">
+              <span class="form-label">我的播放列表</span>
+              <NSelect v-model:value="selectedPlaylistId" :options="playlistOptions" placeholder="选择播放列表" @update:value="onPlaylistChange" style="max-width: 420px" />
+            </div>
+
+            <div v-if="currentDetail" style="display: flex; flex-direction: column; gap: 12px">
+              <div style="display: flex; align-items: center; gap: 12px">
+                <strong>{{ currentDetail.title }}</strong>
+                <span class="recent-meta">{{ currentDetail.tracks.length }} 段</span>
+                <NButton size="tiny" text type="error" @click="handleDeletePlaylist">删除</NButton>
+              </div>
+              <NSpace vertical :size="6">
+                <div
+                  v-for="(t, i) in currentDetail.tracks"
+                  :key="t.id"
+                  :class="{ active: currentTrackIndex === i }"
+                  style="display: flex; align-items: center; gap: 8px"
+                >
+                  <span class="track-idx">{{ i + 1 }}</span>
+                  <span class="track-title">{{ t.title }}</span>
+                  <NButton size="tiny" :type="currentTrackIndex === i ? 'primary' : 'default'" @click="playTrack(i)">
+                    {{ currentTrackIndex === i ? '播放中' : '播放' }}
+                  </NButton>
+                </div>
+              </NSpace>
+              <audio v-if="playlistAudioUrl" :src="playlistAudioUrl" controls autoplay style="width: 100%" @ended="onTrackEnded" />
+            </div>
+            <NEmpty v-else description="暂无播放列表，先批量合成一个吧" size="small" />
           </NSpace>
         </NTabPane>
       </NTabs>

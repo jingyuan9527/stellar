@@ -1153,3 +1153,26 @@ CREATE TABLE IF NOT EXISTS conch_share (
 );
 COMMENT ON TABLE  conch_share IS '海螺分享令牌（限时限次公开只读）';
 CREATE UNIQUE INDEX IF NOT EXISTS idx_conch_share_token ON conch_share (token);
+
+-- ===== TTS 播放列表（06） =====
+CREATE TABLE IF NOT EXISTS tts_playlist (
+    id          BIGSERIAL PRIMARY KEY,
+    title       VARCHAR(200) NOT NULL,
+    user_id     BIGINT       NOT NULL,
+    create_time TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    deleted     SMALLINT     DEFAULT 0
+);
+COMMENT ON TABLE tts_playlist IS 'TTS 批量合成播放列表（个人播客雏形）';
+CREATE INDEX IF NOT EXISTS idx_tts_playlist_user ON tts_playlist (user_id, create_time DESC);
+
+CREATE TABLE IF NOT EXISTS tts_track (
+    id           BIGSERIAL PRIMARY KEY,
+    playlist_id  BIGINT       NOT NULL,
+    title        VARCHAR(500),
+    file_id      BIGINT       NOT NULL,
+    sort_order   INT          DEFAULT 0,
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    deleted      SMALLINT     DEFAULT 0
+);
+COMMENT ON TABLE tts_track IS 'TTS 播放列表音轨（每段文本对应一个合成音频）';
+CREATE INDEX IF NOT EXISTS idx_tts_track_playlist ON tts_track (playlist_id, sort_order);
