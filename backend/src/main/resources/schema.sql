@@ -289,6 +289,7 @@ CREATE TABLE IF NOT EXISTS conch_answer (
     file_id           BIGINT NOT NULL,
     enabled           SMALLINT DEFAULT 1,
     sort_order        INT DEFAULT 0,
+    hits              BIGINT DEFAULT 0,
     create_time       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted           SMALLINT DEFAULT 0
 );
@@ -1127,3 +1128,28 @@ CREATE TABLE IF NOT EXISTS scheduled_task_log (
 );
 COMMENT ON TABLE  scheduled_task_log IS '定时任务执行历史';
 CREATE INDEX IF NOT EXISTS idx_scheduled_task_log_task ON scheduled_task_log (task_id, create_time);
+
+-- ===== 海螺收藏 / 分享（05） =====
+CREATE TABLE IF NOT EXISTS conch_favorite (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL,
+    answer_id    BIGINT       NOT NULL,
+    remark       VARCHAR(200),
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    deleted      SMALLINT     DEFAULT 0
+);
+COMMENT ON TABLE  conch_favorite IS '海螺收藏（用户沉淀占卜结果）';
+CREATE INDEX IF NOT EXISTS idx_conch_favorite_user ON conch_favorite (user_id, create_time DESC);
+
+CREATE TABLE IF NOT EXISTS conch_share (
+    id           BIGSERIAL PRIMARY KEY,
+    token        VARCHAR(32)  NOT NULL,
+    answer_id    BIGINT       NOT NULL,
+    expire_at    TIMESTAMP    NOT NULL,
+    views        INT          DEFAULT 0,
+    max_views    INT          DEFAULT 100,
+    created_by   BIGINT,
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  conch_share IS '海螺分享令牌（限时限次公开只读）';
+CREATE UNIQUE INDEX IF NOT EXISTS idx_conch_share_token ON conch_share (token);

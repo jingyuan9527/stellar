@@ -15,6 +15,8 @@ import com.stellar.game.service.ConchService;
 import com.stellar.game.vo.ConchAnswerVO;
 import com.stellar.game.vo.ConchAskResultVO;
 import com.stellar.game.vo.ConchRecordVO;
+import com.stellar.game.vo.ConchFavoriteVO;
+import com.stellar.game.vo.ConchShareVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -136,5 +138,58 @@ public class ConchController {
             @RequestParam(defaultValue = "1") Integer pageNum,
             @RequestParam(defaultValue = "10") Integer pageSize) {
         return Result.success(conchService.recordPage(pageNum, pageSize));
+    }
+
+    /**
+     * 收藏某预设回答（登录用户）。
+     */
+    @PostMapping("/favorite")
+    @Log(title = "海螺收藏", type = OperationType.INSERT)
+    public Result<Void> favorite(@RequestParam Long answerId,
+                                 @RequestParam(required = false) String remark) {
+        conchService.favorite(answerId, remark);
+        return Result.success();
+    }
+
+    /**
+     * 取消收藏（登录用户）。
+     */
+    @DeleteMapping("/favorite/{answerId}")
+    @Log(title = "海螺收藏", type = OperationType.DELETE)
+    public Result<Void> unfavorite(@PathVariable Long answerId) {
+        conchService.unfavorite(answerId);
+        return Result.success();
+    }
+
+    /**
+     * 我的收藏列表（登录用户）。
+     */
+    @GetMapping("/favorite/page")
+    @Log(title = "海螺收藏", type = OperationType.QUERY)
+    public Result<Page<ConchFavoriteVO>> favoritePage(
+            @RequestParam(defaultValue = "1") Integer pageNum,
+            @RequestParam(defaultValue = "10") Integer pageSize) {
+        return Result.success(conchService.myFavorites(pageNum, pageSize));
+    }
+
+    /**
+     * 创建分享令牌（登录用户），返回令牌串。
+     */
+    @PostMapping("/share")
+    @Log(title = "海螺分享", type = OperationType.INSERT)
+    public Result<String> createShare(@RequestParam Long answerId,
+                                      @RequestParam(required = false) Integer expireHours,
+                                      @RequestParam(required = false) Integer maxViews) {
+        return Result.success(conchService.createShare(answerId, expireHours, maxViews));
+    }
+
+    /**
+     * 公开读取分享内容（游客可读，限流防刷）。
+     */
+    @PublicAccess
+    @RateLimit(daily = 50)
+    @GetMapping("/share/{token}")
+    public Result<ConchShareVO> getShare(@PathVariable String token) {
+        return Result.success(conchService.getShare(token));
     }
 }

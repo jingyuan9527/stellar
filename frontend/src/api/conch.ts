@@ -66,3 +66,43 @@ export function getConchRecordPage(pageNum: number, pageSize: number) {
     params: { pageNum, pageSize },
   })
 }
+
+export interface ConchFavorite {
+  id: number
+  answerId: number
+  answerText: string
+  audioUrl: string | null
+  remark: string | null
+  createTime: string
+}
+
+export interface ConchShareResult {
+  answerId: number | null
+  answerText: string
+  audioUrl: string | null
+}
+
+/** 收藏某个海螺回答（登录用户）。 */
+export function favoriteConch(answerId: number, remark?: string) {
+  return request<void>({ url: '/game/conch/favorite', method: 'post', params: { answerId, remark } })
+}
+
+/** 取消收藏（登录用户）。 */
+export function unfavoriteConch(answerId: number) {
+  return request<void>({ url: `/game/conch/favorite/${answerId}`, method: 'delete' })
+}
+
+/** 我的收藏列表（登录用户）。 */
+export function getMyFavorites(pageNum: number, pageSize: number) {
+  return request<PageResult<ConchFavorite>>({ url: '/game/conch/favorite/page', method: 'get', params: { pageNum, pageSize } })
+}
+
+/** 创建分享令牌（登录用户），返回令牌串。 */
+export function createConchShare(answerId: number, expireHours?: number, maxViews?: number) {
+  return request<string>({ url: '/game/conch/share', method: 'post', params: { answerId, expireHours, maxViews } })
+}
+
+/** 公开读取分享内容。 */
+export function getConchShare(token: string) {
+  return request<ConchShareResult>({ url: `/game/conch/share/${token}`, method: 'get' })
+}

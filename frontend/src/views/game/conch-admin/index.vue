@@ -99,6 +99,10 @@ const allColumns: DataTableColumns<ConchAnswer> = [
       : h('span', { style: 'color: var(--c-text-3)' }, '—'),
   },
   {
+    title: '命中', key: 'hits', width: 80,
+    render: (row) => String(row.hits ?? 0),
+  },
+  {
     title: '启用', key: 'enabled', width: 80,
     render: (row) => h(NSwitch, {
       value: row.enabled === 1,

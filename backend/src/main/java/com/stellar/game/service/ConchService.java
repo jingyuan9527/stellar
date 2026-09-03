@@ -17,6 +17,12 @@ import com.stellar.game.mapper.ConchRecordMapper;
 import com.stellar.game.vo.ConchAnswerVO;
 import com.stellar.game.vo.ConchAskResultVO;
 import com.stellar.game.vo.ConchRecordVO;
+import com.stellar.game.entity.ConchFavorite;
+import com.stellar.game.entity.ConchShare;
+import com.stellar.game.vo.ConchFavoriteVO;
+import com.stellar.game.vo.ConchShareVO;
+import com.stellar.game.mapper.ConchFavoriteMapper;
+import com.stellar.game.mapper.ConchShareMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -51,6 +57,8 @@ public class ConchService {
     private final AiChatService aiChatService;
     private final SysSettingService sysSettingService;
     private final ObjectMapper objectMapper;
+    private final ConchFavoriteMapper favoriteMapper;
+    private final ConchShareMapper shareMapper;
 
     /**
      * 提问：AI 从启用预设里选 top-3，随机取 1 条；失败兜底全库随机。
@@ -101,6 +109,7 @@ public class ConchService {
         }
 
         ConchAnswer picked = answerMap.get(answerId);
+        answerMapper.incrHits(answerId);
 
         // 记录提问历史（失败不影响回答）
         try {
@@ -123,6 +132,87 @@ public class ConchService {
         vo.setAnswerId(answerId);
         vo.setAnswerText(picked.getAnswerText());
         vo.setAudioUrl("/tts/conch/answer/" + answerId + "/audio");
+        return vo;
+    }
+
+    // ===== 收藏 / 分享 =====
+
+    public void favorite(Long answerId, String remark) {
+        Long uid = StpUtil.getLoginIdAsLong();
+        ConchFavorite exist = favoriteMapper.selectOne(new LambdaQueryWrapper<ConchFavorite>()
+                .eq(ConchFavorite::getUserId, uid).eq(ConchFavorite::getAnswerId, answerId));
+        if (exist != null) {
+            return;
+        }
+        ConchFavorite f = new ConchFavorite();
+        f.setUserId(uid);
+        f.setAnswerId(answerId);
+        f.setRemark(remark);
+        f.setCreateTime(LocalDateTime.now());
+        favoriteMapper.insert(f);
+    }
+
+    public void unfavorite(Long answerId) {
+        Long uid = StpUtil.getLoginIdAsLong();
+        favoriteMapper.delete(new LambdaQueryWrapper<ConchFavorite>()
+                .eq(ConchFavorite::getUserId, uid).eq(ConchFavorite::getAnswerId, answerId));
+    }
+
+    public Page<ConchFavoriteVO> myFavorites(int pageNum, int pageSize) {
+        Long uid = StpUtil.getLoginIdAsLong();
+        Page<ConchFavorite> p = new Page<>(pageNum, pageSize);
+        favoriteMapper.selectPage(p, new LambdaQueryWrapper<ConchFavorite>()
+                .eq(ConchFavorite::getUserId, uid).orderByDesc(ConchFavorite::getCreateTime));
+        Page<ConchFavoriteVO> vp = new Page<>(p.getCurrent(), p.getSize(), p.getTotal());
+        vp.setRecords(p.getRecords().stream().map(this::toFavoriteVO).collect(Collectors.toList()));
+        return vp;
+    }
+
+    private ConchFavoriteVO toFavoriteVO(ConchFavorite f) {
+        ConchAnswer a = answerMapper.selectById(f.getAnswerId());
+        ConchFavoriteVO vo = new ConchFavoriteVO();
+        vo.setId(f.getId());
+        vo.setAnswerId(f.getAnswerId());
+        vo.setAnswerText(a != null ? a.getAnswerText() : "(预设已删除)");
+        vo.setAudioUrl(a != null ? "/game/conch/answer/" + a.getId() + "/audio" : null);
+        vo.setRemark(f.getRemark());
+        vo.setCreateTime(f.getCreateTime());
+        return vo;
+    }
+
+    public String createShare(Long answerId, Integer expireHours, Integer maxViews) {
+        Long uid = StpUtil.getLoginIdAsLong();
+        String token = java.util.UUID.randomUUID().toString().replace("-", "").substring(0, 16);
+        ConchShare s = new ConchShare();
+        s.setToken(token);
+        s.setAnswerId(answerId);
+        s.setExpireAt(LocalDateTime.now().plusHours(expireHours == null ? 72 : expireHours));
+        s.setMaxViews(maxViews == null ? 100 : maxViews);
+        s.setViews(0);
+        s.setCreatedBy(uid);
+        s.setCreateTime(LocalDateTime.now());
+        shareMapper.insert(s);
+        return token;
+    }
+
+    public ConchShareVO getShare(String token) {
+        ConchShare s = shareMapper.selectOne(new LambdaQueryWrapper<ConchShare>().eq(ConchShare::getToken, token));
+        if (s == null) {
+            throw new BusinessException("分享不存在或已失效");
+        }
+        if (s.getExpireAt().isBefore(LocalDateTime.now())) {
+            throw new BusinessException("分享已过期");
+        }
+        if (s.getViews() >= s.getMaxViews()) {
+            throw new BusinessException("分享已达访问上限");
+        }
+        s.setViews(s.getViews() + 1);
+        shareMapper.updateById(s);
+        ConchAnswer a = answerMapper.selectById(s.getAnswerId());
+        ConchShareVO vo = new ConchShareVO();
+        vo.setAnswerId(a != null ? a.getId() : null);
+        vo.setAnswerText(a != null ? a.getAnswerText() : "(预设已删除)");
+        vo.setAudioUrl(a != null ? "/game/conch/answer/" + a.getId() + "/audio" : null);
         return vo;
     }
 
@@ -318,6 +408,7 @@ public class ConchService {
         vo.setFileId(a.getFileId());
         vo.setEnabled(a.getEnabled());
         vo.setSortOrder(a.getSortOrder());
+        vo.setHits(a.getHits());
         vo.setCreateTime(a.getCreateTime());
         return vo;
     }

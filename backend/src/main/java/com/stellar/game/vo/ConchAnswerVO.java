@@ -22,5 +22,8 @@ public class ConchAnswerVO {
 
     private Integer sortOrder;
 
+    /** 命中次数（ask 命中该预设时 +1） */
+    private Long hits;
+
     private LocalDateTime createTime;
 }

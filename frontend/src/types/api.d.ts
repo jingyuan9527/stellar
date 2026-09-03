@@ -333,6 +333,7 @@ export interface ConchAnswer {
   fileId: number
   enabled: number
   sortOrder: number
+  hits: number
   createTime: string
 }
 

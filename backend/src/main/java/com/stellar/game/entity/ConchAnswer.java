@@ -34,6 +34,9 @@ public class ConchAnswer {
     /** 排序 */
     private Integer sortOrder;
 
+    /** 命中次数（ask 命中该预设时 +1） */
+    private Long hits;
+
     /** 创建时间 */
     private LocalDateTime createTime;
 

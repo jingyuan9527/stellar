@@ -1,18 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { NCard, NSpace, NButton, NInput, NIcon, NAlert, NTag, useMessage } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import { iconMap } from '@/utils/icons'
-import { askConch } from '@/api/conch'
+import { askConch, favoriteConch, createConchShare, getMyFavorites, unfavoriteConch } from '@/api/conch'
 import type { ConchAskResult } from '@/types/api'
+import { useAuthStore } from '@/store/auth'
 
 const message = useMessage()
+const authStore = useAuthStore()
 
 const question = ref('')
 const asking = ref(false)
 const result = ref<ConchAskResult | null>(null)
 const audioUrl = ref<string | null>(null)
 const audioRef = ref<HTMLAudioElement | null>(null)
+
+const myFavorites = ref<any[]>([])
 
 const canAsk = computed(() => question.value.trim().length > 0 && !asking.value)
 
@@ -45,6 +49,55 @@ function handleClear() {
   revokeAudioUrl()
 }
 
+async function onFavorite() {
+  if (!result.value) return
+  try {
+    await favoriteConch(result.value.answerId)
+    message.success('已收藏')
+  } catch {
+    // 错误已由拦截器提示
+  }
+}
+
+async function onShare() {
+  if (!result.value) return
+  try {
+    const token = await createConchShare(result.value.answerId)
+    const link = `${location.origin}/conch/share/${token}`
+    await navigator.clipboard.writeText(link)
+    message.success('分享链接已复制到剪贴板')
+  } catch {
+    // 错误已由拦截器提示
+  }
+}
+
+async function removeFav(f: any) {
+  try {
+    await unfavoriteConch(f.answerId)
+    myFavorites.value = myFavorites.value.filter((x) => x.id !== f.id)
+    message.success('已取消收藏')
+  } catch {
+    // 错误已由拦截器提示
+  }
+}
+
+function playFav(f: any) {
+  if (f.audioUrl) {
+    new Audio(`${import.meta.env.VITE_API_BASE_URL}${f.audioUrl}`).play().catch(() => {})
+  }
+}
+
+async function loadMyFavorites() {
+  if (!authStore.isLogin) return
+  try {
+    const res = await getMyFavorites(1, 50)
+    myFavorites.value = res.records
+  } catch {
+    // 错误已由拦截器提示
+  }
+}
+
+onMounted(loadMyFavorites)
 onBeforeUnmount(() => {
   revokeAudioUrl()
 })
@@ -67,6 +120,10 @@ onBeforeUnmount(() => {
             <div v-if="result && !asking" class="conch-answer">
               <div class="answer-label">海螺说：</div>
               <div class="answer-text">{{ result.answerText }}</div>
+              <div v-if="authStore.isLogin" class="result-actions">
+                <NButton size="small" @click="onFavorite">收藏</NButton>
+                <NButton size="small" @click="onShare">分享</NButton>
+              </div>
             </div>
           </Transition>
           <BrandEmpty
@@ -112,6 +169,19 @@ onBeforeUnmount(() => {
         </NSpace>
 
         <audio v-if="audioUrl" ref="audioRef" :src="audioUrl" controls style="width: 100%" />
+      </NSpace>
+    </NCard>
+
+    <NCard v-if="authStore.isLogin" title="我的收藏" :bordered="false">
+      <div v-if="myFavorites.length === 0" class="hint">还没有收藏，去占卜后点击「收藏」沉淀喜欢的回答吧。</div>
+      <NSpace v-else vertical :size="12">
+        <div v-for="f in myFavorites" :key="f.id" class="fav-item">
+          <div class="fav-text">{{ f.answerText }}</div>
+          <NSpace size="small">
+            <NButton v-if="f.audioUrl" size="small" @click="playFav(f)">播放</NButton>
+            <NButton size="small" type="error" @click="removeFav(f)">取消收藏</NButton>
+          </NSpace>
+        </div>
       </NSpace>
     </NCard>
 

@@ -190,6 +190,12 @@ export const routes: RouteRecordRaw[] = [
             meta: { title: '神奇海螺', icon: 'conch', order: 2, requiresAuth: false, description: '海绵宝宝占卜道具' },
           },
           {
+            path: 'conch/share/:token',
+            name: 'GameConchShare',
+            component: () => import('@/views/game/conch-share/index.vue'),
+            meta: { title: '海螺分享', hidden: true, requiresAuth: false },
+          },
+          {
             path: 'conch-admin',
             name: 'GameConchAdmin',
             component: () => import('@/views/game/conch-admin/index.vue'),
