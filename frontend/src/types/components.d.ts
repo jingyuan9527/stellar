@@ -10,6 +10,7 @@ declare module 'vue' {
     AppFooter: typeof import('./../components/AppFooter.vue')['default']
     BrandEmpty: typeof import('./../components/BrandEmpty.vue')['default']
     Chart: typeof import('./../components/Chart.vue')['default']
+    CommandPalette: typeof import('./../components/CommandPalette.vue')['default']
     ErrorBoundary: typeof import('./../components/ErrorBoundary.vue')['default']
     HeroSection: typeof import('./../components/HeroSection.vue')['default']
     NAlert: typeof import('naive-ui')['NAlert']
