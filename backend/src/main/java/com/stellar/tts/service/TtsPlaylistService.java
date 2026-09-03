@@ -16,6 +16,7 @@ import com.stellar.tts.vo.TtsPlaylistDetailVO.TtsTrackVO;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
@@ -35,6 +36,7 @@ public class TtsPlaylistService {
     /**
      * 批量合成：逐段调 Edge TTS，每段归档 sys_file(source=tts-audio) + 写 tts_track，整体归入一个播放列表。
      */
+    @Transactional(rollbackFor = Exception.class)
     public Long batchSynthesize(TtsBatchSynthesizeDTO dto) {
         Long uid = StpUtil.getLoginIdAsLong();
         List<String> texts = dto.getTexts().stream()
@@ -133,6 +135,10 @@ public class TtsPlaylistService {
         if (playlist == null || !playlist.getUserId().equals(StpUtil.getLoginIdAsLong())) {
             throw new BusinessException("无权访问");
         }
-        return fileService.getFull(track.getFileId());
+        SysFile file = fileService.getFull(track.getFileId());
+        if (file == null || file.getData() == null) {
+            throw new BusinessException("音频文件不存在");
+        }
+        return file;
     }
 }
