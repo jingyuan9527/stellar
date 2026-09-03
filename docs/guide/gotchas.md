@@ -30,6 +30,26 @@ CSP `style-src/font-src 'self'` 会拦截 Google Fonts 等外链字体（线上�
 
 sa-token-redis-jackson 各版本 Session 序列化格式不兼容（如 1.38 的 `SaSessionForJacksonCustomized` 在 1.46 已删除），升级后旧会话反序列化会抛 `InvalidTypeIdException` 且**登录接口直接 500**。升级 sa-token 后需清理 Redis 中 `Authorization:login:session:*` 旧键（token 映射键为纯字符串不受影响）。
 
+## 异步线程无 web 上下文
+
+`@Async` 任务跑在 `aiTaskExecutor` 上，没有 `RequestContextHolder`，Sa-Token 拿不到 `HttpServletRequest`：
+**`StpUtil.isLogin()` 会抛 `SaTokenException("非 web 上下文无法获取 HttpServletRequest")`**（不是返回 false）。
+凡异步线程可达的代码路径都要么 try/catch 降级（`ExternalCallLogger`、`GameScoreService`、`AiChatService.currentSubject`），
+要么在主线程解析好主体再传参（`AiChatService` 的"异步线程版"重载、`ExternalCallLogger` 的 operator 重载）。
+典型故障：书签新增后 `AiChatService.currentSubject()`（位于 try 之外）抛异常 → AI 简介立刻置"生成失败"，手动重试走请求线程却正常。
+
+**两种修复都已落地：**
+- 兜底降级：`AiChatService.currentSubject()` 已 try/catch，无 web 上下文时降级为 `ip:unknown`，保证不阻断 AI 调用（但丢失归属）。
+- 精确归属：`BookmarkService.resolveSubject()` 在主线程用 `SubjectUtils.subjectType()/subjectId()` 解析 `{type,id}`，经 `BookmarkAiService.postCreateAsync(..., subjectType, subjectId)` → `doSummary` → `generateSummary` → `AiAgentLoopService.runWithDegrade(..., subjectType, subjectId)` → `AiChatService.chatCompletionWithTools/chatCompletionWithMessages` 的"异步线程版"重载一路透传，最终落到 `sys_ai_usage` 的 `subject_type/subject_id`。
+  新增异步 AI 调用时照此模式：主线程解析主体 + 加异步版重载，勿依赖 `currentSubject()` 的兜底（会变 anonymous）。
+  若不想透传两串参数，也可借 `AiChatSessionService` 的做法在异步任务内用 `RequestContextHolder.setRequestAttributes(...)` 临时复现 web 上下文。
+
+## 事务未提交就发异步任务
+
+`@Transactional` 方法内直接调 `@Async` 后置任务，异步线程是独立连接（READ COMMITTED），
+`selectById` 会读到 **null** 而静默跳过整批后置处理（状态永久停在"进行中"，前端轮询不停）。
+必须挂 afterCommit 再发：`BookmarkService.afterCommit(Runnable)`，已用于新增/批量新增/编辑改 URL 三处。
+
 ## 行为变更须迁移存量数据
 
 IDOR 加固（`FileController` 私有文件仅上传者可读）上线时未回填历史数据的 `user_id`，导致全部旧私有图片 403 裂图。凡新增"按归属校验/按字段过滤"类逻辑，上线前先 `UPDATE` 回填存量行，否则新旧数据行为不一致。

@@ -314,7 +314,20 @@ public class AiChatService {
         AiResolvedConfig cfg = modelId != null
                 ? aiModelService.resolveConfig(modelId)
                 : aiModelService.resolveDefaultConfig("TEXT");
-        return doChatCompletionMessages(messages, cfg);
+        return doChatCompletionMessages(messages, cfg, currentSubject());
+    }
+
+    /**
+     * 非流式多消息（异步线程版）：主体由调用方在主线程解析后传入，
+     * 保证异步任务的 token 用量能归属到真实操作人，而非降级成 ip:unknown。
+     * 传 null/空则回退 {@link #currentSubject()}。
+     */
+    public String chatCompletionWithMessages(List<Map<String, String>> messages, Long modelId,
+                                             String subjectType, String subjectId) {
+        AiResolvedConfig cfg = modelId != null
+                ? aiModelService.resolveConfig(modelId)
+                : aiModelService.resolveDefaultConfig("TEXT");
+        return doChatCompletionMessages(messages, cfg, resolveSubject(subjectType, subjectId));
     }
 
     private SseEmitter doStreamChatMulti(SseEmitter emitter, List<Map<String, String>> messages,
@@ -363,10 +376,10 @@ public class AiChatService {
         return emitter;
     }
 
-    private String doChatCompletionMessages(List<Map<String, String>> messages, AiResolvedConfig cfg) {
+    private String doChatCompletionMessages(List<Map<String, String>> messages, AiResolvedConfig cfg,
+                                            Subject subject) {
         String url = displayChatUrl(cfg);
         String model = cfg.model();
-        Subject subject = currentSubject();
         long start = System.currentTimeMillis();
         String callParams = "model=" + model + ", providerId=" + cfg.providerId()
                 + ", msgCount=" + messages.size() + ", subject=" + subject.type() + ":" + subject.id();
@@ -409,14 +422,28 @@ public class AiChatService {
         AiResolvedConfig cfg = modelId != null
                 ? aiModelService.resolveConfig(modelId)
                 : aiModelService.resolveDefaultConfig("TEXT");
-        return doChatCompletionWithTools(messages, tools, cfg);
+        return doChatCompletionWithTools(messages, tools, cfg, currentSubject());
+    }
+
+    /**
+     * 非流式多消息 + tools（异步线程版）：主体由调用方在主线程解析后传入，
+     * 保证异步任务的 token 用量能归属到真实操作人，而非降级成 ip:unknown。
+     * 传 null/空则回退 {@link #currentSubject()}。
+     */
+    public JsonNode chatCompletionWithTools(List<Map<String, Object>> messages,
+                                            List<Map<String, Object>> tools, Long modelId,
+                                            String subjectType, String subjectId) {
+        AiResolvedConfig cfg = modelId != null
+                ? aiModelService.resolveConfig(modelId)
+                : aiModelService.resolveDefaultConfig("TEXT");
+        return doChatCompletionWithTools(messages, tools, cfg, resolveSubject(subjectType, subjectId));
     }
 
     private JsonNode doChatCompletionWithTools(List<Map<String, Object>> messages,
-                                               List<Map<String, Object>> tools, AiResolvedConfig cfg) {
+                                               List<Map<String, Object>> tools, AiResolvedConfig cfg,
+                                               Subject subject) {
         String url = displayChatUrl(cfg);
         String model = cfg.model();
-        Subject subject = currentSubject();
         long start = System.currentTimeMillis();
         String callParams = "model=" + model + ", providerId=" + cfg.providerId()
                 + ", msgCount=" + messages.size() + ", tools=" + (tools != null ? tools.size() : 0)
@@ -635,12 +662,38 @@ public class AiChatService {
 
     // ===== 私有 helper（去重核心）=====
 
-    /** 解析当前请求主体：登录按账号，游客按 IP（同步阶段调用，保证 web 上下文可用）。 */
+    /**
+     * 解析当前请求主体：登录按账号，游客按 IP（同步阶段调用，保证 web 上下文可用）。
+     * <p>必须对无 web 上下文的线程降级：异步线程（如书签新增后置任务跑在 {@code aiTaskExecutor}）里
+     * Sa-Token 拿不到 HttpServletRequest，{@code StpUtil.isLogin()} 会抛
+     * {@code SaTokenException("非 web 上下文无法获取 HttpServletRequest")}；
+     * 而本方法是所有 AI 调用的必经前置且位于 try 之外，一抛就会让整条 AI 调用链失败
+     * （表现为"新增书签后 AI 简介立刻生成失败，手动重试却正常"）。
+     * 主体仅用于用量统计与限流、不参与鉴权，故降级为 anonymous 即可，与外部调用日志口径一致。
+     * <p>需要精确归属的异步场景请在主线程解析后显式传入（参考 {@link ExternalCallLogger} 的 operator 重载）。
+     */
     private Subject currentSubject() {
-        if (StpUtil.isLogin()) {
-            return new Subject("account", StpUtil.getLoginIdAsString());
+        try {
+            if (StpUtil.isLogin()) {
+                return new Subject("account", StpUtil.getLoginIdAsString());
+            }
+        } catch (Exception e) {
+            // 异步线程无 web 上下文：降级，不阻断 AI 调用
+            log.debug("[AI] 无 web 上下文，主体降级为 ip: {}", e.getMessage());
         }
         return new Subject("ip", WebUtils.getClientIp());
+    }
+
+    /**
+     * 显式主体优先：调用方（主线程）解析好的 type/id 优先使用，保证异步任务用量归属真实操作人；
+     * 缺省（null/空）回退当前上下文解析（异步线程降级为 ip:unknown）。
+     */
+    private Subject resolveSubject(String subjectType, String subjectId) {
+        if (subjectType != null && !subjectType.isBlank()
+                && subjectId != null && !subjectId.isBlank()) {
+            return new Subject(subjectType, subjectId);
+        }
+        return currentSubject();
     }
 
 /** 日志用聊天 URL（进 langchain4j 后由模型自行拼路径，此处仅保留外部观察上下文，/v1 规约与 LlmModelFactory 一致）。 */

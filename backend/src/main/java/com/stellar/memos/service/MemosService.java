@@ -11,6 +11,7 @@ import com.stellar.ai.tool.WebPageFetchTool;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.ExternalCallLogger;
 import com.stellar.infra.RedisMutex;
+import com.stellar.infra.SubjectUtils;
 import com.stellar.infra.SafeUrlValidator;
 import com.stellar.memos.client.MemosApiClient;
 import com.stellar.memos.dto.MemosConfigDTO;
@@ -632,9 +633,13 @@ public class MemosService {
         String template = StringUtils.hasText(sysSettingService.get(KEY_PROMPT, ""))
                 ? sysSettingService.get(KEY_PROMPT, "")
                 : DEFAULT_PROMPT;
+        // 当前 aiTag 运行在请求线程，主体可直接解析；预先解析再透传，未来若改为异步也不丢归属
+        String subjectType = SubjectUtils.subjectType();
+        String subjectId = SubjectUtils.subjectId();
 
         List<MemosNote> notes = memosNoteMapper.selectBatchIds(ids);
-        log.info("[备忘同步] AI 打标签开始 selected={} found={} modelId={}", ids.size(), notes.size(), modelId);
+        log.info("[备忘同步] AI 打标签开始 selected={} found={} modelId={} subject={}:{}",
+                ids.size(), notes.size(), modelId, subjectType, subjectId);
 
         MemosJobResultVO result = new MemosJobResultVO();
         result.setProcessed(notes.size());
@@ -645,7 +650,7 @@ public class MemosService {
                 continue;
             }
             try {
-                List<String> newTags = tagWithAi(template, note, cfg, modelId);
+                List<String> newTags = tagWithAi(template, note, cfg, modelId, subjectType, subjectId);
                 if (newTags.isEmpty()) {
                     result.setFailed(result.getFailed() + 1);
                     log.warn("[备忘同步] AI 标签为空 uid={} id={}", note.getUid(), note.getId());
@@ -682,7 +687,8 @@ public class MemosService {
      * 单条笔记 AI 打标签：模板填充 → agent 循环（LLM 可调 fetch_url 抓取笔记内链接
      * 的网页内容后再打标，模型不支持 tools 自动降级纯文本）→ 解析标签列表。
      */
-    private List<String> tagWithAi(String template, MemosNote note, CheckConfig cfg, Long modelId) {
+    private List<String> tagWithAi(String template, MemosNote note, CheckConfig cfg, Long modelId,
+                                    String subjectType, String subjectId) {
         String prompt = template.contains("{{content}}")
                 ? template.replace("{{content}}", note.getContent() == null ? "" : note.getContent())
                 : template + (template.endsWith("\n") ? "" : "\n") + (note.getContent() == null ? "" : note.getContent());
@@ -692,7 +698,8 @@ public class MemosService {
                 Map.of("role", "user", "content", prompt));
         long start = System.currentTimeMillis();
         String llmResult = agentLoopService.runWithDegrade(messages,
-                List.of(webPageFetchTool.definition()), webPageFetchTool::execute, modelId);
+                List.of(webPageFetchTool.definition()), webPageFetchTool::execute, modelId,
+                subjectType, subjectId);
         externalCallLogger.success("备忘同步AI打标签", cfg.baseUrl(),
                 "uid=" + note.getUid() + ", contentLen=" + content.length() + ", modelId=" + modelId,
                 System.currentTimeMillis() - start);

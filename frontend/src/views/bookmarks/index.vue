@@ -16,9 +16,10 @@ import {
   getBookmarkCategories, createBookmarkCategory, updateBookmarkCategory,
   deleteBookmarkCategory, reorderBookmarkCategories,
 } from '@/api/bookmarks'
-import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkClassifyPlan, BookmarkPlanAction, BookmarkSave } from '@/types/api'
+import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkClassifyPlan, BookmarkJobResult, BookmarkPlanAction, BookmarkSave } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
+import { linkHealth } from '@/utils/bookmarkHealth'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useSettingStore } from '@/store/setting'
 
@@ -319,8 +320,9 @@ async function handleRefreshSummary(b: Bookmark) {
 
 async function handleCheckLink(b: Bookmark) {
   const res = await batchBookmarkCheck([b.id])
-  if (res.success > 0) message.success('检测完成')
-  else message.error('检测失败')
+  if (res.failed > 0) message.error('检测异常，请稍后重试')
+  else if (res.invalid > 0) message.warning('检测完成：链接已失效')
+  else message.success('检测完成：链接正常')
   load()
 }
 
@@ -380,7 +382,9 @@ async function handleBatchSummary() {
 
 async function handleBatchCheck() {
   const res = await batchBookmarkCheck([...checkedKeys.value])
-  message.success(`检测完成：成功 ${res.success}，失败 ${res.failed}`)
+  const text = checkDoneText(res)
+  if (res.invalid > 0 || res.failed > 0) message.warning(text)
+  else message.success(text)
   checkedKeys.value = []
   load()
 }
@@ -572,7 +576,9 @@ async function handleCheckAll() {
       globalBusy.value = true
       try {
         const res = await checkAllBookmarks()
-        message.success(`检测完成：成功 ${res.success}，失败 ${res.failed}`)
+        const text = checkDoneText(res)
+        if (res.invalid > 0 || res.failed > 0) message.warning(text)
+        else message.success(text)
         load()
       } finally {
         globalBusy.value = false
@@ -727,9 +733,13 @@ const checkTip = (status: number | null) => {
   return '检测链接有效性'
 }
 
+/** 检测结果文案：有效/失效/异常三计数，异常=未拿到结论（如 URL 非法被拦截）。 */
+function checkDoneText(res: BookmarkJobResult) {
+  return `检测完成：有效 ${res.valid}，失效 ${res.invalid}，异常 ${res.failed}`
+}
+
+// 可见性维度单独成标签，链接健康交给 card-head 的指示灯，避免两种语义挤在一个标签里
 function statusTag(b: Bookmark) {
-  if (b.checkStatus === 1) return { text: '检测中', type: 'warning' as const }
-  if (b.isValid === 0) return { text: '失效', type: 'error' as const }
   if (b.isSecret === 1) return { text: '密藏', type: 'warning' as const }
   if (b.isPublic === 1) return { text: '公开', type: 'success' as const }
   return { text: '私有', type: 'info' as const }
@@ -945,6 +955,12 @@ const categoryOptions = computed<SelectOption[]>(() => [
                 <n-ellipsis class="card-title" :tooltip="false">
                   <a :href="b.url" target="_blank" rel="noopener noreferrer">{{ b.title || b.url }}</a>
                 </n-ellipsis>
+                <n-tooltip>
+                  <template #trigger>
+                    <span class="health-dot" :class="`is-${linkHealth(b).level}`" />
+                  </template>
+                  {{ linkHealth(b).tip }}
+                </n-tooltip>
                 <n-tag :type="statusTag(b).type" size="small" :bordered="false" class="status-tag">
                   {{ statusTag(b).text }}
                 </n-tag>
@@ -975,7 +991,13 @@ const categoryOptions = computed<SelectOption[]>(() => [
               </div>
 
               <div class="card-foot">
-                <span class="card-time">{{ formatTime(b.createTime) }}</span>
+                <div class="foot-info">
+                  <span class="card-time">{{ formatTime(b.createTime) }}</span>
+                  <span class="health-text" :class="`is-${linkHealth(b).level}`">
+                    <template v-if="linkHealth(b).checkedAt">{{ linkHealth(b).label }} · {{ linkHealth(b).checkedAt }}</template>
+                    <template v-else>{{ linkHealth(b).label }}</template>
+                  </span>
+                </div>
                 <div class="card-actions">
                   <template v-if="!isMobile">
                     <n-tooltip>
@@ -1391,6 +1413,8 @@ const categoryOptions = computed<SelectOption[]>(() => [
 .card-title a:hover { color: var(--c-brand); }
 .status-tag { flex-shrink: 0; }
 
+/* 链接健康指示（.health-dot/.health-text）为全局样式，见 styles/global.css */
+
 .card-summary {
   font-size: var(--fs-sm);
   color: var(--c-text-2);
@@ -1429,6 +1453,12 @@ const categoryOptions = computed<SelectOption[]>(() => [
   margin-top: auto;
   padding-top: var(--sp-2);
   border-top: 1px solid var(--c-border);
+}
+.foot-info {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  min-width: 0;
 }
 .card-time { font-size: var(--fs-xs); color: var(--c-text-3); }
 .card-actions { display: flex; align-items: center; gap: 2px; }

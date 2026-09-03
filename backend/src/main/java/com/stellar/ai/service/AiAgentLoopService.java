@@ -52,14 +52,27 @@ public class AiAgentLoopService {
     public String runWithDegrade(List<Map<String, String>> initialMessages,
                                  List<Map<String, Object>> tools,
                                  AgentToolExecutor executor, Long modelId) {
+        return runWithDegrade(initialMessages, tools, executor, modelId, null, null);
+    }
+
+    /**
+     * 带 tools 不支持自动降级的入口（异步线程版）。
+     * <p>subjectType/subjectId 由调用方在主线程解析后传入，保证异步任务的 token 用量
+     * 归属到真实操作人（见 docs/guide/gotchas.md「异步线程无 web 上下文」）；传 null 则
+     * 在 chat 层降级为 ip:unknown。
+     */
+    public String runWithDegrade(List<Map<String, String>> initialMessages,
+                                 List<Map<String, Object>> tools,
+                                 AgentToolExecutor executor, Long modelId,
+                                 String subjectType, String subjectId) {
         int[] toolRoundsUsed = {0};
         try {
-            return runLoop(initialMessages, tools, executor, modelId, toolRoundsUsed);
+            return runLoop(initialMessages, tools, executor, modelId, toolRoundsUsed, subjectType, subjectId);
         } catch (BusinessException e) {
             // 仅在首个请求就因不支持 tools 失败时降级；已执行过工具轮的失败重跑纯文本无意义
             if (toolRoundsUsed[0] == 0 && isToolsUnsupported(e)) {
                 log.warn("[AI循环] 上游疑似不支持 tools（HTTP 400），降级纯文本调用 modelId={}", modelId);
-                return aiChatService.chatCompletionWithMessages(initialMessages, modelId);
+                return aiChatService.chatCompletionWithMessages(initialMessages, modelId, subjectType, subjectId);
             }
             throw e;
         }
@@ -72,19 +85,27 @@ public class AiAgentLoopService {
     public String run(List<Map<String, String>> initialMessages,
                       List<Map<String, Object>> tools,
                       AgentToolExecutor executor, Long modelId) {
-        return runLoop(initialMessages, tools, executor, modelId, new int[]{0});
+        return run(initialMessages, tools, executor, modelId, null, null);
+    }
+
+    /** 异步线程版：透传主体（type/id），保证用量归属。 */
+    public String run(List<Map<String, String>> initialMessages,
+                      List<Map<String, Object>> tools,
+                      AgentToolExecutor executor, Long modelId,
+                      String subjectType, String subjectId) {
+        return runLoop(initialMessages, tools, executor, modelId, new int[]{0}, subjectType, subjectId);
     }
 
     private String runLoop(List<Map<String, String>> initialMessages,
                            List<Map<String, Object>> tools,
                            AgentToolExecutor executor, Long modelId,
-                           int[] toolRoundsUsed) {
+                           int[] toolRoundsUsed, String subjectType, String subjectId) {
         // 后续轮次需放 tool_calls 数组，统一升级为 Object 值类型（初始消息原样复制）
         List<Map<String, Object>> messages = initialMessages.stream()
                 .map(m -> Map.<String, Object>copyOf(m))
                 .collect(Collectors.toCollection(ArrayList::new));
         for (int round = 1; round <= MAX_TOOL_ROUNDS; round++) {
-            JsonNode resp = aiChatService.chatCompletionWithTools(messages, tools, modelId);
+            JsonNode resp = aiChatService.chatCompletionWithTools(messages, tools, modelId, subjectType, subjectId);
             JsonNode msgNode = resp.path("choices").path(0).path("message");
             JsonNode toolCalls = msgNode.path("tool_calls");
             if (!toolCalls.isArray() || toolCalls.isEmpty()) {

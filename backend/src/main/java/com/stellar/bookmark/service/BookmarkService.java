@@ -18,6 +18,7 @@ import com.stellar.bookmark.vo.BookmarkFetchInfoVO;
 import com.stellar.bookmark.vo.BookmarkJobResultVO;
 import com.stellar.bookmark.vo.BookmarkVO;
 import com.stellar.common.BusinessException;
+import com.stellar.infra.SubjectUtils;
 import com.stellar.infra.SafeUrlValidator;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +26,8 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.util.StringUtils;
 
 import java.net.URI;
@@ -132,6 +135,30 @@ public class BookmarkService {
         return voPage;
     }
 
+    /**
+     * 事务提交后再触发异步后置任务。
+     * <p>异步任务在 {@code aiTaskExecutor} 上跑，拿的是独立连接（READ COMMITTED）：
+     * 若在本事务提交前就发出，异步线程 {@code selectById} 会读到 null 而静默跳过整批后置处理
+     * （标题/健康检测/AI 简介全不执行，状态永久停在"进行中"）。故必须挂 afterCommit。
+     */
+    private void afterCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
+    }
+
+    /** 主线程解析当前操作主体（{type, id}），供异步后置任务透传，保证 token 用量归属真实操作人。 */
+    private String[] resolveSubject() {
+        return new String[]{SubjectUtils.subjectType(), SubjectUtils.subjectId()};
+    }
+
     // ===== 新增/编辑/删除 =====
 
     /**
@@ -176,7 +203,11 @@ public class BookmarkService {
             }
         }
         // 异步后置：健康检测 + AI 简介（失败仅状态置失败，不阻塞）；skipAiSummary 时跳过 AI 简介
-        bookmarkAiService.postCreateAsync(bookmark.getId(), url, skipAiSummary);
+        // 必须等事务提交后再发，否则异步线程读不到刚插入的行（见 afterCommit 注释）；
+        // 主体在主线程解析后透传，保证异步任务的用量归属到真实操作人
+        String[] subject = resolveSubject();
+        afterCommit(() -> bookmarkAiService.postCreateAsync(bookmark.getId(), url, skipAiSummary,
+                subject[0], subject[1]));
         return toVO(bookmark);
     }
 
@@ -245,8 +276,11 @@ public class BookmarkService {
         log.info("[书签] 批量新增完成 inserted={} failed={} skipAiSummary={}",
                 vo.getInserted(), vo.getFailed().size(), skipAiSummary);
         // 4) 异步后置：抓标题 + 健康检测 + AI 简介（单线程串行处理整批）
+        // 主体在主线程解析后透传，保证异步任务的用量归属到真实操作人
         if (!insertedIds.isEmpty()) {
-            bookmarkAiService.postCreateBatchAsync(insertedIds, skipAiSummary);
+            String[] subject = resolveSubject();
+            afterCommit(() -> bookmarkAiService.postCreateBatchAsync(insertedIds, skipAiSummary,
+                    subject[0], subject[1]));
         }
         return vo;
     }
@@ -308,7 +342,7 @@ public class BookmarkService {
         log.info("[书签] 编辑 id={} url={} urlChanged={}", bookmark.getId(), url, urlChanged);
         // URL 变更后异步复检链接有效性（编辑保存不阻塞）
         if (urlChanged) {
-            bookmarkAiService.checkStatusAsync(bookmark.getId(), url);
+            afterCommit(() -> bookmarkAiService.checkStatusAsync(bookmark.getId(), url));
         }
         return toVO(bookmark);
     }
@@ -421,16 +455,22 @@ public class BookmarkService {
                 b.setUpdateTime(LocalDateTime.now());
                 bookmarkMapper.updateById(b);
                 result.setSuccess(result.getSuccess() + 1);
+                if (valid) {
+                    result.setValid(result.getValid() + 1);
+                } else {
+                    result.setInvalid(result.getInvalid() + 1);
+                }
             } catch (Exception e) {
-                b.setCheckStatus(2);
+                // 未拿到结论：回退为"未检测"，避免停留在检测中导致前端无限轮询
+                b.setCheckStatus(0);
                 b.setUpdateTime(LocalDateTime.now());
                 bookmarkMapper.updateById(b);
                 result.setFailed(result.getFailed() + 1);
                 log.error("[书签] 批量检测链接失败 id={} url={}: {}", b.getId(), b.getUrl(), e.getMessage(), e);
             }
         }
-        log.info("[书签] 批量检测链接完成 processed={} success={} failed={}",
-                result.getProcessed(), result.getSuccess(), result.getFailed());
+        log.info("[书签] 批量检测链接完成 processed={} valid={} invalid={} failed={}",
+                result.getProcessed(), result.getValid(), result.getInvalid(), result.getFailed());
         return result;
     }
 

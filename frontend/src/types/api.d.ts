@@ -849,6 +849,10 @@ export interface BookmarkJobResult {
   processed: number
   success: number
   failed: number
+  /** 有效条数（仅链接检测场景有值） */
+  valid: number
+  /** 失效条数（仅链接检测场景有值） */
+  invalid: number
 }
 
 export interface BookmarkFetchInfo {

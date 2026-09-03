@@ -48,16 +48,18 @@ public class BookmarkAiService {
 
     /** 新增后置任务：健康检测必做；AI 简介按 skipAiSummary 跳过（均异步）。 */
     @Async("aiTaskExecutor")
-    public void postCreateAsync(Long id, String url, boolean skipAiSummary) {
+    public void postCreateAsync(Long id, String url, boolean skipAiSummary,
+                                String subjectType, String subjectId) {
         doCheck(id, url);
         if (!skipAiSummary) {
-            doSummary(id, url);
+            doSummary(id, url, subjectType, subjectId);
         }
     }
 
     /** 批量新增后置任务：逐条抓标题（空则补）+ 健康检测 + AI 简介。单线程串行，避免并发外部请求打满池。 */
     @Async("aiTaskExecutor")
-    public void postCreateBatchAsync(List<Long> ids, boolean skipAiSummary) {
+    public void postCreateBatchAsync(List<Long> ids, boolean skipAiSummary,
+                                     String subjectType, String subjectId) {
         for (Long id : ids) {
             Bookmark bookmark = bookmarkMapper.selectById(id);
             if (bookmark == null) {
@@ -74,7 +76,7 @@ public class BookmarkAiService {
             }
             doCheck(id, bookmark.getUrl());
             if (!skipAiSummary) {
-                doSummary(id, bookmark.getUrl());
+                doSummary(id, bookmark.getUrl(), subjectType, subjectId);
             }
         }
         log.info("[书签] 批量新增后置任务完成 count={} skipAiSummary={}", ids.size(), skipAiSummary);
@@ -102,13 +104,20 @@ public class BookmarkAiService {
             log.info("[书签] 健康检测完成 id={} url={} valid={}", id, url, valid);
         } catch (Exception e) {
             log.warn("[书签] 健康检测失败 id={} url={}: {}", id, url, e.getMessage(), e);
+            // 回退为"未检测"，避免永久停留在检测中导致前端无限轮询
+            Bookmark fallback = bookmarkMapper.selectById(id);
+            if (fallback != null) {
+                fallback.setCheckStatus(0);
+                fallback.setUpdateTime(LocalDateTime.now());
+                bookmarkMapper.updateById(fallback);
+            }
         }
     }
 
     /** AI 简介生成：结果 + 生成状态落库（3=失败可手动重试）。 */
-    private void doSummary(Long id, String url) {
+    private void doSummary(Long id, String url, String subjectType, String subjectId) {
         try {
-            String summary = generateSummary(url);
+            String summary = generateSummary(url, subjectType, subjectId);
             Bookmark bookmark = bookmarkMapper.selectById(id);
             if (bookmark == null) {
                 return;
@@ -140,14 +149,24 @@ public class BookmarkAiService {
         }
     }
 
-    /** 生成单条 AI 简介（同步，供批量/手动刷新用）。 */
+    /** 生成单条 AI 简介（同步，供批量/手动刷新用，自动按当前上下文解析主体）。 */
     public String generateSummary(String url) {
+        return generateSummary(url, null, null);
+    }
+
+    /**
+     * 生成单条 AI 简介（异步线程版）：subjectType/subjectId 由调用方在主线程解析后传入，
+     * 保证异步任务的 token 用量归属到真实操作人（见 docs/guide/gotchas.md「异步线程无 web 上下文」）；
+     * 传 null 则在 chat 层降级为 ip:unknown。
+     */
+    public String generateSummary(String url, String subjectType, String subjectId) {
         List<Map<String, String>> messages = List.of(
                 Map.of("role", "system", "content", SUMMARY_SYSTEM_PROMPT),
                 Map.of("role", "user", "content", buildSummaryPrompt(url)));
         long start = System.currentTimeMillis();
         String result = agentLoopService.runWithDegrade(messages,
-                List.of(webPageFetchTool.definition()), webPageFetchTool::execute, null);
+                List.of(webPageFetchTool.definition()), webPageFetchTool::execute, null,
+                subjectType, subjectId);
         externalCallLogger.success("书签AI简介", url, "url=" + url + ", resultLen=" + result.length(),
                 System.currentTimeMillis() - start);
         return result == null ? null : result.trim();

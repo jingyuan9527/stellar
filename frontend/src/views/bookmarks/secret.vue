@@ -5,6 +5,7 @@ import { NButton, NIcon, NInput, NSelect, NSpin } from 'naive-ui'
 import type { SelectOption } from 'naive-ui'
 import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems, secretBookmarkLock } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
+import { linkHealth } from '@/utils/bookmarkHealth'
 import { iconMap } from '@/utils/icons'
 
 /**
@@ -508,8 +509,15 @@ onBeforeUnmount(() => {
                     <p v-if="b.summary" class="vault-card-sum">{{ b.summary }}</p>
                     <p class="vault-card-meta">
                       <span class="vault-card-host">{{ hostOf(b.url) }}</span>
+                      <span
+                        class="health-text"
+                        :class="`is-${linkHealth(b).level}`"
+                        :title="linkHealth(b).tip"
+                      >
+                        <span class="health-dot" :class="`is-${linkHealth(b).level}`" />
+                        {{ linkHealth(b).label }}
+                      </span>
                       <span v-if="timeLabel(b.createTime)" class="vault-card-time">{{ timeLabel(b.createTime) }}</span>
-                      <span v-if="b.isValid === 0" class="vault-card-bad">链接失效</span>
                     </p>
                   </div>
                 </a>
@@ -926,13 +934,6 @@ onBeforeUnmount(() => {
 }
 .vault-card-time {
   flex-shrink: 0;
-}
-.vault-card-bad {
-  flex-shrink: 0;
-  color: var(--c-error);
-}
-.vault-card.bad .vault-card-host {
-  color: var(--c-error);
 }
 
 /* ===== 卡片操作 ===== */
