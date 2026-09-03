@@ -993,9 +993,8 @@ const categoryOptions = computed<SelectOption[]>(() => [
               <div class="card-foot">
                 <div class="foot-info">
                   <span class="card-time">{{ formatTime(b.createTime) }}</span>
-                  <span class="health-text" :class="`is-${linkHealth(b).level}`">
-                    <template v-if="linkHealth(b).checkedAt">{{ linkHealth(b).label }} · {{ linkHealth(b).checkedAt }}</template>
-                    <template v-else>{{ linkHealth(b).label }}</template>
+                  <span class="health-text" :class="`is-${linkHealth(b).level}`" :title="linkHealth(b).tip">
+                    {{ linkHealth(b).label }}
                   </span>
                 </div>
                 <div class="card-actions">
@@ -1459,8 +1458,15 @@ const categoryOptions = computed<SelectOption[]>(() => [
   align-items: center;
   gap: var(--sp-2);
   min-width: 0;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
 }
-.card-time { font-size: var(--fs-xs); color: var(--c-text-3); }
+.card-time {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+  white-space: nowrap;
+  flex: 0 0 auto;
+}
 .card-actions { display: flex; align-items: center; gap: 2px; }
 
 .pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
