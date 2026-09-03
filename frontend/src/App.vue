@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { computed, watchEffect } from 'vue'
+import { computed, watchEffect, onMounted, onUnmounted } from 'vue'
 import { darkTheme, zhCN, dateZhCN } from 'naive-ui'
 import { useThemeStore } from '@/store/theme'
 import { buildThemeOverrides } from '@/utils/themeOverrides'
 import ErrorBoundary from '@/components/ErrorBoundary.vue'
+import { installCommandPalette, useCommandPalette } from '@/composables/useCommandPalette'
+import CommandPalette from '@/components/CommandPalette.vue'
+
+const { onGlobalKeydown } = useCommandPalette()
+onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
+onUnmounted(() => window.removeEventListener('keydown', onGlobalKeydown))
 
 const themeStore = useThemeStore()
 
@@ -27,6 +33,7 @@ watchEffect(() => {
             <ErrorBoundary>
               <RouterView />
             </ErrorBoundary>
+            <CommandPalette />
           </NNotificationProvider>
         </NMessageProvider>
       </NDialogProvider>
