@@ -63,7 +63,7 @@ function buildNavCommands(): Command[] {
         title: ((r.meta as any)?.title as string) || (r.name as string) || r.path,
         group,
         icon: (r.meta as any)?.icon,
-        action: () => router.push(fullPath),
+        action: () => { router.push(fullPath) },
       })
     }
   }
@@ -77,7 +77,7 @@ const actionCommands: Command[] = [
     title: '新建 AI 对话',
     group: '动作',
     icon: 'chatbubble',
-    action: () => router.push('/ai/chat'),
+    action: () => { router.push('/ai/chat') },
   },
   {
     id: 'action:sync-memos',
