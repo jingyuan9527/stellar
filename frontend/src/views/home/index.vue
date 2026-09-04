@@ -109,10 +109,6 @@ onMounted(async () => {
               v-for="(c, ci) in group.items"
               :key="c.key"
               class="tool-card"
-              :class="{
-                'tool-card-lg': ci === 0 && group.items.length > 1,
-                'tool-card-grad': ci === 1 && group.items.length > 1,
-              }"
               :style="{ animationDelay: `${(gi * 3 + ci) * 60}ms` }"
               @click="openTool(c)"
             >
@@ -201,7 +197,7 @@ onMounted(async () => {
   box-shadow: var(--sh-card);
 }
 
-/* Bento 网格：桌面 4 列，卡片大小不一，一致间隙 */
+/* 工具卡网格：桌面 4 列等宽，一致间隙 */
 .cards-grid {
   display: grid;
   grid-template-columns: repeat(1, minmax(0, 1fr));
@@ -237,50 +233,11 @@ onMounted(async () => {
   animation: list-in 0.5s ease both;
 }
 
-/* Bento 特卡：每组合里第一个卡片跨 2 列放大为主卡 */
-.tool-card-lg {
-  grid-column: span 1;
-}
-
-@media (min-width: 768px) {
-  .tool-card-lg {
-    grid-column: span 2;
-  }
-}
-
-/* 渐变强调卡：组内第二个用品牌渐变；暗色自动提亮 */
-.tool-card-grad {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-  border-color: transparent;
-  color: #fff;
-}
-
-.tool-card-grad .tool-card-title,
-.tool-card-grad .tool-card-desc {
-  color: rgba(255, 255, 255, 0.92);
-}
-
-.tool-card-grad .tool-card-desc {
-  color: rgba(255, 255, 255, 0.72);
-}
-
-.tool-card-grad .tool-card-icon {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-
-.tool-card-grad .tool-card-arrow {
-  color: rgba(255, 255, 255, 0.8);
-}
-
+/* 卡片 hover 轻盈提升 */
 .tool-card:hover {
   transform: translateY(-4px) scale(1.01);
   box-shadow: var(--sh-hover);
   border-color: var(--c-brand);
-}
-
-.tool-card-grad:hover {
-  border-color: transparent;
 }
 
 /* 后台配置开放的工具在游客视角标注登录门槛 */
@@ -294,11 +251,6 @@ onMounted(async () => {
   border-radius: var(--r-md);
   background: var(--c-warning-bg);
   color: var(--c-warning);
-}
-
-.tool-card-grad .tool-card-badge {
-  background: rgba(255, 255, 255, 0.22);
-  color: #fff;
 }
 
 .tool-card-icon {

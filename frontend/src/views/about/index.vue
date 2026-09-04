@@ -188,11 +188,6 @@ onMounted(load)
   --n-color: transparent;
   overflow: hidden;
   border: 1px solid var(--c-border);
-  background: linear-gradient(
-    135deg,
-    color-mix(in srgb, var(--c-brand) 10%, var(--c-fill)),
-    color-mix(in srgb, var(--c-info) 10%, var(--c-fill))
-  );
 }
 
 .hero {
@@ -258,28 +253,6 @@ onMounted(load)
 
 .about-content :deep(h3) {
   margin: var(--sp-4) 0 var(--sp-2);
-}
-
-/* Bento 渐变主卡：联系方式突出 */
-.about-text-card.contact-card {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
-
-.about-text-card.contact-card :deep(.page-header),
-.about-text-card.contact-card :deep(.page-header .page-title) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.about-text-card.contact-card :deep(.page-header::before) {
-  background: rgba(255, 255, 255, 0.6);
-}
-
-.about-text-card.contact-card .contact-item {
-  color: rgba(255, 255, 255, 0.85);
-}
-
-.about-text-card.contact-card .contact-ico {
-  color: rgba(255, 255, 255, 0.65);
 }
 
 .contact-item {

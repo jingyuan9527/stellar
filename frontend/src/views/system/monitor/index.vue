@@ -307,7 +307,7 @@ onBeforeUnmount(() => {
     </div>
     <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
       <NGridItem span="4 m:2 l:2">
-        <NCard :bordered="false" class="stat-card stat-grad">
+        <NCard :bordered="false" class="stat-card">
           <NStatistic label="运行时长" :value="formatDuration(overview?.app.upTimeSeconds)" />
         </NCard>
       </NGridItem>
@@ -615,20 +615,7 @@ onBeforeUnmount(() => {
   height: 100%;
 }
 
-/* Bento 渐变主卡：承接核心指标（运行时长） */
-.stat-card.stat-grad {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
 
-.stat-card.stat-grad :deep(.n-statistic-label),
-.stat-card.stat-grad :deep(.n-statistic-value),
-.stat-card.stat-grad :deep(.n-statistic-value__content) {
-  color: #fff;
-}
-
-.stat-card.stat-grad :deep(.n-statistic-label) {
-  color: rgba(255, 255, 255, 0.78);
-}
 
 .health-head {
   display: flex;

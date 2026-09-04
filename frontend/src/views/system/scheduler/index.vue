@@ -204,7 +204,7 @@ onMounted(load)
       <div class="hint">Cron 为 6 字段（秒 分 时 日 月 周）。任务由后台每分钟扫描 next_run 到期任务执行；多实例已用 Redis 锁防重。</div>
     </NCard>
 
-    <NModal v-model:show="showModal" :title="editingId ? '编辑任务' : '新建任务'" :bordered="false" style="width: min(92vw, 560px)">
+    <NModal v-model:show="showModal" preset="card" :title="editingId ? '编辑任务' : '新建任务'" style="width: min(92vw, 560px)">
       <NForm :model="form" label-placement="left" label-width="90">
         <NFormItem label="名称">
           <NInput v-model:value="form.name" placeholder="任务名称" />
@@ -247,7 +247,11 @@ onMounted(load)
 </template>
 
 <style scoped>
-.scheduler-page { max-width: 960px; }
+.scheduler-page {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
 .hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: 10px; line-height: 1.7; }
 .log-output {
   font-size: var(--fs-xs);

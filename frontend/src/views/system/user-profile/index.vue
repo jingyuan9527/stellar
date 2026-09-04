@@ -43,16 +43,16 @@ async function saveEmail() {
 <template>
   <div class="profile-page">
     <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <!-- 账号安全：渐变主卡 -->
+      <!-- 账号信息 -->
       <NGridItem span="4 m:4 l:2">
-        <NCard :bordered="false" class="profile-hero-card">
+        <NCard title="账号信息" :bordered="false" class="profile-info-card">
           <div class="profile-header">
-            <NAvatar round size="large" color="rgba(255,255,255,0.2)">
+            <NAvatar round size="large">
               {{ user?.nickname?.charAt(0) || 'U' }}
             </NAvatar>
             <div class="profile-name">
               <h3>{{ user?.nickname || '用户' }}</h3>
-              <NTag size="small" style="background: rgba(255,255,255,0.2); color: #fff; border: none;">管理员</NTag>
+              <NTag size="small">管理员</NTag>
             </div>
           </div>
         </NCard>
@@ -106,13 +106,9 @@ async function saveEmail() {
   width: 100%;
 }
 
-.profile-hero-card {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+.profile-info-card {
+  height: 100%;
   border-radius: var(--r-xl);
-}
-
-.profile-hero-card :deep(.n-card-header__main) {
-  color: #fff;
 }
 
 .profile-header {
@@ -129,12 +125,6 @@ async function saveEmail() {
 
 .profile-name h3 {
   margin: 0;
-  color: #fff;
-}
-
-.profile-info-card {
-  height: 100%;
-  border-radius: var(--r-xl);
 }
 
 .email-row {

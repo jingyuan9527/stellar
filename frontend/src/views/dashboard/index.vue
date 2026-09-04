@@ -28,6 +28,11 @@ const greeting = computed(() => {
   return '晚上好'
 })
 
+/** 欢迎区右侧日期（zh-CN 长格式，如 9月4日星期五） */
+const todayText = computed(() =>
+  new Date().toLocaleDateString('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }),
+)
+
 /** KPI 卡配色：brand/info 两色交替（跟随主题色 + token 信息色） */
 const kpiPalette = computed(() => {
   void themeStore.darkMode
@@ -273,57 +278,66 @@ onMounted(loadStats)
 
 <template>
   <div class="dashboard">
-    <!-- 欢迎卡：Bento 渐变强调卡 -->
-    <NCard class="welcome-card" :bordered="false">
-      <div class="welcome">
-        <div class="welcome-text">
-          <h2>{{ greeting }}，{{ authStore.userInfo?.nickname || '用户' }} 👋</h2>
-          <p>Stellar 个人实验沉淀池 · 仪表盘总览</p>
-        </div>
+    <!-- 欢迎区：纯文本头（随深浅主题自适应，无强调色卡） -->
+    <header class="welcome">
+      <div class="welcome-text">
+        <h2>{{ greeting }}，{{ authStore.userInfo?.nickname || '用户' }} 👋</h2>
+        <p>Stellar 个人实验沉淀池 · 仪表盘总览</p>
       </div>
-    </NCard>
+      <div class="welcome-date">{{ todayText }}</div>
+    </header>
 
     <StateError v-if="loadError" @retry="loadStats" />
 
     <!-- AI 调用概览 -->
     <div class="section-title">AI 调用概览</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem v-for="(item, idx) in aiKpiCards" :key="item.label" :span="idx === 0 ? '4 m:2 l:2' : '4 m:2 l:1'">
-        <NCard :bordered="false" class="stat-card" :class="{ 'stat-grad': idx === 0 }" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
-          <div class="stat">
-            <div class="stat-icon" :style="{ background: item.color + '1a' }">
-              <component :is="renderStatIcon(item.icon, item.color)" />
-            </div>
-            <NStatistic :label="item.label" :value="formatNumber(item.value)" />
-            <span
-              v-if="item.delta"
-              class="kpi-delta"
-              :class="item.delta.up ? 'up' : 'down'"
-              :title="`较前 7 日${item.delta.up ? '上升' : '下降'} ${item.delta.pct}%`"
-            >
-              <NIcon size="14"><component :is="item.delta.up ? iconMap.arrowUp : iconMap.arrowDown" /></NIcon>
-              {{ item.delta.pct }}%
-            </span>
+    <div class="kpi-grid kpi-grid-3">
+      <NCard
+        v-for="(item, idx) in aiKpiCards"
+        :key="item.label"
+        :bordered="false"
+        class="stat-card"
+        :loading="loading"
+        :style="{ animationDelay: idx * 40 + 'ms' }"
+      >
+        <div class="stat">
+          <div class="stat-icon" :style="{ background: item.color + '1a' }">
+            <component :is="renderStatIcon(item.icon, item.color)" />
           </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+          <NStatistic :label="item.label" :value="formatNumber(item.value)" />
+          <span
+            v-if="item.delta"
+            class="kpi-delta"
+            :class="item.delta.up ? 'up' : 'down'"
+            :title="`较前 7 日${item.delta.up ? '上升' : '下降'} ${item.delta.pct}%`"
+          >
+            <NIcon size="14"><component :is="item.delta.up ? iconMap.arrowUp : iconMap.arrowDown" /></NIcon>
+            {{ item.delta.pct }}%
+          </span>
+        </div>
+      </NCard>
+    </div>
 
     <!-- 今日生成 -->
     <div class="section-title">今日生成</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem v-for="(item, idx) in todayKpiCards" :key="item.label" :span="idx === 0 ? '4 m:2 l:2' : '4 m:2 l:1'">
-        <NCard :bordered="false" class="stat-card" :class="{ 'stat-grad': idx === 0 }" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
-          <div class="stat">
-            <div class="stat-icon" :style="{ background: idx === 0 ? 'rgba(255,255,255,0.2)' : item.color + '1a' }">
-              <component :is="renderStatIcon(item.icon, idx === 0 ? '#fff' : item.color)" />
-            </div>
-            <NStatistic :label="item.label" :value="formatNumber(item.value)" />
+    <div class="kpi-grid kpi-grid-4">
+      <NCard
+        v-for="(item, idx) in todayKpiCards"
+        :key="item.label"
+        :bordered="false"
+        class="stat-card"
+        :loading="loading"
+        :style="{ animationDelay: idx * 40 + 'ms' }"
+      >
+        <div class="stat">
+          <div class="stat-icon" :style="{ background: item.color + '1a' }">
+            <component :is="renderStatIcon(item.icon, item.color)" />
           </div>
-          <div v-if="item.sub != null" class="stat-sub">今日占近 7 日 {{ item.sub }}%</div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+          <NStatistic :label="item.label" :value="formatNumber(item.value)" />
+        </div>
+        <div v-if="item.sub != null" class="stat-sub">今日占近 7 日 {{ item.sub }}%</div>
+      </NCard>
+    </div>
 
     <!-- 近 7 日趋势 -->
     <NCard title="近 7 日 AI 调用趋势" :bordered="false" :loading="loading">
@@ -451,32 +465,50 @@ onMounted(loadStats)
 
 .welcome {
   display: flex;
-  align-items: center;
+  flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: space-between;
+  gap: 8px 16px;
+  padding: 0 2px;
 }
 
 .welcome-text h2 {
   margin: 0 0 8px;
   font-size: var(--fs-4xl);
-  color: #fff;
+  font-weight: 700;
+  line-height: 1.3;
+  color: var(--c-text-1);
 }
 
 .welcome-text p {
   margin: 0;
-  color: rgba(255, 255, 255, 0.78);
+  font-size: var(--fs-md);
+  color: var(--c-text-2);
 }
 
-.welcome-card {
-  border-radius: var(--r-2xl);
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
-
-.welcome-card :deep(.n-card__content) {
-  padding: 24px 26px;
+.welcome-date {
+  flex-shrink: 0;
+  padding-bottom: 4px;
+  font-size: var(--fs-sm);
+  color: var(--c-text-3);
 }
 
 .section-title {
   margin-top: 4px;
+}
+
+/* KPI 网格：等宽等高、整行排满（替代旧首卡双倍宽的参差排布） */
+.kpi-grid {
+  display: grid;
+  gap: 16px;
+}
+
+.kpi-grid-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.kpi-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
 .stat-card {
@@ -487,6 +519,25 @@ onMounted(loadStats)
   display: flex;
   align-items: center;
   gap: 16px;
+}
+
+@media (max-width: 1100px) {
+  .kpi-grid-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .kpi-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 640px) {
+  .kpi-grid-3,
+  .kpi-grid-4 {
+    grid-template-columns: 1fr;
+  }
 }
 
 .stat-sub {
@@ -551,24 +602,6 @@ onMounted(loadStats)
   border-radius: var(--r-lg);
   background: var(--c-fill-2);
   flex-shrink: 0;
-}
-
-/* Bento 渐变主卡：AI 总消耗突出 */
-.stat-card.stat-grad {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
-
-.stat-card.stat-grad :deep(.n-statistic-label),
-.stat-card.stat-grad :deep(.n-statistic-value) {
-  color: #fff;
-}
-
-.stat-card.stat-grad :deep(.n-statistic-label) {
-  color: rgba(255, 255, 255, 0.78);
-}
-
-.stat-card.stat-grad .stat-icon {
-  background: rgba(255, 255, 255, 0.2);
 }
 
 /* AI 生成质量卡 */

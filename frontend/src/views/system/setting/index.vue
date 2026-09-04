@@ -247,7 +247,7 @@ onMounted(async () => {
 
       <!-- 密藏书签：span-2 渐变主卡 -->
       <NGridItem span="4 m:4 l:2">
-        <NCard title="密藏书签" :bordered="false" class="setting-card secret-card">
+        <NCard title="密藏书签" :bordered="false" class="setting-card">
           <div class="secret-row">
             <span class="secret-label">启用密藏</span>
             <NSwitch
@@ -315,30 +315,6 @@ onMounted(async () => {
 .setting-card {
   height: 100%;
   border-radius: var(--r-xl);
-}
-
-/* Bento 渐变主卡：密藏书签突出 */
-.setting-card.secret-card {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
-
-.setting-card.secret-card :deep(.n-card-header__main) {
-  color: rgba(255, 255, 255, 0.9);
-}
-
-.setting-card.secret-card .secret-label {
-  color: rgba(255, 255, 255, 0.75);
-}
-
-.setting-card.secret-card .secret-toggle-tip,
-.setting-card.secret-card .secret-status,
-.setting-card.secret-card .hint,
-.setting-card.secret-card .secret-off-hint {
-  color: rgba(255, 255, 255, 0.65);
-}
-
-.setting-card.secret-card .secret-link {
-  color: #fff;
 }
 
 .hint {
