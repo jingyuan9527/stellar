@@ -5,7 +5,7 @@ import {
   NButton, NCard, NDrawer, NDrawerContent, NEmpty, NIcon, NInput, NPopconfirm,
   NTag, NTooltip, useMessage,
 } from 'naive-ui'
-import { TrashOutline, TimeOutline, SendOutline } from '@vicons/ionicons5'
+import { TrashOutline, TimeOutline, SendOutline, DocumentTextOutline } from '@vicons/ionicons5'
 import SkeletonList from '@/components/SkeletonList.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import StateError from '@/components/StateError.vue'
@@ -98,7 +98,7 @@ async function submitRecord() {
     await addWeeklyRecord(content)
     recordInput.value = ''
     message.success('已记录')
-    await Promise.all([loadAll()])
+    await loadAll()
   } finally {
     submitting.value = false
   }
@@ -107,7 +107,7 @@ async function submitRecord() {
 async function removeRecord(id: number) {
   await deleteWeeklyRecord(id)
   message.success('已删除')
-  await Promise.all([loadAll()])
+  await loadAll()
 }
 
 const generating = ref(false)
@@ -136,8 +136,8 @@ function statusText(report: WeeklyReportVO) {
 
 // SSE：周报生成完成后自动刷新
 let offNotify: (() => void) | null = null
+// 连接由 BasicLayout 全局负责（connect 幂等），本页只订阅 weekly 事件
 onMounted(async () => {
-  aiNotify.connect()
   offNotify = aiNotify.onTaskNotify((msg) => {
     if (msg.type !== 'weekly') return
     if (msg.status === 'completed') {
@@ -191,6 +191,14 @@ const drawerWidth = computed(() => (isMobile.value ? '100%' : 640))
               将汇总本周 {{ overview?.recordCount ?? 0 }} 条速记并覆盖已有本周周报，确认生成？
             </NPopconfirm>
           </div>
+        </div>
+        <!-- 最近一份周报：overview 已返回，给状态卡一个直达入口 -->
+        <div v-if="overview?.latestReport" class="overview-latest" @click="openReport(overview.latestReport)">
+          <NIcon :component="DocumentTextOutline" />
+          <span class="latest-title">{{ overview.latestReport.title || `周报 ${overview.latestReport.weekKey}` }}</span>
+          <span class="latest-meta">
+            {{ overview.latestReport.weekKey }} · {{ overview.latestReport.recordCount }} 条速记
+          </span>
         </div>
       </NCard>
 
@@ -368,6 +376,39 @@ const drawerWidth = computed(() => (isMobile.value ? '100%' : 640))
 }
 
 .record-hint {
+  font-size: var(--fs-xs);
+  color: var(--c-text-3);
+}
+
+.overview-latest {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: var(--sp-3);
+  padding: 8px 12px;
+  border-radius: var(--r-md);
+  background: var(--c-fill-2);
+  cursor: pointer;
+  transition: background 0.2s ease;
+  min-width: 0;
+}
+
+.overview-latest:hover {
+  background: var(--c-brand-bg);
+}
+
+.latest-title {
+  font-size: var(--fs-sm);
+  font-weight: 600;
+  color: var(--c-text-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.latest-meta {
+  flex-shrink: 0;
   font-size: var(--fs-xs);
   color: var(--c-text-3);
 }

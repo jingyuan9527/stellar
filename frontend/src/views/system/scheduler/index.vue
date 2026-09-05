@@ -104,6 +104,8 @@ async function run(row: ScheduledTaskVO) {
   try {
     await runScheduler(row.id)
     message.success('已触发执行，稍后可在日志查看结果')
+    // 执行是异步的，延迟刷新列表让 status/lastRun 尽快跟上
+    setTimeout(load, 3000)
   } catch {
     // 拦截器已提示
   }

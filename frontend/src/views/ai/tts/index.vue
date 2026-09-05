@@ -3,13 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import {
   NCard, NSpace, NButton, NIcon, NSelect, NInput, NSlider, NTag,
-  NDivider, NEmpty, NAlert, NTabs, NTabPane, useMessage,
+  NDivider, NEmpty, NAlert, NTabs, NTabPane, NPopconfirm, useMessage,
 } from 'naive-ui'
 import type { SelectGroupOption, SelectOption } from 'naive-ui'
 import { iconMap } from '@/utils/icons'
 import { useAuthStore } from '@/store/auth'
 import {
-  synthesizeEdgeTts, synthesizeAiTts, getTtsRecordPage, getTtsRecordAudio,
+  synthesizeEdgeTts, synthesizeAiTts, getTtsRecordPage, getTtsRecordAudio, deleteTtsRecord,
   batchSynthesizeTts, getTtsPlaylists, getTtsPlaylist, deleteTtsPlaylist, getTtsTrackAudio,
 } from '@/api/tts'
 import type { TtsPlaylistDetail } from '@/api/tts'
@@ -107,7 +107,7 @@ async function handleEdgeSynthesize() {
     })
     audioUrl.value = URL.createObjectURL(blob)
     message.success('语音合成成功')
-    if (authStore.isLogin) loadRecentRecords()
+    loadRecentRecords()
   } catch { /* interceptor handles */ } finally {
     edgeSynthesizing.value = false
   }
@@ -147,6 +147,14 @@ async function handlePlayFromHistory(row: TtsRecord) {
   }
 }
 
+async function handleDeleteRecord(row: TtsRecord) {
+  try {
+    await deleteTtsRecord(row.id)
+    recentRecords.value = recentRecords.value.filter((r) => r.id !== row.id)
+    message.success('已删除')
+  } catch { /* interceptor handles */ }
+}
+
 async function handleDownloadFromHistory(row: TtsRecord) {
   historyLoadingId.value = row.id
   try {
@@ -182,8 +190,9 @@ function goToAiConfig() {
 
 onMounted(() => {
   loadModels()
+  // 最近合成为公共墙（游客可读），播放列表仅登录用户
+  loadRecentRecords()
   if (authStore.isLogin) {
-    loadRecentRecords()
     loadPlaylists()
   }
 })
@@ -510,7 +519,7 @@ onBeforeUnmount(() => {
       </NEmpty>
     </NCard>
 
-    <NCard v-if="authStore.isLogin" title="最近合成" :bordered="false">
+    <NCard title="最近合成" :bordered="false">
       <NEmpty v-if="!recentRecords.length" description="暂无合成记录" size="small" />
       <NSpace v-else vertical :size="8">
         <div v-for="row in recentRecords" :key="row.id" class="recent-item">
@@ -534,6 +543,15 @@ onBeforeUnmount(() => {
               <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
               下载
             </NButton>
+            <NPopconfirm v-if="authStore.isAdmin" @positive-click="handleDeleteRecord(row)">
+              <template #trigger>
+                <NButton size="tiny" text type="error">
+                  <template #icon><NIcon><component :is="iconMap.trash" /></NIcon></template>
+                  删除
+                </NButton>
+              </template>
+              删除该条合成记录？
+            </NPopconfirm>
           </NSpace>
         </div>
       </NSpace>

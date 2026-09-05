@@ -18,6 +18,14 @@ const audioRef = ref<HTMLAudioElement | null>(null)
 
 const myFavorites = ref<any[]>([])
 
+// 使用说明（登录/游客两个分支共用一份文案，避免双份维护）
+const conchTips = [
+  '神奇海螺是海绵宝宝里的占卜道具，像神奇八号球：问问题，拉绳，随机得到一句预设回答。',
+  '本站海螺由 AI 理解你的问题语义，从预设回答里挑出最贴切的几条，再随机选一条回答你。',
+  '回答的语音由管理员预先上传，提问后自动播放，同时展示文字。',
+  '对游客开放，按 IP 单日限 10 次。管理员可在"游戏 → 海螺管理"维护回答库。',
+]
+
 const canAsk = computed(() => question.value.trim().length > 0 && !asking.value)
 
 function revokeAudioUrl() {
@@ -54,6 +62,8 @@ async function onFavorite() {
   try {
     await favoriteConch(result.value.answerId)
     message.success('已收藏')
+    // 收藏成功即刷新「我的收藏」，避免列表停留旧数据
+    await loadMyFavorites()
   } catch {
     // 错误已由拦截器提示
   }
@@ -63,7 +73,7 @@ async function onShare() {
   if (!result.value) return
   try {
     const token = await createConchShare(result.value.answerId)
-    const link = `${location.origin}/conch/share/${token}`
+    const link = `${location.origin}/game/conch/share/${token}`
     await navigator.clipboard.writeText(link)
     message.success('分享链接已复制到剪贴板')
   } catch {
@@ -191,10 +201,7 @@ onBeforeUnmount(() => {
       <NGridItem span="4 m:2 l:1">
         <NCard title="使用说明" :bordered="false" class="conch-side-card">
           <ul class="tips">
-            <li>神奇海螺是海绵宝宝里的占卜道具，像神奇八号球：问问题，拉绳，随机得到一句预设回答。</li>
-            <li>本站海螺由 AI 理解你的问题语义，从预设回答里挑出最贴切的几条，再随机选一条回答你。</li>
-            <li>回答的语音由管理员预先上传，提问后自动播放，同时展示文字。</li>
-            <li>对游客开放，按 IP 单日限 10 次。管理员可在"游戏 → 海螺管理"维护回答库。</li>
+            <li v-for="tip in conchTips" :key="tip">{{ tip }}</li>
           </ul>
         </NCard>
       </NGridItem>
@@ -202,10 +209,7 @@ onBeforeUnmount(() => {
 
     <NCard v-else title="使用说明" :bordered="false">
       <ul class="tips">
-        <li>神奇海螺是海绵宝宝里的占卜道具，像神奇八号球：问问题，拉绳，随机得到一句预设回答。</li>
-        <li>本站海螺由 AI 理解你的问题语义，从预设回答里挑出最贴切的几条，再随机选一条回答你。</li>
-        <li>回答的语音由管理员预先上传，提问后自动播放，同时展示文字。</li>
-        <li>对游客开放，按 IP 单日限 10 次。管理员可在"游戏 → 海螺管理"维护回答库。</li>
+        <li v-for="tip in conchTips" :key="tip">{{ tip }}</li>
       </ul>
     </NCard>
   </div>

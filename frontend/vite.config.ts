@@ -36,6 +36,12 @@ export default defineConfig({
         target: 'http://localhost:8080',
         changeOrigin: true,
       },
+      // Memos 服务器回调本站的 webhook（生产由 nginx 转发，dev 由代理补齐，
+      // 使设置抽屉里复制的 ${origin}/memos/webhook 在本地同样可用）
+      '/memos/webhook': {
+        target: 'http://localhost:8080',
+        changeOrigin: true,
+      },
     },
   },
 })

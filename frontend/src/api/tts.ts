@@ -48,6 +48,13 @@ export function getTtsRecordPage(params: TtsRecordQuery) {
 }
 
 /**
+ * 删除一条合成记录（管理员）。
+ */
+export function deleteTtsRecord(id: number) {
+  return request<void>({ url: `/tts/record/${id}`, method: 'delete' })
+}
+
+/**
  * 按记录 ID 获取音频 Blob（用于试听与下载）。
  */
 export function getTtsRecordAudio(id: number): Promise<Blob> {

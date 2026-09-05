@@ -35,7 +35,7 @@ onMounted(async () => {
         <div class="answer-text">{{ data.answerText }}</div>
         <audio v-if="audioUrl" :src="audioUrl" controls style="width: 100%; margin-top: 16px" />
         <div class="back">
-          <NButton @click="() => $router.push('/conch')">去占卜一只</NButton>
+          <NButton @click="() => $router.push('/game/conch')">去占卜一只</NButton>
         </div>
       </div>
     </NCard>

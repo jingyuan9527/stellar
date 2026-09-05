@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
 import {
-  NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSpace, NSwitch, NGrid, NGridItem, useMessage,
+  NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace, NSwitch, NGrid, NGridItem, useMessage,
 } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
-import { getSetting, setSetting } from '@/api/ai'
+import { getSetting, setSetting, getAiModelsByType } from '@/api/ai'
+import type { AiModel } from '@/types/api'
 import {
   getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkPassword,
 } from '@/api/bookmarks'
@@ -189,9 +190,62 @@ async function saveDing() {
   }
 }
 
+// ===== 周报生成配置（sys_setting weekly.report.*，定时路径热读取） =====
+const weeklyForm = reactive({
+  enabled: true,
+  modelId: null as number | null,
+  prompt: '',
+})
+const weeklySaving = ref(false)
+const weeklyModelOptions = ref<{ label: string; value: number }[]>([])
+
+async function loadWeekly() {
+  try {
+    const [e, m, p] = await Promise.all([
+      getSetting('weekly.report.enabled'),
+      getSetting('weekly.report.model_id'),
+      getSetting('weekly.report.prompt'),
+    ])
+    // 后端 getAsBoolean：未设置视为开启（默认 true）
+    weeklyForm.enabled = e === null || e === undefined || e === '' || e === '1' || e === 'true'
+    weeklyForm.modelId = m ? Number(m) : null
+    weeklyForm.prompt = p ?? ''
+  } catch {
+    // 读取失败沿用默认值，错误已由拦截器提示
+  }
+}
+
+async function loadWeeklyModels() {
+  try {
+    const models: AiModel[] = await getAiModelsByType('TEXT')
+    weeklyModelOptions.value = models.map((m) => ({
+      label: m.providerName ? `${m.model} (${m.providerName})` : m.model,
+      value: m.id,
+    }))
+  } catch {
+    // 模型列表加载失败不阻断配置卡
+  }
+}
+
+async function saveWeekly() {
+  weeklySaving.value = true
+  try {
+    await setSetting('weekly.report.enabled', weeklyForm.enabled ? '1' : '0')
+    await setSetting('weekly.report.model_id', weeklyForm.modelId ? String(weeklyForm.modelId) : '')
+    await setSetting('weekly.report.prompt', weeklyForm.prompt)
+    message.success('周报生成配置已保存')
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    weeklySaving.value = false
+  }
+}
+
 onMounted(async () => {
   load()
   loadDing()
+  loadWeekly()
+  loadWeeklyModels()
   // 开关关闭时不拉取密藏配置：config() 有「首次访问自动生成 token」的副作用，关闭期间不应触发生成
   await settingStore.loadSecretEnabled()
   if (settingStore.secretEnabled) {
@@ -242,6 +296,42 @@ onMounted(async () => {
             </NFormItem>
           </NForm>
           <div class="hint">启用后，备忘同步完成 / 商城订单交付与核销 / AI 图片视频生成完成时将推送至钉钉机器人。未启用或地址为空时不推送。</div>
+        </NCard>
+      </NGridItem>
+
+      <!-- 周报生成配置：定时路径的开关/模型/提示词模板 -->
+      <NGridItem span="4 m:2 l:2">
+        <NCard title="周报生成" :bordered="false" class="setting-card">
+          <NForm :model="weeklyForm" label-placement="left" label-width="120">
+            <NFormItem label="自动生成">
+              <NSwitch v-model:value="weeklyForm.enabled" />
+              <span class="secret-toggle-tip" style="margin-left: 10px">
+                {{ weeklyForm.enabled ? '每周五 17:00 自动生成' : '已关闭，仅可手动生成' }}
+              </span>
+            </NFormItem>
+            <NFormItem label="生成模型">
+              <NSelect
+                v-model:value="weeklyForm.modelId"
+                :options="weeklyModelOptions"
+                clearable
+                placeholder="留空使用默认文本模型"
+              />
+            </NFormItem>
+            <NFormItem label="提示词模板">
+              <NInput
+                v-model:value="weeklyForm.prompt"
+                type="textarea"
+                :autosize="{ minRows: 3, maxRows: 8 }"
+                placeholder="留空使用内置模板；{{weekKey}} 与 {{records}} 为占位符"
+              />
+            </NFormItem>
+            <NFormItem :label="''">
+              <NSpace>
+                <NButton type="primary" :loading="weeklySaving" @click="saveWeekly">保存</NButton>
+              </NSpace>
+            </NFormItem>
+          </NForm>
+          <div class="hint">定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。</div>
         </NCard>
       </NGridItem>
 

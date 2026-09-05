@@ -227,17 +227,22 @@ async function handleDelete(taskId: number) {
 
 function onTaskNotify(msg: AiNotifyMessage) {
   if (disposed || msg.type !== 'video') return
+  // 仅响应本页发起的进行中任务：忽略他人/其他标签页任务的完成通知；
+  // SSE 的 taskId 即历史行 id（本地 ai_task 主键），据此精确定位，避免并发提交时错开 history[0]
+  if (!generating.value) return
+  if (pendingVideoId.value !== null && msg.taskId !== pendingVideoId.value) return
   generating.value = false
   pendingVideoId.value = null
-  if (msg.status === 'completed') {
-    message.success('视频生成完成')
-    refreshHistory().then(() => {
-      if (!disposed && history.value[0]) openDrawer(history.value[0])
-    })
-  } else {
-    message.error('视频生成失败')
-    refreshHistory()
-  }
+  refreshHistory().then(() => {
+    if (disposed) return
+    const row = history.value.find((h) => h.id === msg.taskId)
+    if (msg.status === 'completed') {
+      message.success('视频生成完成')
+      if (row) openDrawer(row)
+    } else {
+      message.error(row?.errorMsg || '视频生成失败')
+    }
+  })
 }
 
 // SSE 断线/通知丢失兜底：轮询先 refreshHistory 拉服务端最新历史，再按 id 判本次任务是否结束

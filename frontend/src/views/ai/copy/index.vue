@@ -58,6 +58,8 @@ const genRules: FormRules = {
 }
 const topic = ref('')
 const streaming = ref(false)
+// 流式增量预览：SSE 期间在表单下方实时回显，替代纯转圈无反馈
+const streamPreview = ref('')
 const abortRef = ref<AbortController | null>(null)
 
 // ===== 历史（后端流式结束自动落库，登录按账号、游客按 IP）=====
@@ -104,7 +106,8 @@ const allColumns: DataTableColumns<AiChatRecord> = [
   {
     title: '结果', key: 'result', width: 150,
     render: (row) => row.status === 'failed'
-      ? h(NTag, { type: 'error', size: 'small' }, { default: () => '失败' })
+      ? h('span', { title: row.errorMsg || '生成失败' },
+          h(NTag, { type: 'error', size: 'small', style: 'cursor: help' }, { default: () => '失败' }))
       : h('span', { style: 'color: var(--c-text-3)' },
           row.result ? (row.result.length > 30 ? row.result.slice(0, 30) + '...' : row.result) : '-'),
   },
@@ -203,12 +206,13 @@ async function generate() {
   const tpl = templates.value.find((t) => t.id === templateId.value)
   if (!tpl) return
   streaming.value = true
+  streamPreview.value = ''
   const ac = new AbortController()
   abortRef.value = ac
   try {
     const full = await streamAiChat(
       buildPrompt(tpl.prompt, topic.value.trim()),
-      () => {},
+      (full) => { streamPreview.value = full },
       ac.signal,
       selectedModelId.value
         ? { modelId: selectedModelId.value }
@@ -229,6 +233,7 @@ async function generate() {
     }
   } finally {
     streaming.value = false
+    streamPreview.value = ''
   }
 }
 
@@ -347,6 +352,12 @@ onMounted(() => {
               <NButton @click="uiStore.openModal('api')">自己的 AI</NButton>
             </NSpace>
 
+            <!-- 流式预览：生成期间实时回显增量，结束/失败即隐藏 -->
+            <div v-if="streaming && streamPreview" class="stream-preview">
+              <div class="stream-label">生成中…</div>
+              <div class="stream-body">{{ streamPreview }}</div>
+            </div>
+
             <NAlert v-if="!authStore.isLogin" type="info" :bordered="false">
               游客每日 5 次（受 IP 限流）。历史按 IP 记录，同网络下他人可见。
             </NAlert>
@@ -391,7 +402,7 @@ onMounted(() => {
           @copy="copyText"
           @send-cover="sendToCover"
         />
-        <NEmpty v-else-if="drawerRow?.status === 'failed'" description="该条生成失败" />
+        <NEmpty v-else-if="drawerRow?.status === 'failed'" :description="drawerRow?.errorMsg || '该条生成失败'" />
         <NEmpty v-else description="无结果内容" />
       </template>
     </AiGeneratorLayout>
@@ -416,5 +427,29 @@ onMounted(() => {
   font-weight: 500;
   margin-bottom: 6px;
   color: var(--c-text-3);
+}
+
+.stream-preview {
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-md);
+  padding: 10px 12px;
+  background: var(--c-fill-2);
+}
+
+.stream-label {
+  font-size: var(--fs-xs);
+  color: var(--c-brand);
+  font-weight: 600;
+  margin-bottom: 6px;
+}
+
+.stream-body {
+  font-size: var(--fs-sm);
+  line-height: var(--lh-snug);
+  color: var(--c-text-2);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 260px;
+  overflow-y: auto;
 }
 </style>
