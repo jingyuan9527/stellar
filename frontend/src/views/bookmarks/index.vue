@@ -20,6 +20,7 @@ import type { Bookmark, BookmarkBatchCreateResult, BookmarkCategory, BookmarkCla
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { linkHealth } from '@/utils/bookmarkHealth'
+import { useBookmarkFavicon } from '@/utils/bookmarkFavicon'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useSettingStore } from '@/store/setting'
 
@@ -723,18 +724,7 @@ function onCardMoreSelect(key: string, b: Bookmark) {
 }
 
 // ===== 工具函数 =====
-const faviconFailed = ref<Set<string>>(new Set())
-function faviconUrl(url: string) {
-  try {
-    const host = new URL(url).hostname
-    return `https://favicon.yandex.net/favicon/v2/${host}`
-  } catch {
-    return ''
-  }
-}
-function onFaviconError(url: string) {
-  faviconFailed.value.add(url)
-}
+const { faviconUrl, onFaviconError } = useBookmarkFavicon()
 
 function categoryName(id: number | null) {
   if (id == null) return '未分类'
@@ -835,6 +825,11 @@ const categoryOptions = computed<SelectOption[]>(() => [
       />
 
       <n-space class="toolbar-actions">
+        <!-- 移动端无左侧分类栏，经此入口打开分类抽屉（筛选/新增分类） -->
+        <n-button v-if="isMobile" secondary size="small" @click="categoryDrawer = true">
+          <template #icon><n-icon><component :is="iconMap.folder" /></n-icon></template>
+          分类
+        </n-button>
         <n-button v-if="!isMobile" secondary size="small" :loading="globalBusy" @click="handleCheckAll">
           <template #icon><n-icon><component :is="iconMap.pulse" /></n-icon></template>
           检测全部
@@ -972,7 +967,7 @@ const categoryOptions = computed<SelectOption[]>(() => [
                   class="card-check"
                   @update:checked="toggleCheck(b.id)"
                 />
-                <img v-if="faviconUrl(b.url) && !faviconFailed.has(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="onFaviconError(b.url)" />
+                <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="favicon" alt="" @error="onFaviconError(b.url)" />
                 <div v-else class="favicon favicon-fallback">{{ (b.title || b.url).slice(0, 1) }}</div>
                 <n-ellipsis class="card-title" :tooltip="false">
                   <a :href="b.url" target="_blank" rel="noopener noreferrer">{{ b.title || b.url }}</a>

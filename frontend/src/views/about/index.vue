@@ -5,9 +5,10 @@ import { getPublicProfile, getPublicProfileProjects } from '@/api/profile'
 import type { Profile, ProfileProject } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { sanitizeHtml } from '@/utils/sanitize'
-import { useProfileLinks } from '@/composables/useProfileLinks'
+import { useProfileLinks, splitSkills } from '@/composables/useProfileLinks'
 import HeroSection from '@/components/HeroSection.vue'
 import PageHeader from '@/components/PageHeader.vue'
+import ProfileLinkButtons from './ProfileLinkButtons.vue'
 import SkeletonList from '@/components/SkeletonList.vue'
 import StateError from '@/components/StateError.vue'
 
@@ -19,11 +20,7 @@ const loadError = ref(false)
 // 社交链接统一由 useProfileLinks 解析，Hero 与联系方式区共享，禁止两份解析
 const linkItems = useProfileLinks(profile)
 
-const skills = computed(() =>
-  profile.value?.skills
-    ? profile.value.skills.split(',').map((s) => s.trim()).filter(Boolean)
-    : [],
-)
+const skills = computed(() => splitSkills(profile.value?.skills))
 
 // 富文本经白名单 sanitize 后再注入，防存储型 XSS
 const safeAbout = computed(() => (profile.value?.about ? sanitizeHtml(profile.value.about) : ''))
@@ -82,17 +79,7 @@ onMounted(load)
               <div class="hero-text">
                 <p v-if="profile?.title" class="hero-title">{{ profile.title }}</p>
                 <p v-if="profile?.bio" class="hero-bio">{{ profile.bio }}</p>
-                <NSpace v-if="linkItems.length" :size="8" class="hero-links">
-                  <NButton
-                    v-for="l in linkItems"
-                    :key="l.key"
-                    size="small"
-                    secondary
-                    tag="a"
-                    :href="l.href"
-                    :target="l.key === 'email' ? undefined : '_blank'"
-                  >{{ l.label }}</NButton>
-                </NSpace>
+                <ProfileLinkButtons v-if="linkItems.length" class="hero-links" :links="linkItems" />
               </div>
             </div>
           </template>
@@ -127,17 +114,7 @@ onMounted(load)
                 <NIcon size="15" class="contact-ico"><component :is="iconMap.location" /></NIcon>
                 所在地：{{ profile.location }}
               </p>
-              <NSpace v-if="linkItems.length" :size="8">
-                <NButton
-                  v-for="l in linkItems"
-                  :key="l.key"
-                  size="small"
-                  secondary
-                  tag="a"
-                  :href="l.href"
-                  :target="l.key === 'email' ? undefined : '_blank'"
-                >{{ l.label }}</NButton>
-              </NSpace>
+              <ProfileLinkButtons v-if="linkItems.length" :links="linkItems" />
             </div>
           </NCard>
         </NGridItem>

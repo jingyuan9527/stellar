@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NCard, NButton, NInput, NTag, NEmpty, NIcon, useMessage } from 'naive-ui'
+import { NCard, NButton, NInput, NTag, NIcon, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { submitGameScore, getGameTopScores } from '@/api/game'
 import type { GameScore } from '@/types/api'
 import { iconMap } from '@/utils/icons'
-import { formatTime } from '@/utils/format'
+import LeaderboardCard from './LeaderboardCard.vue'
 
 const message = useMessage()
 const authStore = useAuthStore()
@@ -395,25 +395,7 @@ onBeforeUnmount(() => {
         </div>
       </NCard>
 
-      <NCard v-if="showLeaderboard" :bordered="false">
-        <template #header>
-          <div class="card-header">
-            <NIcon><component :is="iconMap.trophy" /></NIcon>
-            <span>排行榜（前 100）</span>
-          </div>
-        </template>
-        <NEmpty v-if="!leaderboard.length" description="暂无数据，快来成为第一名！" />
-        <div v-else class="rank-list">
-          <div v-for="(item, idx) in leaderboard" :key="item.id" class="rank-item" :style="{ animationDelay: `${idx * 30}ms` }">
-            <span class="rank-no" :class="{ top: idx < 3 }">{{ idx + 1 }}</span>
-            <span class="rank-name">{{ item.playerName }}</span>
-            <span class="rank-score">{{ item.score }} 分</span>
-            <span class="rank-time">{{ item.totalTime }}s</span>
-            <span class="rank-acc">{{ item.accuracy.toFixed(1) }}%</span>
-            <span class="rank-date">{{ formatTime(item.createTime) }}</span>
-          </div>
-        </div>
-      </NCard>
+      <LeaderboardCard v-if="showLeaderboard" :items="leaderboard" empty-text="暂无数据，快来成为第一名！" />
     </template>
 
     <!-- 游戏中 -->
@@ -543,25 +525,7 @@ onBeforeUnmount(() => {
         </div>
       </NCard>
 
-      <NCard v-if="showLeaderboard" :bordered="false">
-        <template #header>
-          <div class="card-header">
-            <NIcon><component :is="iconMap.trophy" /></NIcon>
-            <span>排行榜（前 100）</span>
-          </div>
-        </template>
-        <NEmpty v-if="!leaderboard.length" description="暂无数据" />
-        <div v-else class="rank-list">
-          <div v-for="(item, idx) in leaderboard" :key="item.id" class="rank-item" :style="{ animationDelay: `${idx * 30}ms` }">
-            <span class="rank-no" :class="{ top: idx < 3 }">{{ idx + 1 }}</span>
-            <span class="rank-name">{{ item.playerName }}</span>
-            <span class="rank-score">{{ item.score }} 分</span>
-            <span class="rank-time">{{ item.totalTime }}s</span>
-            <span class="rank-acc">{{ item.accuracy.toFixed(1) }}%</span>
-            <span class="rank-date">{{ formatTime(item.createTime) }}</span>
-          </div>
-        </div>
-      </NCard>
+      <LeaderboardCard v-if="showLeaderboard" :items="leaderboard" empty-text="暂无数据" />
     </template>
   </div>
 </template>
@@ -606,47 +570,6 @@ onBeforeUnmount(() => {
   flex-wrap: wrap;
   justify-content: center;
 }
-
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-/* 排行榜 */
-.rank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.rank-item {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 12px;
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  background: var(--c-fill-2);
-  animation: list-in 0.3s ease both;
-}
-.rank-item:hover { background: var(--c-fill-2); }
-.rank-no {
-  font-weight: 700;
-  text-align: center;
-  color: var(--c-text-3);
-}
-.rank-no.top { color: var(--c-warning-text); }
-.rank-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rank-score { color: var(--c-brand); font-weight: 600; }
-.rank-time { color: var(--c-text-3); }
-.rank-acc { color: var(--c-text-3); }
-.rank-date { color: var(--c-text-3); font-size: var(--fs-xs); }
 
 /* 游戏中 */
 .game-header {

@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { NButton, NTag, NDataTable, useMessage, NSpace, NTooltip, NPopconfirm } from 'naive-ui'
 import type { DataTableColumns } from 'naive-ui'
 import { getMyShopOrders, cancelMyShopOrder } from '@/api/shop'
+import { SHOP_ORDER_STATUS as STATUS } from '@/utils/shopOrder'
 import type { ShopOrderVo } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
@@ -20,12 +21,7 @@ const orders = ref<ShopOrderVo[]>([])
 const loading = ref(true)
 const loadError = ref(false)
 
-const STATUS: Record<number, { label: string; type: 'default' | 'warning' | 'success' | 'error' }> = {
-  0: { label: '待支付', type: 'warning' },
-  1: { label: '已交付', type: 'success' },
-  2: { label: '已核销', type: 'default' },
-  3: { label: '已取消', type: 'error' },
-}
+
 
 function copyCard(cardNo: string) {
   navigator.clipboard?.writeText(cardNo).then(() => message.success('卡密已复制')).catch(() => message.error('复制失败'))

@@ -11,6 +11,7 @@ import type { SysLog, SysLogQuery } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
 import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
 const message = useMessage()
@@ -80,25 +81,7 @@ const allColumns: DataTableColumns<SysLog> = [
 
 const columns = useResponsiveColumns(allColumns, new Set(['id', 'requestMethod', 'ip', 'duration']), isMobile)
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    query.pageNum = page
-    loadData()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    query.pageSize = size
-    pagination.page = 1
-    query.pageNum = 1
-    loadData()
-  },
-})
+const pagination = usePagedTable(query, loadData)
 
 /** -1 为「全部」哨兵值，提交时转回 null */
 function buildQuery(): SysLogQuery {

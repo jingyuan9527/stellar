@@ -6,6 +6,7 @@ import type { SelectOption } from 'naive-ui'
 import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems, secretBookmarkLock } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
 import { linkHealth } from '@/utils/bookmarkHealth'
+import { hostnameOf, useBookmarkFavicon } from '@/utils/bookmarkFavicon'
 import { iconMap } from '@/utils/icons'
 
 /**
@@ -27,12 +28,6 @@ const UNCATEGORIZED = '未归类'
 const MAX_STAGGER = 8
 /** 骨架屏占位卡数，与首屏常见列数接近即可 */
 const SKELETON_COUNT = 8
-
-/** favicon 逐级降级：主源 yandex（国内可达性更好），失败再试 Google s2 高清源，都失败才降级为字母块 */
-const FAVICON_SOURCES: ((host: string) => string)[] = [
-  (host) => `https://favicon.yandex.net/favicon/v2/${host}`,
-  (host) => `https://www.google.com/s2/favicons?domain=${host}&sz=128`,
-]
 
 type PageState = 'loading' | 'locked' | 'unlocked' | 'notfound' | 'expired'
 
@@ -190,31 +185,11 @@ function resetFilter() {
 
 // ===== 展示：favicon / 域名 / 色相 / 时间 =====
 
-/** url -> 已失败的候选源级数，逐级降级直到耗尽候选用字母块 */
-const faviconLevel = ref<Record<string, number>>({})
-
-function hostnameOf(url: string) {
-  try {
-    return new URL(url).hostname
-  } catch {
-    return ''
-  }
-}
+const { faviconUrl, onFaviconError } = useBookmarkFavicon()
 
 function hostOf(url: string) {
   // 非法 URL 直接原样显示，不打断渲染
   return hostnameOf(url).replace(/^www\./, '') || url
-}
-
-function faviconUrl(url: string) {
-  const host = hostnameOf(url)
-  if (!host) return ''
-  const level = faviconLevel.value[url] ?? 0
-  return level < FAVICON_SOURCES.length ? FAVICON_SOURCES[level](host) : ''
-}
-
-function onFaviconError(url: string) {
-  faviconLevel.value[url] = (faviconLevel.value[url] ?? 0) + 1
 }
 
 const hueCache: Record<string, number> = {}

@@ -14,6 +14,7 @@ import {
 import type { ShopProduct, ShopProductSave, ShopOrderVo, ShopConsumeVo, ShopMailConfigVO } from '@/types/api'
 import { uploadFile } from '@/api/file'
 import { formatTime } from '@/utils/format'
+import { SHOP_ORDER_STATUS as ORDER_STATUS } from '@/utils/shopOrder'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 import StateError from '@/components/StateError.vue'
@@ -202,13 +203,6 @@ const productColumns = useResponsiveColumns(allProductColumns, new Set(['id', 's
 const orders = ref<ShopOrderVo[]>([])
 const ordersLoading = ref(false)
 const ordersError = ref(false)
-
-const ORDER_STATUS: Record<number, { label: string; type: 'default' | 'warning' | 'success' | 'error' }> = {
-  0: { label: '待支付', type: 'warning' },
-  1: { label: '已交付', type: 'success' },
-  2: { label: '已核销', type: 'default' },
-  3: { label: '已取消', type: 'error' },
-}
 
 async function loadOrders() {
   ordersLoading.value = true

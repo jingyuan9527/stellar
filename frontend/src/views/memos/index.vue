@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
+import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import MarkdownIt from 'markdown-it'
 import {
   NCard, NForm, NFormItem, NInput, NButton, NSpace, NDataTable, NTag,
@@ -22,6 +22,7 @@ import type {
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -136,23 +137,7 @@ const syncLogLoading = ref(false)
 // 明细须开抽屉看，避免展开表格把笔记列表顶出视口
 const syncLogDrawerShow = ref(false)
 const syncLogQuery = reactive({ pageNum: 1, pageSize: 10 })
-const syncLogPagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  onChange: (page: number) => {
-    syncLogPagination.page = page
-    syncLogQuery.pageNum = page
-    loadSyncLogs()
-  },
-  onUpdatePageSize: (size: number) => {
-    syncLogPagination.pageSize = size
-    syncLogQuery.pageSize = size
-    syncLogPagination.page = 1
-    syncLogQuery.pageNum = 1
-    loadSyncLogs()
-  },
-})
+const syncLogPagination = usePagedTable(syncLogQuery, loadSyncLogs, { showSizePicker: false })
 
 const syncStatusMeta: Record<string, { type: 'success' | 'warning' | 'error' | 'default'; label: string }> = {
   success: { type: 'success', label: '成功' },
@@ -547,13 +532,10 @@ const columns: DataTableColumns<MemosNote> = [
   },
   {
     title: '同步状态', key: 'tagsSynced', width: 130,
-    render: (row) => {
-      const tags = [syncStateTag(row)]
-      tags.push(row.tagsSynced === 1
-        ? h(NTag, { size: 'small', type: 'success' }, { default: () => '已同步' })
-        : h(NTag, { size: 'small', type: 'warning' }, { default: () => '待写回' }))
-      return h(NSpace, { size: 4, wrap: true }, { default: () => tags })
-    },
+    render: (row) => h(NSpace, { size: 4, wrap: true }, {
+      default: () => syncTagsOf(row).map((t) =>
+        h(NTag, { size: 'small', type: t.type }, { default: () => t.label })),
+    }),
   },
   {
     title: '远端状态', key: 'remoteDeleted', width: 90,
@@ -583,15 +565,17 @@ const columns: DataTableColumns<MemosNote> = [
 /** 已删除行置灰 + 删除线（视觉区分备份与存活笔记，桌面表格行用） */
 const rowProps = (row: MemosNote) => (row.remoteDeleted === 1 ? { class: 'row-deleted' } : {})
 
-/** 同步状态标签：冲突待裁决 > 本地编辑未同步 > 无 */
-function syncStateTag(row: MemosNote) {
-  if (row.conflict === 1) {
-    return h(NTag, { size: 'small', type: 'error' }, { default: () => '冲突' })
-  }
-  if (row.localEdited === 1) {
-    return h(NTag, { size: 'small', type: 'warning' }, { default: () => '本地编辑' })
-  }
-  return h('span')
+/** 同步状态标签对（状态级冲突/本地编辑 + 写回级已同步/待写回）：桌面表格/移动卡片/详情抽屉三处共用 */
+interface SyncTagDesc {
+  label: string
+  type: 'success' | 'warning' | 'error'
+}
+function syncTagsOf(row: MemosNote): SyncTagDesc[] {
+  const tags: SyncTagDesc[] = []
+  if (row.conflict === 1) tags.push({ label: '冲突', type: 'error' })
+  if (row.localEdited === 1) tags.push({ label: '本地编辑', type: 'warning' })
+  tags.push({ label: row.tagsSynced === 1 ? '已同步' : '待写回', type: row.tagsSynced === 1 ? 'success' : 'warning' })
+  return tags
 }
 
 /** 是否存在本地与远端的分歧（待写回标签/本地编辑/冲突），有才展示「以远端为准」 */
@@ -626,25 +610,7 @@ function toggleCheck(id: number, checked: boolean) {
   }
 }
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    query.pageNum = page
-    loadData()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    query.pageSize = size
-    pagination.page = 1
-    query.pageNum = 1
-    loadData()
-  },
-})
+const pagination = usePagedTable(query, loadData)
 
 async function loadData() {
   loading.value = true
@@ -721,6 +687,21 @@ onMounted(() => {
   loadWebhookConfig()
   loadRagStatus()
   loadSyncStatus()
+  startWebhookPolling()
+})
+
+// Webhook 实时入库后页面无推送，退而求其次：页面可见时每 30s 轻量轮询统计与同步状态，
+// 避免用户停留页面时数据停留在旧快照（表格明细仍走手动查询）
+let pollTimer: ReturnType<typeof setInterval> | null = null
+function startWebhookPolling() {
+  pollTimer = setInterval(() => {
+    if (document.visibilityState !== 'visible') return
+    loadStats()
+    loadLatestSync()
+  }, 30_000)
+}
+onBeforeUnmount(() => {
+  if (pollTimer) clearInterval(pollTimer)
 })
 </script>
 
@@ -865,10 +846,8 @@ onMounted(() => {
               <NTag v-if="row.tags.length > 3" size="tiny" type="default" :bordered="false">
                 +{{ row.tags.length - 3 }}
               </NTag>
-              <NTag v-if="row.conflict === 1" size="tiny" type="error" :bordered="false">冲突</NTag>
-              <NTag v-else-if="row.localEdited === 1" size="tiny" type="warning" :bordered="false">本地编辑</NTag>
-              <NTag size="tiny" :type="row.tagsSynced === 1 ? 'success' : 'warning'" :bordered="false">
-                {{ row.tagsSynced === 1 ? '已同步' : '待写回' }}
+              <NTag v-for="t in syncTagsOf(row)" :key="t.label" size="tiny" :type="t.type" :bordered="false">
+                {{ t.label }}
               </NTag>
               <NTag size="tiny" :type="row.remoteDeleted === 1 ? 'error' : 'success'" :bordered="false">
                 {{ row.remoteDeleted === 1 ? '已删' : '存活' }}
@@ -1048,10 +1027,8 @@ onMounted(() => {
             </NDescriptionsItem>
             <NDescriptionsItem label="标签同步">
               <NSpace :size="4">
-                <NTag v-if="current.conflict === 1" size="small" type="error">冲突待裁决</NTag>
-                <NTag v-else-if="current.localEdited === 1" size="small" type="warning">本地编辑</NTag>
-                <NTag size="small" :type="current.tagsSynced === 1 ? 'success' : 'warning'">
-                  {{ current.tagsSynced === 1 ? '已同步' : '待写回' }}
+                <NTag v-for="t in syncTagsOf(current)" :key="t.label" size="small" :type="t.type">
+                  {{ t.label }}
                 </NTag>
               </NSpace>
             </NDescriptionsItem>

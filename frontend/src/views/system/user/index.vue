@@ -19,6 +19,7 @@ import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { getUserList, createUser, updateUserStatus, updateUserRole, resetUserPassword, deleteUser } from '@/api/user'
 import type { SysUser } from '@/types/api'
+import { formatTime } from '@/utils/format'
 import StateError from '@/components/StateError.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 
@@ -42,10 +43,6 @@ async function loadData() {
   } finally {
     loading.value = false
   }
-}
-
-function formatTime(v?: string | null) {
-  return v ? v.replace('T', ' ').slice(0, 19) : '-'
 }
 
 const columns: DataTableColumns<SysUser> = [

@@ -7,6 +7,7 @@ import { useMenuStore } from '@/store/menu'
 import { getPublicProfile } from '@/api/profile'
 import type { Profile } from '@/types/api'
 import { getRouteToolLeaves } from '@/composables/useRouteTools'
+import { splitSkills } from '@/composables/useProfileLinks'
 import { iconMap } from '@/utils/icons'
 import HeroSection from '@/components/HeroSection.vue'
 import BrandEmpty from '@/components/BrandEmpty.vue'
@@ -50,11 +51,7 @@ const toolGroups = computed(() => {
   return [...groups].map(([category, items]) => ({ category, items }))
 })
 
-const skills = computed(() =>
-  profile.value?.skills
-    ? profile.value.skills.split(',').map((s) => s.trim()).filter(Boolean)
-    : [],
-)
+const skills = computed(() => splitSkills(profile.value?.skills))
 
 /** 游客点击后台配置开放的页面：公开项（含配置开放）直接进入 */
 function openTool(tool: ToolItem) {
@@ -112,7 +109,6 @@ onMounted(async () => {
               :style="{ animationDelay: `${(gi * 3 + ci) * 60}ms` }"
               @click="openTool(c)"
             >
-              <span v-if="!authStore.isLogin && !c.public" class="tool-card-badge">需登录</span>
               <div class="tool-card-icon">
                 <NIcon size="22">
                   <component :is="iconMap[c.icon || 'grid']" />
@@ -238,19 +234,6 @@ onMounted(async () => {
   transform: translateY(-4px) scale(1.01);
   box-shadow: var(--sh-hover);
   border-color: var(--c-brand);
-}
-
-/* 后台配置开放的工具在游客视角标注登录门槛 */
-.tool-card-badge {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  font-size: var(--fs-xs);
-  line-height: 1;
-  padding: 4px 8px;
-  border-radius: var(--r-md);
-  background: var(--c-warning-bg);
-  color: var(--c-warning-text);
 }
 
 .tool-card-icon {

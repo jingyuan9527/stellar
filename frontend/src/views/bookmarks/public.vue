@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { NInput, NIcon, NTag, NButton, NSelect, NPagination, NSpin } from 'naive-ui'
-import type { SelectOption } from 'naive-ui'
+import { NInput, NIcon, NTag, NButton, NPagination, NSpin } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import StateError from '@/components/StateError.vue'
 import { getPublicBookmarks } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
 import { iconMap } from '@/utils/icons'
+import { useBookmarkFavicon } from '@/utils/bookmarkFavicon'
 import { useIsMobile } from '@/composables/useBreakpoint'
 
 const isMobile = useIsMobile()
@@ -22,8 +22,8 @@ const total = ref(0)
 const loading = ref(false)
 const loadError = ref(false)
 
-// 公开页分类 chips（从当前页数据聚合，简化：仅展示当前页出现的分类）
-const categoryOptions = ref<SelectOption[]>([])
+// favicon 多源降级（与书签管理/密藏页共用）
+const { faviconUrl, onFaviconError } = useBookmarkFavicon()
 
 async function load() {
   loading.value = true
@@ -65,20 +65,6 @@ function onPageChange(page: number) {
 }
 
 onMounted(load)
-
-// favicon 加载失败的书签 url 集合，命中则用首字母兜底
-const faviconFailed = ref<Set<string>>(new Set())
-function faviconUrl(url: string) {
-  try {
-    const host = new URL(url).hostname
-    return `https://favicon.yandex.net/favicon/v2/${host}`
-  } catch {
-    return ''
-  }
-}
-function onFaviconError(url: string) {
-  faviconFailed.value.add(url)
-}
 </script>
 
 <template>
@@ -136,7 +122,7 @@ function onFaviconError(url: string) {
         >
           <div class="card-head">
             <img
-              v-if="faviconUrl(b.url) && !faviconFailed.has(b.url)"
+              v-if="faviconUrl(b.url)"
               :src="faviconUrl(b.url)"
               class="favicon"
               alt=""

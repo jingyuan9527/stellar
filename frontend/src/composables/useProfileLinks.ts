@@ -40,3 +40,8 @@ export function useProfileLinks(profile: Ref<{ links?: string | null } | null | 
       }))
   })
 }
+
+/** 技能标签拆分：profile.skills 为逗号分隔字符串。home 与 about 共用，禁止再各写一份 split。 */
+export function splitSkills(raw?: string | null): string[] {
+  return raw ? raw.split(',').map((s) => s.trim()).filter(Boolean) : []
+}

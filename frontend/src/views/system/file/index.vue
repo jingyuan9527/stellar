@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onMounted, reactive, ref } from 'vue'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 import {
   NCard, NForm, NFormItem, NInput, NSelect, NDatePicker, NButton, NSpace,
   NDataTable, NTag, NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem,
@@ -11,6 +12,7 @@ import type { SysFile, SysFileDeleteResult, SysFileQuery } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
 
 const message = useMessage()
 const dialog = useDialog()
@@ -134,32 +136,9 @@ const allColumns: DataTableColumns<SysFile> = [
   },
 ]
 
-const mobileHiddenKeys = new Set(['id', 'uploaderName'])
-const columns = computed<DataTableColumns<SysFile>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => !mobileHiddenKeys.has((c as { key?: string }).key ?? ''))
-    : allColumns,
-)
+const columns = useResponsiveColumns<SysFile>(allColumns, new Set(['id', 'uploaderName']), isMobile)
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    query.pageNum = page
-    loadData()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    query.pageSize = size
-    pagination.page = 1
-    query.pageNum = 1
-    loadData()
-  },
-})
+const pagination = usePagedTable(query, loadData)
 
 async function loadData() {
   loading.value = true
