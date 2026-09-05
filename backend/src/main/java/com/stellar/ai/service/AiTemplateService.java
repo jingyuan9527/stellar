@@ -22,6 +22,11 @@ public class AiTemplateService {
 
     private final SysAiTemplateMapper templateMapper;
 
+    /** 按 ID 直查（供 scheduler 等跨模块协作走 service 缝，不直连 mapper）。 */
+    public SysAiTemplate getById(Long id) {
+        return templateMapper.selectById(id);
+    }
+
     public Page<SysAiTemplate> page(AiTemplateQueryDTO query) {
         Page<SysAiTemplate> page = new Page<>(query.getPageNum(), query.getPageSize());
         LambdaQueryWrapper<SysAiTemplate> wrapper = new LambdaQueryWrapper<SysAiTemplate>()

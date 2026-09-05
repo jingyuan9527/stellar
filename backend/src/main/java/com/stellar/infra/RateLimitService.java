@@ -1,7 +1,7 @@
 package com.stellar.infra;
 
 import com.stellar.common.CacheConstants;
-import com.stellar.system.service.SysSettingService;
+import com.stellar.infra.port.SettingPort;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -51,11 +51,11 @@ public class RateLimitService {
             Long.class);
 
     private final StringRedisTemplate stringRedisTemplate;
-    private final SysSettingService settingService;
+    private final SettingPort settingService;
 
     /**
      * 动因：阈值改为后台「系统设置」页热配（sys_setting），提升拉项目即可部署，不再依赖 .env。
-     * 每次调用实读库（走 SysSettingService 缓存），未配置或非法值回退常量默认。
+     * 每次调用实读库（走 SettingPort→SysSettingService 缓存），未配置或非法值回退常量默认。
      */
     private int defaultDaily() {
         return parseThreshold(settingService.get(KEY_DEFAULT_DAILY, null), DEFAULT_DAILY);

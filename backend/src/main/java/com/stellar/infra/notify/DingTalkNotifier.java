@@ -2,7 +2,7 @@ package com.stellar.infra.notify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.stellar.infra.SharedHttpClient;
-import com.stellar.system.service.SysSettingService;
+import com.stellar.infra.port.SettingPort;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -22,7 +22,7 @@ import java.util.Map;
 
 /**
  * 钉钉自定义机器人通知实现：webhook + 加签（timestamp+sign）。
- * <p>配置走 {@link SysSettingService}（热加载），未启用或 webhook 缺失时短路跳过。
+ * <p>配置走 {@link com.stellar.infra.port.SettingPort}（热加载），未启用或 webhook 缺失时短路跳过。
  * 出站复用 {@link SharedHttpClient#CLIENT}（禁自动重定向、10s 超时）；任何失败仅记日志，
  * 不阻断主业务流程（通知是旁路能力）。
  */
@@ -35,7 +35,7 @@ public class DingTalkNotifier implements OutboundNotifier {
     private static final String KEY_WEBHOOK = "notify.dingtalk.webhook";
     private static final String KEY_SECRET = "notify.dingtalk.secret";
 
-    private final SysSettingService settingService;
+    private final SettingPort settingService;
     private final ObjectMapper objectMapper;
 
     @PostConstruct

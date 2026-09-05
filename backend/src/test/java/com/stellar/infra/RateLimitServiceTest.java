@@ -1,6 +1,6 @@
 package com.stellar.infra;
 
-import com.stellar.system.service.SysSettingService;
+import com.stellar.infra.port.SettingPort;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -14,6 +14,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -30,15 +31,17 @@ class RateLimitServiceTest {
     private StringRedisTemplate stringRedisTemplate;
 
     @Mock
-    private SysSettingService settingService;
+    private SettingPort settingService;
 
     private RateLimitService rateLimitService;
 
     @BeforeEach
     void setUp() {
-        // sys_setting 未配置时回退常量默认 50 / 200（与生产一致）
-        when(settingService.get(RateLimitService.KEY_DEFAULT_DAILY, null)).thenReturn(null);
-        when(settingService.get(RateLimitService.KEY_DEFAULT_USER_DAILY, null)).thenReturn(null);
+        // sys_setting 未配置时回退常量默认 50 / 200（与生产一致）。
+        // lenient：单条用例只会命中其中一档（ip 主体读 daily 键、user 主体读 user 键），
+        // 另一档桩在严格模式下会被判 UnnecessaryStubbing。
+        lenient().when(settingService.get(RateLimitService.KEY_DEFAULT_DAILY, null)).thenReturn(null);
+        lenient().when(settingService.get(RateLimitService.KEY_DEFAULT_USER_DAILY, null)).thenReturn(null);
         rateLimitService = new RateLimitService(stringRedisTemplate, settingService);
     }
 

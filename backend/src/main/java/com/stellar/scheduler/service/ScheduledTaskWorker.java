@@ -5,7 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.stellar.ai.service.AiChatService;
 import com.stellar.ai.entity.SysAiTemplate;
-import com.stellar.ai.mapper.SysAiTemplateMapper;
+import com.stellar.ai.service.AiTemplateService;
 import com.stellar.ai.tool.WebPageFetchTool;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.EmailGateway;
@@ -44,7 +44,7 @@ public class ScheduledTaskWorker {
     private final ScheduledTaskMapper taskMapper;
     private final ScheduledTaskLogMapper logMapper;
     private final AiChatService aiChatService;
-    private final SysAiTemplateMapper templateMapper;
+    private final AiTemplateService templateService;
     private final WebPageFetchTool webPageFetchTool;
     private final EmailGateway emailGateway;
     private final SysSettingService settingService;
@@ -123,7 +123,7 @@ public class ScheduledTaskWorker {
     private String runAiTemplate(String payload) throws Exception {
         JsonNode node = objectMapper.readTree(payload);
         Long templateId = node.get("templateId").asLong();
-        SysAiTemplate tpl = templateMapper.selectById(templateId);
+        SysAiTemplate tpl = templateService.getById(templateId);
         if (tpl == null) {
             throw new BusinessException("模板不存在: " + templateId);
         }
@@ -158,7 +158,7 @@ public class ScheduledTaskWorker {
         JsonNode node = objectMapper.readTree(payload);
         String prompt = "请生成一份今日站点运营简报，涵盖 AI 任务、备忘同步、商城订单的概览与异常提醒。";
         if (node.has("templateId") && !node.get("templateId").isNull()) {
-            SysAiTemplate tpl = templateMapper.selectById(node.get("templateId").asLong());
+            SysAiTemplate tpl = templateService.getById(node.get("templateId").asLong());
             if (tpl != null) {
                 prompt = tpl.getPrompt();
             }

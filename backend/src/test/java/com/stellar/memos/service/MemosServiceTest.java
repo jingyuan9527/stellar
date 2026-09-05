@@ -10,6 +10,7 @@ import com.stellar.ai.service.AiChatService;
 import com.stellar.ai.tool.WebPageFetchTool;
 import com.stellar.common.BusinessException;
 import com.stellar.infra.ExternalCallLogger;
+import com.stellar.infra.SubjectUtils;
 import com.stellar.memos.client.MemosApiClient;
 import com.stellar.memos.dto.MemosConfigDTO;
 import com.stellar.memos.dto.MemosQueryDTO;
@@ -25,11 +26,13 @@ import com.stellar.memos.vo.MemosSyncLogVO;
 import com.stellar.memos.vo.MemosSyncResultVO;
 import com.stellar.memos.vo.MemosWebhookConfigVO;
 import com.stellar.system.service.SysSettingService;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
+import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -49,6 +52,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -86,9 +90,15 @@ class MemosServiceTest {
 
     private MemosTagCodec tagCodec;
     private MemosService service;
+    private MockedStatic<SubjectUtils> subjectMock;
 
     @BeforeEach
     void setUp() {
+        // aiTag 走 SubjectUtils 归属（内部 StpUtil 需 web 上下文），单测静态 mock 为登录主体
+        subjectMock = org.mockito.Mockito.mockStatic(SubjectUtils.class,
+                org.mockito.Mockito.withSettings().lenient());
+        subjectMock.when(SubjectUtils::subjectType).thenReturn("account");
+        subjectMock.when(SubjectUtils::subjectId).thenReturn("1");
         tagCodec = new MemosTagCodec(new ObjectMapper());
         // 真实包装组件 + 底层 mock：既有 redis/sysSetting/mapper 桩与 verify 全部保持有效
         MemosWebhookGuard webhookGuard = new MemosWebhookGuard(redisTemplate, sysSettingService,
@@ -99,6 +109,11 @@ class MemosServiceTest {
                 aiChatService, agentLoopService, webPageFetchTool, outboundNotifier, externalCallLogger,
                 memosRagService, webhookGuard, redisMutex,
                 syncLogStore, tagCodec, new ObjectMapper());
+    }
+
+    @AfterEach
+    void closeSubjectMock() {
+        subjectMock.close();
     }
 
     private void mockConfig(String baseUrl, String token) {
@@ -485,7 +500,7 @@ class MemosServiceTest {
         n2.setContent("读书笔记");
         n2.setRemoteDeleted(0);
         when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n1, n2));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(5L)))
+        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(5L), anyString(), anyString()))
                 .thenReturn("编程、后端")
                 .thenReturn("读书");
 
@@ -498,7 +513,7 @@ class MemosServiceTest {
         assertEquals(0, result.getPushFailed());
         assertEquals("编程,后端", n1.getTags());
         assertEquals(1, n1.getTagsSynced());
-        verify(agentLoopService, times(2)).runWithDegrade(any(), any(), any(), eq(5L));
+        verify(agentLoopService, times(2)).runWithDegrade(any(), any(), any(), eq(5L), anyString(), anyString());
         verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u1",
                 "关于 spring boot 的文章\n\n#编程 #后端");
         verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u2", "读书笔记\n\n#读书");
@@ -518,7 +533,7 @@ class MemosServiceTest {
         n.setRemoteDeleted(0);
         n.setTags("old,dup");
         when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null))).thenReturn("new,dup");
+        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("new,dup");
 
         MemosJobResultVO result = service.aiTag(List.of(1L), null);
 
@@ -538,7 +553,7 @@ class MemosServiceTest {
         n.setContent("内容");
         n.setRemoteDeleted(0);
         when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null))).thenReturn("标签a");
+        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("标签a");
         doThrow(new BusinessException("HTTP 500")).when(memosApiClient)
                 .updateContent(anyString(), anyString(), anyString(), anyString());
 
@@ -565,7 +580,7 @@ class MemosServiceTest {
 
         assertEquals(1, result.getSkipped());
         assertEquals(0, result.getSuccess());
-        verify(agentLoopService, never()).runWithDegrade(any(), any(), any(), any());
+        verify(agentLoopService, never()).runWithDegrade(any(), any(), any(), any(), any(), any());
     }
 
     @Test
@@ -578,7 +593,7 @@ class MemosServiceTest {
         n.setContent("内容");
         n.setRemoteDeleted(0);
         when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null))).thenReturn("  ");
+        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("  ");
 
         MemosJobResultVO result = service.aiTag(List.of(1L), null);
 
@@ -597,7 +612,7 @@ class MemosServiceTest {
         n.setContent("内容");
         n.setRemoteDeleted(0);
         when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null)))
+        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString()))
                 .thenThrow(new RuntimeException("llm down"));
 
         MemosJobResultVO result = service.aiTag(List.of(1L), null);

@@ -18,6 +18,7 @@ import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -75,18 +76,18 @@ class AiAgentLoopServiceTest {
 
     @Test
     void 无toolCalls_直接返回内容() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenReturn(contentResponse("标签a、标签b"));
 
         String result = service.run(messages(), tools(), executor, null);
 
         assertEquals("标签a、标签b", result);
-        verify(aiChatService, times(1)).chatCompletionWithTools(anyList(), any(), eq(null));
+        verify(aiChatService, times(1)).chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull());
     }
 
     @Test
     void 一轮工具调用_回填assistant与tool消息后返回最终回答() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenReturn(toolCallResponse("call-1"))
                 .thenReturn(contentResponse("最终标签"));
 
@@ -94,7 +95,7 @@ class AiAgentLoopServiceTest {
 
         assertEquals("最终标签", result);
         ArgumentCaptor<List<Map<String, Object>>> captor = forListCaptor();
-        verify(aiChatService, times(2)).chatCompletionWithTools(captor.capture(), any(), eq(null));
+        verify(aiChatService, times(2)).chatCompletionWithTools(captor.capture(), any(), eq(null), isNull(), isNull());
         List<Map<String, Object>> secondMessages = captor.getAllValues().get(1);
         assertEquals(3, secondMessages.size());
         Map<String, Object> assistantMsg = secondMessages.get(1);
@@ -108,7 +109,7 @@ class AiAgentLoopServiceTest {
 
     @Test
     void 轮数上限仍未给出答案_抛异常() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenAnswer(inv -> toolCallResponse("call-" + System.nanoTime()));
 
         BusinessException e = assertThrows(BusinessException.class,
@@ -116,42 +117,42 @@ class AiAgentLoopServiceTest {
 
         assertTrue(e.getMessage().contains("上限"));
         verify(aiChatService, times(AiAgentLoopService.MAX_TOOL_ROUNDS))
-                .chatCompletionWithTools(anyList(), any(), eq(null));
+                .chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull());
     }
 
     @Test
     void 首次请求HTTP400_降级纯文本调用() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenThrow(new BusinessException("LLM 返回错误: HTTP 400"));
-        when(aiChatService.chatCompletionWithMessages(any(), eq(null))).thenReturn("降级标签");
+        when(aiChatService.chatCompletionWithMessages(any(), eq(null), isNull(), isNull())).thenReturn("降级标签");
 
         String result = service.runWithDegrade(messages(), tools(), executor, null);
 
         assertEquals("降级标签", result);
-        verify(aiChatService, times(1)).chatCompletionWithMessages(messages(), null);
+        verify(aiChatService, times(1)).chatCompletionWithMessages(eq(messages()), isNull(), isNull(), isNull());
     }
 
     @Test
     void 已执行过工具轮后的失败_不降级直接抛() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenReturn(toolCallResponse("call-1"))
                 .thenThrow(new BusinessException("LLM 返回错误: HTTP 400"));
 
         assertThrows(BusinessException.class,
                 () -> service.runWithDegrade(messages(), tools(), executor, null));
 
-        verify(aiChatService, never()).chatCompletionWithMessages(any(), any());
+        verify(aiChatService, never()).chatCompletionWithMessages(any(), any(), any(), any());
     }
 
     @Test
     void 非HTTP400失败_不降级() {
-        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null)))
+        when(aiChatService.chatCompletionWithTools(anyList(), any(), eq(null), isNull(), isNull()))
                 .thenThrow(new BusinessException("LLM 返回错误: HTTP 500"));
 
         assertThrows(BusinessException.class,
                 () -> service.runWithDegrade(messages(), tools(), executor, null));
 
-        verify(aiChatService, never()).chatCompletionWithMessages(any(), any());
+        verify(aiChatService, never()).chatCompletionWithMessages(any(), any(), any(), any());
     }
 
     @SuppressWarnings("unchecked")
