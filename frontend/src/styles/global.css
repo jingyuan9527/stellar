@@ -167,9 +167,10 @@ a {
 }
 .skeleton-line {
   border-radius: var(--r-sm);
+  /* 混合基色用 --c-fill 而非硬编码 #fff：暗色下 #fff 会把骨架提亮成刺眼灰块 */
   background: linear-gradient(90deg,
     var(--c-fill-2) 25%,
-    color-mix(in srgb, var(--c-fill-2) 60%, #fff) 50%,
+    color-mix(in srgb, var(--c-fill-2) 60%, var(--c-fill)) 50%,
     var(--c-fill-2) 75%);
   background-size: 200% 100%;
   animation: skeleton-shimmer 1.2s ease-in-out infinite;
