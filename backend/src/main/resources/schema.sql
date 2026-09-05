@@ -1176,3 +1176,38 @@ CREATE TABLE IF NOT EXISTS tts_track (
 );
 COMMENT ON TABLE tts_track IS 'TTS 播放列表音轨（每段文本对应一个合成音频）';
 CREATE INDEX IF NOT EXISTS idx_tts_track_playlist ON tts_track (playlist_id, sort_order);
+
+-- ===== 周报 Agent（07） =====
+CREATE TABLE IF NOT EXISTS weekly_record (
+    id           BIGSERIAL PRIMARY KEY,
+    user_id      BIGINT       NOT NULL,
+    content      TEXT         NOT NULL,
+    record_date  DATE         NOT NULL DEFAULT CURRENT_DATE,
+    deleted      SMALLINT     DEFAULT 0,
+    create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    update_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  weekly_record IS '周报工作速记（用户随手提交的当日工作内容）';
+COMMENT ON COLUMN weekly_record.record_date IS '工作归属日期（默认提交当天）';
+CREATE INDEX IF NOT EXISTS idx_weekly_record_user_date ON weekly_record (user_id, record_date);
+
+CREATE TABLE IF NOT EXISTS weekly_report (
+    id            BIGSERIAL PRIMARY KEY,
+    user_id       BIGINT       NOT NULL,
+    week_key      VARCHAR(10)  NOT NULL,
+    title         VARCHAR(200),
+    content       TEXT,
+    record_count  INT          DEFAULT 0,
+    status        VARCHAR(16)  NOT NULL DEFAULT 'generated',
+    generate_type VARCHAR(8)   NOT NULL DEFAULT 'AUTO',
+    model_id      BIGINT,
+    error_msg     VARCHAR(1000),
+    deleted       SMALLINT     DEFAULT 0,
+    create_time   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP,
+    update_time   TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  weekly_report IS '周报（每周由 LLM 汇总 weekly_record 生成）';
+COMMENT ON COLUMN weekly_report.week_key IS 'ISO 周标识，如 2026-W36（与 user_id 联合唯一，重复生成覆盖）';
+COMMENT ON COLUMN weekly_report.status IS 'generated / failed';
+COMMENT ON COLUMN weekly_report.generate_type IS 'AUTO=定时任务 / MANUAL=手动触发';
+CREATE UNIQUE INDEX IF NOT EXISTS uk_weekly_report_user_week ON weekly_report (user_id, week_key);

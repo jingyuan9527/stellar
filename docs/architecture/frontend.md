@@ -15,6 +15,7 @@
 ## 页面模式
 
 - JSON 格式化 `/tools/json`：纯前端，双栏 + `JsonNode.vue` 树，移动端上下布局
+- 周报 `/weekly`：`api/weekly.ts`，`views/weekly/index.vue`（登录用户单页四区：状态卡 weekKey/已记条数/下次自动生成/「立即生成本周周报」二次确认、速记输入（Ctrl+Enter 提交，≤2000 字）、本周记录时间线（日期分组、悬停显示删除）、历史周报列表（生成状态+定时/手动标签）→ Drawer 内 Markdown 详情（MarkdownIt html:false + `sanitizeHtml` 双保险）；aiNotify SSE `type=weekly` 事件驱动自动刷新，三态占位 + 768 断点单列）
 - `/home` + `/about`：公开，读 `/public/profile`，头像 `NUpload` + `/file/upload`
 - 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`
 - AI 配置 `/ai/config`：供应商+模型两级，`api/ai.ts`

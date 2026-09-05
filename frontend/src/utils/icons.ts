@@ -65,6 +65,7 @@ import {
   BookmarkOutline,
   AddOutline,
   PinOutline,
+  CalendarOutline,
 } from '@vicons/ionicons5'
 
 export const iconMap: Record<string, Component> = {
@@ -133,4 +134,5 @@ export const iconMap: Record<string, Component> = {
   server: ServerOutline,
   bookmark: BookmarkOutline,
   pin: PinOutline,
+  calendar: CalendarOutline,
 }

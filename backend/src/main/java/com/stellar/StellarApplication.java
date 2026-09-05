@@ -7,7 +7,7 @@ import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 
 @SpringBootApplication
 @ConfigurationPropertiesScan
-@MapperScan({"com.stellar.ai.mapper", "com.stellar.tts.mapper", "com.stellar.game.mapper", "com.stellar.system.mapper", "com.stellar.memos.mapper", "com.stellar.shop.mapper", "com.stellar.bookmark.mapper", "com.stellar.scheduler.mapper"})
+@MapperScan({"com.stellar.ai.mapper", "com.stellar.tts.mapper", "com.stellar.game.mapper", "com.stellar.system.mapper", "com.stellar.memos.mapper", "com.stellar.shop.mapper", "com.stellar.bookmark.mapper", "com.stellar.scheduler.mapper", "com.stellar.weekly.mapper"})
 public class StellarApplication {
 
     public static void main(String[] args) {

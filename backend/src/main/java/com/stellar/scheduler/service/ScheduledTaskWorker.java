@@ -15,6 +15,7 @@ import com.stellar.scheduler.entity.ScheduledTaskLog;
 import com.stellar.scheduler.mapper.ScheduledTaskLogMapper;
 import com.stellar.scheduler.mapper.ScheduledTaskMapper;
 import com.stellar.system.service.SysSettingService;
+import com.stellar.weekly.service.WeeklyReportService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -49,6 +50,7 @@ public class ScheduledTaskWorker {
     private final SysSettingService settingService;
     private final RedisMutex redisMutex;
     private final ObjectMapper objectMapper;
+    private final WeeklyReportService weeklyReportService;
 
     @Scheduled(fixedRate = POLL_INTERVAL_MS)
     public void scan() {
@@ -84,6 +86,7 @@ public class ScheduledTaskWorker {
                 case "AI_TEMPLATE" -> runAiTemplate(task.getPayload());
                 case "FETCH_URL" -> runFetchUrl(task.getPayload());
                 case "REPORT" -> runReport(task.getPayload());
+                case "WEEKLY_REPORT" -> runWeeklyReport();
                 default -> throw new BusinessException("未知任务类型: " + task.getType());
             };
             taskLog.setStatus("success");
@@ -143,6 +146,12 @@ public class ScheduledTaskWorker {
         fn.put("name", "fetch_url");
         fn.put("arguments", "{\"url\":\"" + url.replace("\"", "\\\"") + "\"}");
         return webPageFetchTool.execute(toolCall).content();
+    }
+
+    /** 周报 Agent：汇总各用户本周速记，LLM 总结成周报并投递（站内 + 邮件）。 */
+    private String runWeeklyReport() {
+        int ok = weeklyReportService.generateWeeklyReports("AUTO");
+        return "已为 " + ok + " 位用户生成周报";
     }
 
     private String runReport(String payload) throws Exception {

@@ -4,7 +4,8 @@ import { useAuthStore } from '@/store/auth'
 
 export interface AiNotifyMessage {
   subject: string
-  type: 'image' | 'video'
+  /** image/video=AI 生成任务，weekly=周报生成 */
+  type: 'image' | 'video' | 'weekly'
   taskId: number
   status: 'completed' | 'failed'
 }

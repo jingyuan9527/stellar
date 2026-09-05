@@ -152,6 +152,12 @@ export const routes: RouteRecordRaw[] = [
         ],
       },
       {
+        path: 'weekly',
+        name: 'Weekly',
+        component: () => import('@/views/weekly/index.vue'),
+        meta: { title: '周报', icon: 'calendar', order: 4, description: '工作速记，每周五自动总结周报' },
+      },
+      {
         path: 'tools',
         name: 'Tools',
         redirect: '/tools/cover',
