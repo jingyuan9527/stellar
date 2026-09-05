@@ -1296,6 +1296,20 @@ onMounted(() => {
 }
 
 @media (max-width: 768px) {
+  /* 卡头换行：搜索筛选行整体落到标题下方，防止挤压标题成竖排 */
+  .table-card :deep(.n-card-header) {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .table-card :deep(.n-card-header__main) {
+    flex: 0 0 auto;
+  }
+
+  .table-card :deep(.n-card-header__extra) {
+    flex-basis: 100%;
+  }
+
   .note-search {
     width: 100%;
   }

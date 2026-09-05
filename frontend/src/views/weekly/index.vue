@@ -315,6 +315,11 @@ const drawerWidth = computed(() => (isMobile.value ? '100%' : 640))
   align-items: start;
 }
 
+/* 网格项允许收缩到 0：防止内部不可断内容（时间戳/输入框）把 1fr 轨道撑出视口 */
+.weekly-grid > * {
+  min-width: 0;
+}
+
 .area-overview { grid-area: overview; }
 .area-record { grid-area: record; }
 .area-timeline { grid-area: timeline; }

@@ -3,12 +3,14 @@ import { computed, ref } from 'vue'
 import { NButton, NCard, NDescriptions, NDescriptionsItem, NAvatar, NInput, NTag, NGrid, NGridItem, useMessage } from 'naive-ui'
 import { useAuthStore } from '@/store/auth'
 import { useThemeStore } from '@/store/theme'
+import { useIsMobile } from '@/composables/useBreakpoint'
 import { bindEmail, getUserInfo } from '@/api/user'
 import { formatTime } from '@/utils/format'
 
 const message = useMessage()
 const authStore = useAuthStore()
 const themeStore = useThemeStore()
+const isMobile = useIsMobile()
 const user = computed(() => authStore.userInfo)
 
 // 邮箱绑定：找回密码的收件地址，老账号由此补录
@@ -61,7 +63,7 @@ async function saveEmail() {
       <!-- 基本信息 -->
       <NGridItem span="4 m:2 l:2">
         <NCard title="基本信息" :bordered="false" class="profile-info-card">
-          <NDescriptions :column="2" label-placement="left" bordered>
+          <NDescriptions :column="isMobile ? 1 : 2" label-placement="left" bordered>
             <NDescriptionsItem label="用户ID">{{ user?.id }}</NDescriptionsItem>
             <NDescriptionsItem label="用户名">{{ user?.username }}</NDescriptionsItem>
             <NDescriptionsItem label="昵称">{{ user?.nickname }}</NDescriptionsItem>
