@@ -48,14 +48,34 @@ function buildMenu(routeRecords: RouteRecordRaw[], parentPath: string, isLogin: 
     .sort((a, b) => (a.meta?.order ?? 0) - (b.meta?.order ?? 0))
     .map((r) => {
       const fullPath = joinPath(parentPath, r.path)
-      const hasChildren = !!r.children && r.children.filter((c) => !c.meta?.hidden).length > 0
+      const visibleChildren = (r.children ?? []).filter((c) => !c.meta?.hidden)
+      const hasChildren = visibleChildren.length > 0
       const option: MenuOption = {
         label: r.meta?.title || r.name || r.path,
         key: fullPath,
         icon: renderIcon(r.meta?.icon),
       }
       if (hasChildren && r.children) {
-        option.children = buildMenu(r.children, fullPath, isLogin, publicKeys, isAdmin)
+        // 子项全部带 group 标记：渲染为分组标题（type: 'group'），折叠纯导航中间级
+        const allGrouped = visibleChildren.every((c) => !!c.meta?.group)
+        if (allGrouped) {
+          const byGroup = new Map<string, RouteRecordRaw[]>()
+          for (const c of visibleChildren) {
+            const g = c.meta!.group as string
+            if (!byGroup.has(g)) byGroup.set(g, [])
+            byGroup.get(g)!.push(c)
+          }
+          const groups: MenuOption[] = []
+          for (const [g, records] of byGroup) {
+            const children = buildMenu(records, fullPath, isLogin, publicKeys, isAdmin)
+            if (children.length > 0) {
+              groups.push({ type: 'group', label: g, key: `${fullPath}#group-${g}`, children })
+            }
+          }
+          option.children = groups
+        } else {
+          option.children = buildMenu(r.children, fullPath, isLogin, publicKeys, isAdmin)
+        }
       }
       return option
     })

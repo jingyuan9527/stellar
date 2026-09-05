@@ -108,7 +108,6 @@ const allColumns: DataTableColumns<AiChatRecord> = [
       : h('span', { style: 'color: var(--c-text-3)' },
           row.result ? (row.result.length > 30 ? row.result.slice(0, 30) + '...' : row.result) : '-'),
   },
-  { title: '返回时间', key: 'responseTime', width: 170, render: (row) => formatTime(row.responseTime) },
   {
     title: '耗时', key: 'durationMs', width: 90,
     render: (row) => (row.durationMs != null ? `${row.durationMs} ms` : '-'),
@@ -134,7 +133,7 @@ const columns = computed<DataTableColumns<AiChatRecord>>(() =>
   isMobile.value
     ? allColumns.filter((c) => {
         const key = (c as { key?: string }).key
-        return key !== 'responseTime' && key !== 'durationMs'
+        return key !== 'durationMs'
       })
     : allColumns,
 )
@@ -198,7 +197,7 @@ async function generate() {
     return
   }
   if (!configured.value) {
-    message.warning('请先在 AI创作 → AI管理 → AI 配置 中完成配置')
+    message.warning('请先在 AI创作 → 模型配置 中完成配置')
     return
   }
   const tpl = templates.value.find((t) => t.id === templateId.value)
@@ -299,7 +298,7 @@ onMounted(() => {
         <NForm ref="genFormRef" :model="{ topic: topic, templateId: templateId }" :rules="genRules">
           <NSpace vertical :size="16">
             <NAlert v-if="!configured" type="warning" :bordered="false">
-              AI 接口未配置，请前往 AI创作 → AI管理 → AI 配置 完成设置。
+              AI 接口未配置，请前往 AI创作 → 模型配置 完成设置。
             </NAlert>
 
             <NFormItem path="topic" :show-label="false">
@@ -373,7 +372,7 @@ onMounted(() => {
           :loading="historyLoading"
           :pagination="pagination"
           :row-props="rowProps"
-          :scroll-x="1000"
+          :scroll-x="700"
           remote
           striped
           size="small"

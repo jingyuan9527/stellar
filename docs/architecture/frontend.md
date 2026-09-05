@@ -7,7 +7,8 @@
 - 主题：`store/theme.ts` 单一来源；NaiveUI 覆盖统一 `utils/themeOverrides.ts`（App.vue 与 discrete 共用）；默认主色 `#3b82f6`（蓝紫，Bento 基调，可切换）
 - 全局视觉基调：Bento Grid（见 `guide/frontend-standards.md` §0 与 `frontend/DESIGN_SYSTEM.md` §9）；Bento 全翻译进 token（`tokens.css` 中 `--c-grad-*`、`--sh-hover`、`--r-xl/2xl`）与 `styles/global.css` 工具类（`.bento-grid/.bento-card/.bento-card-grad/.bento-icon`）
 - 全局错误兜底：`utils/clientError.ts` + `components/ErrorBoundary.vue` → `POST /system/client-error` 落 `sys_log`
-- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys, isAdmin)` 三层过滤——游客按 `requiresAuth:false` + `/public/menu-config`，登录非管理员再滤掉 `meta.requiresAdmin:true`；守卫对应三态：游客命中 publicKeys 放行否则跳登录、非管理员访问 requiresAdmin 跳 `/home`（后端 `@AdminOnly` 兜底）；游客顶栏导航同样由 meta 驱动（`PublicHeader.vue`）
+- 路由即菜单：`src/router/index.ts` + `composables/useMenu.ts`，`meta.title/icon/order`；`generateMenus(isLogin, publicKeys, isAdmin)` 三层过滤——游客按 `requiresAuth:false` + `/public/menu-config`，登录非管理员再滤掉 `meta.requiresAdmin:true`；子项全带 `meta.group` 的节点渲染为 NaiveUI 分组标题（type:'group'），不产生中间级菜单；守卫对应三态：游客命中 publicKeys 放行否则跳登录、非管理员访问 requiresAdmin 跳 `/home`（后端 `@AdminOnly` 兜底）；游客顶栏导航同样由 meta 驱动（`PublicHeader.vue`）
+- 区块标题：页面内小节统一 `.section-title`（`styles/global.css`，品牌方块标记 + 粗标题），大区块/公开页用 `PageHeader.vue`（同语言放大版）
 - Icons：`meta.icon` 字符串 → `utils/icons.ts` `@vicons/ionicons5`
 - Mobile：768/1024 双断点（`useBreakpoint.ts`）；游客态移动端为汉堡 + Drawer
 - 富文本：`v-html` 前必过 `utils/sanitize.ts` 白名单净化
@@ -18,7 +19,8 @@
 - 周报 `/weekly`：`api/weekly.ts`，`views/weekly/index.vue`（登录用户单页四区：状态卡 weekKey/已记条数/下次自动生成/「立即生成本周周报」二次确认、速记输入（Ctrl+Enter 提交，≤2000 字）、本周记录时间线（日期分组、悬停显示删除）、历史周报列表（生成状态+定时/手动标签）→ Drawer 内 Markdown 详情（MarkdownIt html:false + `sanitizeHtml` 双保险）；aiNotify SSE `type=weekly` 事件驱动自动刷新，三态占位 + 768 断点单列）
 - `/home` + `/about`：公开，读 `/public/profile`，头像 `NUpload` + `/file/upload`
 - 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`
-- AI 配置 `/ai/config`：供应商+模型两级，`api/ai.ts`
+- 模型配置 `/ai/config`（菜单名「模型配置」）：供应商+模型两级，`api/ai.ts`
+- AI 生成器历史表：列宽总和收敛 ≤700（去「返回时间」列，留请求时间/提示词/结果/耗时/操作），`scroll-x=700` 兜底移动端，桌面无横向截断
 - 文案/图片/视频/TTS：`AiGeneratorLayout.vue` 公共骨架（左 360 sticky + 右历史 + Drawer，<1024 栈叠），历史 remote 分页 + 抽屉回看
 - 文件管理 `/system/file`：分页+过滤+抽屉+批量删；来源列标注用途，删除被引用文件时弹窗展示引用明细可强制删除
 - TTS：Edge+AI Tab，`constants/tts-voices.ts`，`api/tts.ts`

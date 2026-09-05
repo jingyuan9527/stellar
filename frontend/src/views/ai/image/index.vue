@@ -101,7 +101,6 @@ const allColumns: DataTableColumns<AiImageTask> = [
       return h(NTag, { size: 'small' }, { default: () => row.status })
     },
   },
-  { title: '返回时间', key: 'updateTime', width: 170, render: (row) => formatTime(row.updateTime) },
   {
     title: '耗时', key: 'durationMs', width: 90,
     render: (row) => (row.durationMs != null ? `${row.durationMs} ms` : '-'),
@@ -124,7 +123,7 @@ const columns = computed<DataTableColumns<AiImageTask>>(() =>
   isMobile.value
     ? allColumns.filter((c) => {
         const key = (c as { key?: string }).key
-        return key !== 'updateTime' && key !== 'durationMs'
+        return key !== 'durationMs'
       })
     : allColumns,
 )
@@ -295,7 +294,7 @@ onBeforeUnmount(() => {
         <NForm ref="genFormRef" :model="{ modelId: modelId, prompt: prompt }" :rules="genRules">
           <NSpace vertical :size="16">
             <NAlert v-if="models.length === 0" type="warning" :bordered="false">
-              暂无可用的图片模型，请联系管理员在 AI创作 → AI管理 → AI 配置 中添加 IMAGE 类型模型。
+              暂无可用的图片模型，请联系管理员在 AI创作 → 模型配置 中添加 IMAGE 类型模型。
             </NAlert>
 
             <NFormItem path="modelId" :show-label="false">
@@ -356,7 +355,7 @@ onBeforeUnmount(() => {
           :data="history"
           :loading="historyLoading"
           :pagination="pagination"
-          :scroll-x="1000"
+          :scroll-x="700"
           remote
           striped
           size="small"

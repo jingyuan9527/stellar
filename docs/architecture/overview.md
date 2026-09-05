@@ -33,12 +33,12 @@ stellar/
 
 ## 导航结构（阶段12后）
 
-- `AI创作 /ai` (3)：`/ai/create`（聊天/文案/图片/视频/TTS → redirect `/ai/chat`）+ `/ai/manage`（模板/会话/记忆/知识库/人设/RAG评估/AI配置 → redirect `/ai/template`），子路由绝对路径
+- `AI创作 /ai` (3)：子路由绝对路径直接挂叶子（`/ai/chat|copy|image|video|tts` + `/ai/template|sessions|memory|knowledge|persona|rag-eval|config|vector`），无中间级路由；侧栏经叶子 `meta.group`（创作/管理）在 `useMenu.ts` 渲染为分组标题；`AI 配置` 页菜单名「模型配置」
 - `实用工具 /tools` (5)：封面工具/JSON 格式化
 - `游戏 /game` (6)：数学游戏/神奇海螺/海螺管理
 - `虚拟商品 /shop` (8)：商品浏览（游客）/ 我的订单（卡密回看）/ 卡密兑换 / 商品订单兑换管理（admin）
 - `书签 /bookmarks` (9)：书签管理（admin，站主收藏池）/ 公开书签（游客只读浏览）
-- `Memos 管理 /memos` (7)：备份 + AI 打标签 + 写回 + 本地编辑/冲突裁决
+- `Memos /memos` (7)：菜单名 Memos（管理功能页）：备份 + AI 打标签 + 写回 + 本地编辑/冲突裁决
 - `周报 /weekly` (4)：工作速记（登录用户）+ 本周时间线 + 每周五定时 LLM 总结周报（站内/邮件投递，spec 07）
 - `系统管理 /system` (99)：账号安全/日志/游客访问配置/个人主页/文件管理/系统监控
 
