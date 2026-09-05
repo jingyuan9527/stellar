@@ -87,6 +87,11 @@ function goOrders() {
 
 <template>
   <div class="shop-products">
+    <header class="page-head">
+      <h1 class="page-title">商品浏览</h1>
+      <p class="page-sub">站主自营的虚拟商品，下单支付后卡密自动发货至邮箱</p>
+    </header>
+
     <StateError v-if="loadError" description="商品列表加载失败，请稍后重试" @retry="load" />
 
     <BrandEmpty
@@ -168,6 +173,25 @@ function goOrders() {
   display: flex;
   flex-direction: column;
   gap: var(--sp-4);
+}
+
+/* 页头：与公开书签页同款居中标题 + 副标题 */
+.page-head {
+  text-align: center;
+  padding: var(--sp-2) 0;
+}
+
+.page-title {
+  font-size: var(--fs-4xl);
+  font-weight: 700;
+  margin: 0 0 var(--sp-2);
+  color: var(--c-text-1);
+}
+
+.page-sub {
+  margin: 0;
+  font-size: var(--fs-md);
+  color: var(--c-text-2);
 }
 
 .grid {
