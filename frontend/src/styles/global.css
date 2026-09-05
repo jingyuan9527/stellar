@@ -28,13 +28,27 @@ a {
   outline-offset: 2px;
 }
 
-/* 区块标题：全站统一基类，各页仅保留间距覆盖 */
+/* 区块标题：全站统一基类（品牌方块标记 + 粗标题，与 PageHeader/首页 group-title 同语言），
+   各页仅保留间距覆盖 */
 .section-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   font-size: var(--fs-xl);
   font-weight: 700;
   color: var(--c-text-1);
-  padding-left: 4px;
   margin: 0;
+}
+
+/* 标题前品牌方块标记（bento 图标 logo 同源，非色条） */
+.section-title::before {
+  content: '';
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
+  box-shadow: var(--sh-card);
 }
 
 /* 卡片标题/元信息：全局工具类，各卡页面仅调用 */
@@ -125,7 +139,7 @@ a {
 }
 .health-dot.is-pending,
 .health-text.is-pending {
-  color: var(--c-warning);
+  color: var(--c-warning-text);
 }
 .health-dot.is-pending {
   background: var(--c-warning);

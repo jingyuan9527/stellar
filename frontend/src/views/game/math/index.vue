@@ -595,7 +595,7 @@ onBeforeUnmount(() => {
 .rules p { margin: 0; }
 
 .tip {
-  color: var(--c-warning);
+  color: var(--c-warning-text);
   font-size: var(--fs-sm);
   margin: 0;
 }
@@ -636,7 +636,7 @@ onBeforeUnmount(() => {
   text-align: center;
   color: var(--c-text-3);
 }
-.rank-no.top { color: var(--c-warning); }
+.rank-no.top { color: var(--c-warning-text); }
 .rank-name {
   font-weight: 600;
   overflow: hidden;
@@ -798,7 +798,7 @@ onBeforeUnmount(() => {
 .stat-value { font-size: var(--fs-4xl); font-weight:  800; }
 .stat-value.score { color: var(--c-brand); }
 .stat-value.accuracy { color: var(--c-info); }
-.stat-value.time { color: var(--c-warning); }
+.stat-value.time { color: var(--c-warning-text); }
 
 .details { margin-bottom: 20px; }
 .details-title { font-size: var(--fs-xl); font-weight: 700; margin: 0 0 12px; }

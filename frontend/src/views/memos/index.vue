@@ -1379,7 +1379,7 @@ onMounted(() => {
 
 .conflict-unresolved {
   font-size: var(--fs-xs);
-  color: var(--c-warning);
+  color: var(--c-warning-text);
 }
 
 .tag-model-label {

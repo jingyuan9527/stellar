@@ -103,7 +103,7 @@ function onInputKeydown(e: KeyboardEvent) {
   gap: 2px;
 }
 .cmdk-group {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
   padding: 6px 8px 2px;
 }
@@ -114,7 +114,7 @@ function onInputKeydown(e: KeyboardEvent) {
   padding: 8px 10px;
   border-radius: 8px;
   cursor: pointer;
-  font-size: 14px;
+  font-size: var(--fs-md);
   color: var(--c-text-1);
 }
 .cmdk-item.active {
@@ -122,17 +122,17 @@ function onInputKeydown(e: KeyboardEvent) {
   color: var(--c-brand);
 }
 .cmdk-ico {
-  font-size: 16px;
+  font-size: var(--fs-xl);
   flex-shrink: 0;
 }
 .cmdk-empty {
   padding: 16px;
   text-align: center;
   color: var(--c-text-3);
-  font-size: 13px;
+  font-size: var(--fs-sm);
 }
 .cmdk-foot {
-  font-size: 12px;
+  font-size: var(--fs-xs);
   color: var(--c-text-3);
 }
 </style>

@@ -44,7 +44,7 @@ async function saveEmail() {
   <div class="profile-page">
     <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
       <!-- 账号信息 -->
-      <NGridItem span="4 m:4 l:2">
+      <NGridItem span="4 m:4 l:1">
         <NCard title="账号信息" :bordered="false" class="profile-info-card">
           <div class="profile-header">
             <NAvatar round size="large">
@@ -52,16 +52,16 @@ async function saveEmail() {
             </NAvatar>
             <div class="profile-name">
               <h3>{{ user?.nickname || '用户' }}</h3>
-              <NTag size="small">管理员</NTag>
+              <NTag v-if="user?.role === 'admin'" size="small" type="info">管理员</NTag>
             </div>
           </div>
         </NCard>
       </NGridItem>
 
       <!-- 基本信息 -->
-      <NGridItem span="4 m:2 l:1">
+      <NGridItem span="4 m:2 l:2">
         <NCard title="基本信息" :bordered="false" class="profile-info-card">
-          <NDescriptions :column="1" label-placement="left" bordered>
+          <NDescriptions :column="2" label-placement="left" bordered>
             <NDescriptionsItem label="用户ID">{{ user?.id }}</NDescriptionsItem>
             <NDescriptionsItem label="用户名">{{ user?.username }}</NDescriptionsItem>
             <NDescriptionsItem label="昵称">{{ user?.nickname }}</NDescriptionsItem>

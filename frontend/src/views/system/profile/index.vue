@@ -203,7 +203,7 @@ onMounted(() => {
           查看公开主页
         </NButton>
       </div>
-      <NSpace vertical :size="16" style="max-width: 640px">
+      <div class="profile-form">
         <NFormItem label="昵称">
           <NInput v-model:value="form.nickname" placeholder="展示昵称" />
         </NFormItem>
@@ -213,7 +213,10 @@ onMounted(() => {
         <NFormItem label="所在地">
           <NInput v-model:value="form.location" placeholder="如：杭州" />
         </NFormItem>
-        <NFormItem label="头像">
+        <NFormItem label="技能标签">
+          <NInput v-model:value="form.skills" placeholder="逗号分隔，如 Java,Vue,运维" />
+        </NFormItem>
+        <NFormItem label="头像" class="span-2">
           <NSpace align="center" :size="12">
             <NUpload :custom-request="customUpload" :show-file-list="false" accept="image/*">
               <NButton>上传头像</NButton>
@@ -228,10 +231,10 @@ onMounted(() => {
             />
           </NSpace>
         </NFormItem>
-        <NFormItem label="一句话简介">
+        <NFormItem label="一句话简介" class="span-all">
           <NInput v-model:value="form.bio" type="textarea" :autosize="{ minRows: 2 }" placeholder="首页 / about 的 hero 简介一句话" />
         </NFormItem>
-        <NFormItem label="关于我（富文本 HTML）">
+        <NFormItem label="关于我（富文本 HTML）" class="span-all">
           <div class="about-editor">
             <NInput
               v-model:value="form.about"
@@ -245,10 +248,7 @@ onMounted(() => {
             </div>
           </div>
         </NFormItem>
-        <NFormItem label="技能标签">
-          <NInput v-model:value="form.skills" placeholder="逗号分隔，如 Java,Vue,运维" />
-        </NFormItem>
-        <NFormItem label="外链 JSON">
+        <NFormItem label="外链 JSON" class="span-all">
           <NInput
             v-model:value="form.links"
             type="textarea"
@@ -256,8 +256,10 @@ onMounted(() => {
             placeholder='如 {"github":"https://github.com/xxx","email":"x@x.com","site":"https://xxx.com"}'
           />
         </NFormItem>
-        <NButton type="primary" :loading="saving" @click="handleSave">保存</NButton>
-      </NSpace>
+        <div class="form-actions">
+          <NButton type="primary" :loading="saving" @click="handleSave">保存</NButton>
+        </div>
+      </div>
     </NCard>
 
     <NCard title="项目展示" :bordered="false">
@@ -329,6 +331,35 @@ onMounted(() => {
 .card-tip {
   font-size: var(--fs-sm);
   color: var(--c-text-3);
+}
+
+/* 表单网格：短字段并排（桌面 3 列），长文本域整行 */
+.profile-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 16px;
+}
+
+.profile-form .span-2 {
+  grid-column: span 2;
+}
+
+.profile-form .span-all {
+  grid-column: 1 / -1;
+}
+
+.form-actions {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 768px) {
+  .profile-form {
+    grid-template-columns: 1fr;
+  }
+
+  .profile-form .span-2 {
+    grid-column: auto;
+  }
 }
 
 .about-editor {

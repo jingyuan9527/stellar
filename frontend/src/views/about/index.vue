@@ -115,7 +115,11 @@ onMounted(load)
             </NSpace>
           </NCard>
         </NGridItem>
-        <NGridItem v-if="profile?.location || linkItems.length" span="4 m:4 l:1">
+        <!-- 仅剩联系方式一张卡时占满整行，避免孤卡缩在 1/4 宽度 -->
+        <NGridItem
+          v-if="profile?.location || linkItems.length"
+          :span="safeAbout || skills.length ? '4 m:4 l:1' : '4'"
+        >
           <NCard :bordered="false" class="about-text-card contact-card">
             <PageHeader title="联系方式" />
             <div class="contact">

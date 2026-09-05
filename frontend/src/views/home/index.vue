@@ -250,7 +250,7 @@ onMounted(async () => {
   padding: 4px 8px;
   border-radius: var(--r-md);
   background: var(--c-warning-bg);
-  color: var(--c-warning);
+  color: var(--c-warning-text);
 }
 
 .tool-card-icon {

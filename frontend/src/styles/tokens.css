@@ -14,6 +14,8 @@
   --c-success: #18a058;
   --c-warning: #f0a020;
   --c-error: #d03050;
+  /* 警告色文字专用档：#f0a020 作正文文字对比度仅 2.2:1，文本场景一律用本档（暗色沿用提亮值） */
+  --c-warning-text: #b45309;
 
   /* 语义色柔化底（随语义色自动适配深浅主题） */
   --c-success-bg: color-mix(in srgb, var(--c-success) 12%, transparent);
@@ -24,7 +26,7 @@
   --c-brand-bg: color-mix(in srgb, var(--c-brand) 12%, transparent);
   --c-info-bg: color-mix(in srgb, var(--c-info) 12%, transparent);
 
-  /* 文字三级（主/次/弱）—— zinc 色阶灵魂 */
+  /* 文字三级（主/次/弱）—— zinc 色阶灵魂（三级在两种主题下均 ≥ 4.5:1） */
   --c-text-1: #18181b;
   --c-text-2: #52525b;
   --c-text-3: #71717a;
@@ -117,11 +119,13 @@
 [data-theme='dark'] {
   --c-text-1: #f4f4f5;
   --c-text-2: #a1a1aa;
-  --c-text-3: #71717a;
+  /* 暗色三级文字提亮：#71717a 在深底上仅 3.5:1，#8b8b96 达 5.0:1 */
+  --c-text-3: #8b8b96;
 
   /* 暗色下语义色提亮，确保弱背景上的对比度 ≥ 4.5:1 */
   --c-success: #63d8a8;
   --c-warning: #ffb84d;
+  --c-warning-text: #ffb84d;
   --c-error: #ff6b81;
 
   --c-bg: #1c1c1f;
