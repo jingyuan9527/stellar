@@ -25,6 +25,7 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 /**
  * 周报生成：汇总本周速记 → LLM 总结成 Markdown 周报 → 落库 → 邮件投递 + 站内 SSE 通知。
@@ -135,9 +136,11 @@ public class WeeklyReportService {
 
         Long modelId = resolveModelId();
         String prompt = buildPrompt(weekKey, records);
-        String raw = modelId == null
-                ? aiChatService.chatCompletion(prompt)
-                : aiChatService.chatCompletion(modelId, prompt);
+        // 走无 maxOutputTokens 上限的多消息重载：周报是长 Markdown，chatCompletion 的 100 token
+        // 短输出上限会截断；异步线程无 StpUtil 上下文，subject 由主线程解析的 userId 显式传入
+        String raw = aiChatService.chatCompletionWithMessages(
+                List.of(Map.of("role", "user", "content", prompt)),
+                modelId, "account", String.valueOf(userId));
 
         WeeklyReport report = upsertReport(userId, weekKey, raw, records.size(), modelId, generateType);
         sendEmailQuietly(userId, weekKey, report);

@@ -28,6 +28,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.*;
 
 /**
@@ -121,7 +122,8 @@ class WeeklyReportServiceTest {
     void 生成_新记录走insert并投递邮件与SSE() {
         stubRecords(1L, List.of(record(1, MONDAY, "完成登录模块重构")));
         stubNoExistingReport();
-        when(aiChatService.chatCompletion(anyString())).thenReturn("# 登录模块重构完成\n## 本周完成");
+        when(aiChatService.chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("1")))
+                .thenReturn("# 登录模块重构完成\n## 本周完成");
         when(emailGateway.isEnabled()).thenReturn(true);
         SysUser user = new SysUser();
         user.setId(1L);
@@ -151,7 +153,8 @@ class WeeklyReportServiceTest {
         existing.setWeekKey(WEEK_KEY);
         existing.setStatus(WeeklyReport.STATUS_FAILED);
         when(reportMapper.selectOne(any())).thenReturn(existing);
-        when(aiChatService.chatCompletion(anyString())).thenReturn("# 新标题\n正文");
+        when(aiChatService.chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("1")))
+                .thenReturn("# 新标题\n正文");
         when(emailGateway.isEnabled()).thenReturn(false);
 
         service.generateForUser(1L, WEEK_KEY, MONDAY, WeeklyReport.TYPE_MANUAL);
@@ -170,7 +173,7 @@ class WeeklyReportServiceTest {
         stubRecords(1L, List.of());
         assertThrows(BusinessException.class,
                 () -> service.generateForUser(1L, WEEK_KEY, MONDAY, WeeklyReport.TYPE_AUTO));
-        verify(aiChatService, never()).chatCompletion(anyString());
+        verify(aiChatService, never()).chatCompletionWithMessages(anyList(), any(), anyString(), anyString());
     }
 
     @Test
@@ -181,13 +184,14 @@ class WeeklyReportServiceTest {
                 .thenReturn(List.of())                      // 用户 1：无记录 → 失败
                 .thenReturn(List.of(record(2, MONDAY, "用户2的记录"))); // 用户 2：成功
         stubNoExistingReport();
-        when(aiChatService.chatCompletion(anyString())).thenReturn("# 用户2标题\n正文");
+        when(aiChatService.chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("2")))
+                .thenReturn("# 用户2标题\n正文");
         when(emailGateway.isEnabled()).thenReturn(false);
 
         int ok = service.generateWeeklyReports(WeeklyReport.TYPE_AUTO);
 
         assertEquals(1, ok);
-        verify(aiChatService, times(1)).chatCompletion(anyString());
+        verify(aiChatService, times(1)).chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("2"));
         // 用户 1 落 failed 记录（insert 两次：用户1 failed + 用户2 generated），并推送失败通知
         ArgumentCaptor<WeeklyReport> captor = ArgumentCaptor.forClass(WeeklyReport.class);
         verify(reportMapper, times(2)).insert((WeeklyReport) captor.capture());
@@ -202,7 +206,7 @@ class WeeklyReportServiceTest {
         int ok = service.generateWeeklyReports(WeeklyReport.TYPE_AUTO);
         assertEquals(0, ok);
         verify(recordMapper, never()).selectUserIdsBetween(any(), any());
-        verify(aiChatService, never()).chatCompletion(anyString());
+        verify(aiChatService, never()).chatCompletionWithMessages(anyList(), any(), anyString(), anyString());
     }
 
     @Test
@@ -210,14 +214,15 @@ class WeeklyReportServiceTest {
         stubRecords(1L, List.of(record(1, MONDAY, "内容")));
         stubNoExistingReport();
         when(settingService.get("weekly.report.model_id", "")).thenReturn("abc");
-        when(aiChatService.chatCompletion(anyString())).thenReturn("# 标题\n正文");
+        when(aiChatService.chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("1")))
+                .thenReturn("# 标题\n正文");
         when(emailGateway.isEnabled()).thenReturn(false);
 
         service.generateForUser(1L, WEEK_KEY, MONDAY, WeeklyReport.TYPE_AUTO);
 
-        // 非法 model_id → 走默认模型重载（单参）
-        verify(aiChatService).chatCompletion(anyString());
-        verify(aiChatService, never()).chatCompletion(anyLong(), anyString());
+        // 非法 model_id → 走默认模型重载（modelId 为 null）
+        verify(aiChatService).chatCompletionWithMessages(anyList(), isNull(), eq("account"), eq("1"));
+        verify(aiChatService, never()).chatCompletionWithMessages(anyList(), eq(42L), anyString(), anyString());
     }
 
     @Test
@@ -225,12 +230,13 @@ class WeeklyReportServiceTest {
         stubRecords(1L, List.of(record(1, MONDAY, "内容")));
         stubNoExistingReport();
         when(settingService.get("weekly.report.model_id", "")).thenReturn("42");
-        when(aiChatService.chatCompletion(eq(42L), anyString())).thenReturn("# 标题\n正文");
+        when(aiChatService.chatCompletionWithMessages(anyList(), eq(42L), eq("account"), eq("1")))
+                .thenReturn("# 标题\n正文");
         when(emailGateway.isEnabled()).thenReturn(false);
 
         service.generateForUser(1L, WEEK_KEY, MONDAY, WeeklyReport.TYPE_AUTO);
 
-        verify(aiChatService).chatCompletion(eq(42L), anyString());
-        verify(aiChatService, never()).chatCompletion(anyString());
+        verify(aiChatService).chatCompletionWithMessages(anyList(), eq(42L), eq("account"), eq("1"));
+        verify(aiChatService, never()).chatCompletionWithMessages(anyList(), isNull(), anyString(), anyString());
     }
 }
