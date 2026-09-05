@@ -6,11 +6,14 @@ import {
 } from 'naive-ui'
 import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import AiGeneratorLayout from '../components/AiGeneratorLayout.vue'
-import { createAiVideo, deleteAiVideo, getAiVideoPage, getAiModelsByType } from '@/api/ai'
+import { createAiVideo, deleteAiVideo, getAiVideoPage } from '@/api/ai'
 import { useAiNotifyStore, type AiNotifyMessage } from '@/store/aiNotify'
-import type { AiModel, AiVideoHistory } from '@/types/api'
+import type { AiVideoHistory } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
+import { useAiModelSelect } from '../composables/useAiModelSelect'
 import { useTaskFallback } from '@/composables/useTaskFallback'
 
 const message = useMessage()
@@ -18,8 +21,7 @@ const aiNotifyStore = useAiNotifyStore()
 const isMobile = useIsMobile()
 let disposed = false
 
-const models = ref<AiModel[]>([])
-const modelId = ref<number | null>(null)
+const { models, modelId, modelOptions, loadModels } = useAiModelSelect('VIDEO')
 const prompt = ref('')
 const ratio = ref('16:9')
 const duration = ref('5')
@@ -50,12 +52,7 @@ function openDrawer(row: AiVideoHistory) {
   drawerOpen.value = true
 }
 
-const modelOptions = computed(() =>
-  models.value.map((m) => ({
-    value: m.id,
-    label: m.providerName ? `${m.model} (${m.providerName})` : m.model,
-  })),
-)
+
 
 const ratioOptions = [
   { value: '16:9', label: '16:9 横版' },
@@ -118,45 +115,11 @@ const allColumns: DataTableColumns<AiVideoHistory> = [
   },
 ]
 
-const columns = computed<DataTableColumns<AiVideoHistory>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => {
-        const key = (c as { key?: string }).key
-        return key !== 'durationMs'
-      })
-    : allColumns,
-)
+const columns = useResponsiveColumns<AiVideoHistory>(allColumns, new Set(['durationMs']), isMobile)
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    loadHistory()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    pagination.page = 1
-    loadHistory()
-  },
-})
+const pagination = usePagedTable(loadHistory)
 
-async function loadModels() {
-  try {
-    const result = await getAiModelsByType('VIDEO')
-    if (disposed) return
-    models.value = result
-    if (modelId.value === null && models.value.length > 0) {
-      const def = models.value.find((m) => m.isDefault === 1)
-      modelId.value = def?.id ?? models.value[0].id
-    }
-  } catch {
-    // 错误已由拦截器提示
-  }
-}
+
 
 async function loadHistory() {
   if (disposed) return
@@ -280,7 +243,7 @@ let offNotify: (() => void) | null = null
 
 onMounted(() => {
   disposed = false
-  loadModels()
+  loadModels(() => disposed)
   loadHistory()
   offNotify = aiNotifyStore.onTaskNotify(onTaskNotify)
 })

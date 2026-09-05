@@ -13,13 +13,16 @@ import { useUIStore } from '../store/ui'
 import { formatTime } from '@/utils/format'
 import ApiSettingsModal from '../components/ApiSettingsModal.vue'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
+import { useAiModelSelect } from '../composables/useAiModelSelect'
 import { buildPrompt, parseCopyResult } from '../lib/llm'
 import {
-  getAiModelsByType, getAiTemplatePage, streamAiChat,
+  getAiTemplatePage, streamAiChat,
   getChatRecordPage, deleteChatRecord, clearChatRecords,
 } from '@/api/ai'
 import { useAuthStore } from '@/store/auth'
-import type { AiModel, AiTemplate, AiChatRecord, CopyResultData } from '@/types/api'
+import type { AiTemplate, AiChatRecord, CopyResultData } from '@/types/api'
 
 const router = useRouter()
 const message = useMessage()
@@ -38,17 +41,12 @@ const templateOptions = computed(() =>
 )
 
 // ===== 模型选择 =====
-const textModels = ref<AiModel[]>([])
-const selectedModelId = ref<number | null>(null)
-const modelOptions = computed(() =>
-  textModels.value.map((m) => ({
-    value: m.id,
-    label: m.providerName ? `${m.model} (${m.providerName})` : m.model,
-  })),
-)
+const { models: textModels, modelId: selectedModelId, modelOptions, loadModels } = useAiModelSelect('TEXT')
 
 // ===== 配置状态 =====
-const configured = ref(false)
+// 登录用户要求站内 TEXT 模型或自带 endpoint；游客走默认模型（限流兜底），恒可用
+const configured = computed(() =>
+  !authStore.isLogin || textModels.value.length > 0 || !!apiConfigStore.state.endpoint)
 
 // ===== 生成 =====
 const genFormRef = ref<FormInst | null>(null)
@@ -81,22 +79,7 @@ function openDrawer(row: AiChatRecord) {
   drawerOpen.value = true
 }
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    loadHistory()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    pagination.page = 1
-    loadHistory()
-  },
-})
+const pagination = usePagedTable(loadHistory)
 
 
 
@@ -132,14 +115,7 @@ const allColumns: DataTableColumns<AiChatRecord> = [
   },
 ]
 
-const columns = computed<DataTableColumns<AiChatRecord>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => {
-        const key = (c as { key?: string }).key
-        return key !== 'durationMs'
-      })
-    : allColumns,
-)
+const columns = useResponsiveColumns<AiChatRecord>(allColumns, new Set(['durationMs']), isMobile)
 
 const rowProps = (row: AiChatRecord) => ({
   style: 'cursor: pointer',
@@ -155,19 +131,6 @@ async function loadTemplates() {
     if (templateId.value === null && res.records.length > 0) {
       templateId.value = res.records[0].id
     }
-  } catch {
-    // 错误已由拦截器提示
-  }
-}
-
-async function loadConfig() {
-  try {
-    textModels.value = await getAiModelsByType('TEXT')
-    if (selectedModelId.value === null && textModels.value.length > 0) {
-      const def = textModels.value.find((m) => m.isDefault === 1)
-      selectedModelId.value = def?.id ?? textModels.value[0].id
-    }
-    configured.value = textModels.value.length > 0 || !!apiConfigStore.state.endpoint
   } catch {
     // 错误已由拦截器提示
   }
@@ -284,9 +247,7 @@ async function handleClearHistory() {
 onMounted(() => {
   loadTemplates()
   if (authStore.isLogin) {
-    loadConfig()
-  } else {
-    configured.value = true
+    loadModels()
   }
   loadHistory()
 })

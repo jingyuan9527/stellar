@@ -6,12 +6,15 @@ import {
 } from 'naive-ui'
 import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
 import AiGeneratorLayout from '../components/AiGeneratorLayout.vue'
-import { createAiImage, deleteAiImage, getAiImagePage, getAiImageTask, getAiModelsByType } from '@/api/ai'
+import { createAiImage, deleteAiImage, getAiImagePage, getAiImageTask } from '@/api/ai'
 import { useAuthStore } from '@/store/auth'
 import { useAiNotifyStore, type AiNotifyMessage } from '@/store/aiNotify'
-import type { AiModel, AiImageTask } from '@/types/api'
+import type { AiImageTask } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
+import { usePagedTable } from '@/composables/usePagedTable'
+import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
+import { useAiModelSelect } from '../composables/useAiModelSelect'
 import { useTaskFallback } from '@/composables/useTaskFallback'
 
 const message = useMessage()
@@ -20,8 +23,7 @@ const aiNotifyStore = useAiNotifyStore()
 const isMobile = useIsMobile()
 let disposed = false
 
-const models = ref<AiModel[]>([])
-const modelId = ref<number | null>(null)
+const { models, modelId, modelOptions, loadModels } = useAiModelSelect('IMAGE')
 const prompt = ref('')
 const size = ref('1K')
 const ratio = ref('1:1')
@@ -52,12 +54,7 @@ function openDrawer(row: AiImageTask) {
   drawerOpen.value = true
 }
 
-const modelOptions = computed(() =>
-  models.value.map((m) => ({
-    value: m.id,
-    label: m.providerName ? `${m.model} (${m.providerName})` : m.model,
-  })),
-)
+
 
 const sizeOptions = [
   { value: '1K', label: '1K（约 1024）' },
@@ -119,45 +116,11 @@ const allColumns: DataTableColumns<AiImageTask> = [
   },
 ]
 
-const columns = computed<DataTableColumns<AiImageTask>>(() =>
-  isMobile.value
-    ? allColumns.filter((c) => {
-        const key = (c as { key?: string }).key
-        return key !== 'durationMs'
-      })
-    : allColumns,
-)
+const columns = useResponsiveColumns<AiImageTask>(allColumns, new Set(['durationMs']), isMobile)
 
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => {
-    pagination.page = page
-    loadHistory()
-  },
-  onUpdatePageSize: (size: number) => {
-    pagination.pageSize = size
-    pagination.page = 1
-    loadHistory()
-  },
-})
+const pagination = usePagedTable(loadHistory)
 
-async function loadModels() {
-  try {
-    const result = await getAiModelsByType('IMAGE')
-    if (disposed) return
-    models.value = result
-    if (modelId.value === null && models.value.length > 0) {
-      const def = models.value.find((m) => m.isDefault === 1)
-      modelId.value = def?.id ?? models.value[0].id
-    }
-  } catch {
-    // 错误已由拦截器提示
-  }
-}
+
 
 async function loadHistory() {
   if (disposed) return
@@ -221,17 +184,22 @@ async function handleDelete(taskId: number) {
 
 function onTaskNotify(msg: AiNotifyMessage) {
   if (disposed || msg.type !== 'image') return
+  // 仅响应本页发起的进行中任务：忽略他人/其他标签页任务的完成通知；
+  // SSE 的 taskId 即历史行 taskId（本地 ai_task 主键），据此精确定位，避免并发提交时错开 history[0]
+  if (!generating.value) return
+  if (pendingTaskId.value !== null && msg.taskId !== pendingTaskId.value) return
   generating.value = false
   pendingTaskId.value = null
-  if (msg.status === 'completed') {
-    message.success('图片生成完成')
-    refreshHistory().then(() => {
-      if (!disposed && history.value[0]) openDrawer(history.value[0])
-    })
-  } else {
-    message.error('图片生成失败')
-    refreshHistory()
-  }
+  refreshHistory().then(() => {
+    if (disposed) return
+    const row = history.value.find((h) => h.taskId === msg.taskId)
+    if (msg.status === 'completed') {
+      message.success('图片生成完成')
+      if (row) openDrawer(row)
+    } else {
+      message.error(row?.errorMsg || '图片生成失败')
+    }
+  })
 }
 
 // SSE 断线/通知丢失兜底：轮询直查单任务接口（每次拉服务端最新状态，避免读陈旧历史）
@@ -272,7 +240,7 @@ let offNotify: (() => void) | null = null
 
 onMounted(() => {
   disposed = false
-  loadModels()
+  loadModels(() => disposed)
   loadHistory()
   offNotify = aiNotifyStore.onTaskNotify(onTaskNotify)
 })

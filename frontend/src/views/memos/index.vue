@@ -9,20 +9,23 @@ import {
 import type { DataTableColumns, SelectOption, DropdownOption, FormInst } from 'naive-ui'
 import BrandEmpty from '@/components/BrandEmpty.vue'
 import {
-  getMemosConfig, saveMemosConfig, pullMemos, tagMemos, pushMemosTags,
-  getMemosPage, getMemosStats, getMemosWebhookConfig, saveMemosWebhookSecret,
-  rebuildMemosRag, getMemosRagStatus, getMemosSyncLogPage, getLatestMemosSyncLog,
+  pullMemos, tagMemos, pushMemosTags,
+  getMemosPage, getMemosStats, getLatestMemosSyncLog,
+  rebuildMemosRag, getMemosRagStatus,
   updateMemosNoteContent, getMemosConflicts, resolveMemosConflicts, applyMemosNoteRemote,
 } from '@/api/memos'
 import { getAiModelsByType } from '@/api/ai'
 import type {
-  MemosConfig, MemosNote, MemosStats, MemosSyncLog, AiModel,
+  MemosNote, MemosStats, MemosSyncLog, AiModel,
   MemosConflictResolveItem, MemosResolveDirection,
 } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { usePagedTable } from '@/composables/usePagedTable'
+import SyncLogDrawer from './components/SyncLogDrawer.vue'
+import MemosSettingsDrawer from './components/MemosSettingsDrawer.vue'
+import { formatDuration, relativeTime, syncStatusMeta, syncTriggerLabel } from './memosSyncFormat'
 
 const message = useMessage()
 const isMobile = useIsMobile()
@@ -48,76 +51,6 @@ function hasContentLink(content: string) {
   return /https?:\/\//.test(content)
 }
 
-const config = reactive<MemosConfig & { token: string }>({
-  baseUrl: '',
-  tokenConfigured: false,
-  token: '',
-  promptTemplate: '',
-})
-const configLoading = ref(false)
-
-async function loadConfig() {
-  configLoading.value = true
-  try {
-    const c = await getMemosConfig()
-    config.baseUrl = c.baseUrl
-    config.tokenConfigured = c.tokenConfigured
-    config.promptTemplate = c.promptTemplate
-  } finally {
-    configLoading.value = false
-  }
-}
-
-async function handleSaveConfig() {
-  await saveMemosConfig({
-    baseUrl: config.baseUrl || undefined,
-    token: config.token || undefined,
-    promptTemplate: config.promptTemplate,
-  })
-  message.success('配置已保存')
-  config.token = ''
-  await loadConfig()
-}
-
-// ===== Webhook 配置 =====
-
-const webhookUrl = ref('')
-const webhookSecretConfigured = ref(false)
-const webhookSecret = ref('')
-const webhookSaving = ref(false)
-
-function buildWebhookUrl() {
-  return `${window.location.origin}/memos/webhook`
-}
-
-async function loadWebhookConfig() {
-  webhookUrl.value = buildWebhookUrl()
-  const c = await getMemosWebhookConfig()
-  webhookSecretConfigured.value = c.secretConfigured
-}
-
-async function handleSaveWebhookSecret() {
-  if (!webhookSecret.value.trim()) return
-  webhookSaving.value = true
-  try {
-    await saveMemosWebhookSecret(webhookSecret.value.trim())
-    message.success('Webhook 密钥已保存')
-    webhookSecret.value = ''
-    await loadWebhookConfig()
-  } finally {
-    webhookSaving.value = false
-  }
-}
-
-async function copyWebhookUrl() {
-  try {
-    await navigator.clipboard.writeText(webhookUrl.value)
-    message.success('已复制回调地址')
-  } catch {
-    message.error('复制失败')
-  }
-}
-
 /** 复制笔记 Markdown 原文（表格悬浮图标/移动卡片/详情抽屉三处共用） */
 async function copyMemoContent(content: string) {
   try {
@@ -129,43 +62,16 @@ async function copyMemoContent(content: string) {
 }
 
 // ===== 同步状态（定时/手动「立即同步」记录，保留最近 3 天） =====
+function openSyncLogDrawer() {
+  syncLogDrawerShow.value = true
+}
+
 
 const latestSync = ref<MemosSyncLog | null>(null)
-const syncLogs = ref<MemosSyncLog[]>([])
-const syncLogTotal = ref(0)
-const syncLogLoading = ref(false)
-// 明细须开抽屉看，避免展开表格把笔记列表顶出视口
 const syncLogDrawerShow = ref(false)
-const syncLogQuery = reactive({ pageNum: 1, pageSize: 10 })
-const syncLogPagination = usePagedTable(syncLogQuery, loadSyncLogs, { showSizePicker: false })
 
-const syncStatusMeta: Record<string, { type: 'success' | 'warning' | 'error' | 'default'; label: string }> = {
-  success: { type: 'success', label: '成功' },
-  partial: { type: 'warning', label: '部分失败' },
-  failed: { type: 'error', label: '失败' },
-  skipped: { type: 'default', label: '未配置跳过' },
-}
-const syncTriggerLabel: Record<string, string> = { scheduled: '定时', manual: '手动' }
 
 /** 相对时间（x分钟/小时前），超过 24h 回退完整时间 */
-function relativeTime(input?: string | null) {
-  if (!input) return ''
-  const d = new Date(String(input).replace(' ', 'T'))
-  if (Number.isNaN(d.getTime())) return ''
-  const diff = Date.now() - d.getTime()
-  const min = Math.floor(diff / 60000)
-  if (min < 1) return '刚刚'
-  if (min < 60) return `${min} 分钟前`
-  const h = Math.floor(min / 60)
-  if (h < 24) return `${h} 小时前`
-  return formatTime(input)
-}
-
-function formatDuration(ms: number | null) {
-  if (ms == null) return '-'
-  return ms >= 1000 ? `${(ms / 1000).toFixed(1)}s` : `${ms}ms`
-}
-
 async function loadLatestSync() {
   try {
     latestSync.value = await getLatestMemosSyncLog()
@@ -173,54 +79,6 @@ async function loadLatestSync() {
     // 错误已由拦截器提示
   }
 }
-
-async function loadSyncLogs() {
-  syncLogLoading.value = true
-  try {
-    const r = await getMemosSyncLogPage(syncLogQuery)
-    syncLogs.value = r.records
-    syncLogTotal.value = r.total
-    syncLogPagination.itemCount = r.total
-  } finally {
-    syncLogLoading.value = false
-  }
-}
-
-function openSyncLogDrawer() {
-  syncLogDrawerShow.value = true
-  loadSyncLogs()
-}
-
-async function loadSyncStatus() {
-  await Promise.all([
-    loadLatestSync(),
-    loadSyncLogs(),
-  ])
-}
-
-const syncLogColumns: DataTableColumns<MemosSyncLog> = [
-  { title: '时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
-  {
-    title: '触发', key: 'triggerType', width: 70,
-    render: (row) => syncTriggerLabel[row.triggerType] ?? row.triggerType,
-  },
-  {
-    title: '状态', key: 'status', width: 100,
-    render: (row) => {
-      const meta = syncStatusMeta[row.status] ?? { type: 'default' as const, label: row.status }
-      return h(NTag, { size: 'small', type: meta.type }, { default: () => meta.label })
-    },
-  },
-  { title: '新增', key: 'created', width: 55 },
-  { title: '更新', key: 'updated', width: 55 },
-  { title: '标记删除', key: 'markedDeleted', width: 70 },
-  { title: '失败', key: 'errors', width: 55 },
-  { title: '耗时', key: 'durationMs', width: 80, render: (row) => formatDuration(row.durationMs) },
-  {
-    title: '详情', key: 'errorMessage', minWidth: 140, ellipsis: { tooltip: true },
-    render: (row) => row.errorMessage || '-',
-  },
-]
 
 // ===== 动作按钮 =====
 
@@ -253,7 +111,7 @@ async function handlePull() {
     } else {
       message.success(`${base}，失败 ${r.errors}`)
     }
-    await Promise.all([loadData(), loadStats(), loadLatestSync(), loadSyncLogs()])
+    await Promise.all([loadData(), loadStats(), loadLatestSync()])
     // 有冲突 → 弹出裁决弹窗，逐条/批量选方向后执行
     if (r.conflicts > 0) {
       await openConflictModal()
@@ -610,7 +468,7 @@ function toggleCheck(id: number, checked: boolean) {
   }
 }
 
-const pagination = usePagedTable(query, loadData)
+const pagination = usePagedTable(loadData, { query })
 
 async function loadData() {
   loading.value = true
@@ -680,13 +538,11 @@ async function saveEdit() {
 }
 
 onMounted(() => {
-  loadConfig()
   loadData()
   loadStats()
   loadTextModels()
-  loadWebhookConfig()
   loadRagStatus()
-  loadSyncStatus()
+  loadLatestSync()
   startWebhookPolling()
 })
 
@@ -769,7 +625,6 @@ onBeforeUnmount(() => {
       <NCard title="同步状态" size="small" class="sync-card">
         <template #header-extra>
           <NSpace :size="8" align="center">
-            <span v-if="syncLogTotal" class="sync-log-count">近 3 天记录 {{ syncLogTotal }} 条</span>
             <NButton size="tiny" quaternary @click="openSyncLogDrawer">查看记录</NButton>
           </NSpace>
         </template>
@@ -874,64 +729,11 @@ onBeforeUnmount(() => {
   </div>
 
     <!-- 同步状态记录抽屉：明细独立展示，不挤占笔记列表 -->
-    <NDrawer v-model:show="syncLogDrawerShow" :width="drawerWidth">
-      <NDrawerContent title="同步状态记录（最近 3 天）" :native-scrollbar="false" closable>
-        <NAlert type="info" :bordered="false" class="sync-log-hint">
-          定时任务每 4 小时整点触发；手动「立即同步」同样记录。共 <b>{{ syncLogTotal }}</b> 条（3 天前自动清理）。
-        </NAlert>
-        <NDataTable :columns="syncLogColumns" :data="syncLogs" :loading="syncLogLoading" :pagination="syncLogPagination"
-          size="small" :scroll-x="760" striped />
-      </NDrawerContent>
-    </NDrawer>
+    <!-- 同步日志抽屉：状态自持，打开即拉取 -->
+    <SyncLogDrawer v-model:show="syncLogDrawerShow" :width="drawerWidth" />
 
     <!-- 设置抽屉：同步配置 + Webhook 配置（低频，收进弹层） -->
-    <NDrawer v-model:show="settingShow" :width="drawerWidth">
-      <NDrawerContent title="Memos 设置" :native-scrollbar="false" closable>
-        <NSpace vertical :size="16">
-          <NCard title="同步配置" size="small">
-            <NForm label-placement="left" :label-width="90" :show-feedback="false">
-              <NFormItem label="域名">
-                <NInput v-model:value="config.baseUrl" placeholder="https://memo.booksy.cf" :disabled="configLoading" />
-              </NFormItem>
-              <NFormItem label="Token">
-                <NInput v-model:value="config.token" type="password" show-password-on="click"
-                  :placeholder="config.tokenConfigured ? '已配置（留空不修改）' : '请输入 Memos API Token'" :disabled="configLoading" />
-              </NFormItem>
-              <NFormItem label="打标提示词">
-                <NInput v-model:value="config.promptTemplate" type="textarea" :rows="4"
-                  placeholder="支持 \{\{content\}\} 占位符替换笔记内容" :disabled="configLoading" />
-              </NFormItem>
-              <NFormItem label=" ">
-                <NButton type="primary" :loading="configLoading" @click="handleSaveConfig">保存配置</NButton>
-              </NFormItem>
-            </NForm>
-          </NCard>
-
-          <NCard title="Webhook 实时同步" size="small">
-            <NForm label-placement="left" :label-width="90" :show-feedback="false">
-              <NFormItem label="回调地址">
-                <NSpace :size="8" style="width: 100%">
-                  <NInput :value="webhookUrl" readonly></NInput>
-                  <NButton size="small" :disabled="!webhookUrl" @click="copyWebhookUrl">复制</NButton>
-                </NSpace>
-              </NFormItem>
-              <NFormItem label="签名密钥">
-                <NInput v-model:value="webhookSecret" type="password" show-password-on="click"
-                  :placeholder="webhookSecretConfigured ? '已配置（留空不修改）' : '请输入 webhook 签名密钥'" />
-              </NFormItem>
-              <NFormItem label=" ">
-                <NButton type="primary" :loading="webhookSaving" :disabled="!webhookSecret.trim()"
-                  @click="handleSaveWebhookSecret">保存密钥</NButton>
-              </NFormItem>
-            </NForm>
-            <NAlert type="info" :bordered="false">
-              在 Memos 设置 → 我的 Webhooks 中新建回调：URL 填上面的回调地址，创建后复制签名密钥（whsec_ 开头）填到这里保存。
-              此后 Memos 创建/更新/删除笔记时实时推送到本地，与「立即同步」并行、互不影响。
-            </NAlert>
-          </NCard>
-        </NSpace>
-      </NDrawerContent>
-    </NDrawer>
+    <MemosSettingsDrawer v-model:show="settingShow" :width="drawerWidth" />
 
     <!-- AI 打标签弹窗：勾选笔记后点工具条按钮弹出 -->
     <NModal v-model:show="tagShow" preset="card" title="AI 打标签" :style="{ width: 'var(--modal-sm)', maxWidth: '90vw' }">
@@ -1120,14 +922,7 @@ onBeforeUnmount(() => {
   color: var(--c-text-3);
 }
 
-.sync-log-count {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
 
-.sync-log-hint {
-  margin-bottom: 12px;
-}
 
 .muted {
   color: var(--c-text-3);

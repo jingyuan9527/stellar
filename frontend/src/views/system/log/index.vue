@@ -81,7 +81,7 @@ const allColumns: DataTableColumns<SysLog> = [
 
 const columns = useResponsiveColumns(allColumns, new Set(['id', 'requestMethod', 'ip', 'duration']), isMobile)
 
-const pagination = usePagedTable(query, loadData)
+const pagination = usePagedTable(loadData, { query })
 
 /** -1 为「全部」哨兵值，提交时转回 null */
 function buildQuery(): SysLogQuery {

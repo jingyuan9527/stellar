@@ -138,7 +138,7 @@ const allColumns: DataTableColumns<SysFile> = [
 
 const columns = useResponsiveColumns<SysFile>(allColumns, new Set(['id', 'uploaderName']), isMobile)
 
-const pagination = usePagedTable(query, loadData)
+const pagination = usePagedTable(loadData, { query })
 
 async function loadData() {
   loading.value = true
