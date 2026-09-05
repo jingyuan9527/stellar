@@ -116,6 +116,8 @@
 |---|---|---|
 | `useProfileLinks()` | `composables/` | 社交链接解析（home/about/footer 共用） |
 | `useResponsiveColumns()` | `composables/` | 表格移动端列裁剪 |
+| `usePagedTable()` | `composables/` | 远端分页表格 pagination+query 联动（file/log/memos 共用） |
+| `useBookmarkFavicon()` | `utils/` | 书签 favicon 多源降级（管理/公开/密藏共用） |
 | `HeroSection.vue` | `components/` | 双光斑 Hero（home 全尺寸 / about inner+`#body` 插槽） |
 | `AppFooter.vue` | `components/` | 全站页脚（挂载于 BasicLayout 游客分支，页面内禁写 footer） |
 | `PageHeader.vue` | `components/` | 区块标题（品牌方块标记 + pill）；页面内小节用全局 `.section-title`（同语言基础版，见 `global.css`） |

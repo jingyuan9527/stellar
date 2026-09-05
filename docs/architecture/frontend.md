@@ -2,7 +2,7 @@
 
 > UI/编码规范详见 [`guide/frontend-standards.md`](../guide/frontend-standards.md)（Token、三态、表单校验、响应式双断点、复用抽象）。本页只记架构事实。
 
-- Dev proxy：Vite `/api` → `:8080`，axios `baseURL=/api`
+- Dev proxy：Vite `/api`、`/file`、`/memos/webhook`（dev 补齐 webhook 回调地址，生产走 nginx）→ `:8080`，axios `baseURL=/api`
 - Messages：组件外 `window.$message/$dialog`（`utils/discrete.ts`），组件内 `useMessage()`；错误统一 axios 拦截器处理（页面仍需 StateError 三态占位）
 - 主题：`store/theme.ts` 单一来源；NaiveUI 覆盖统一 `utils/themeOverrides.ts`（App.vue 与 discrete 共用）；默认主色 `#3b82f6`（蓝紫，Bento 基调，可切换）
 - 全局视觉基调：Bento Grid（见 `guide/frontend-standards.md` §0 与 `frontend/DESIGN_SYSTEM.md` §9）；Bento 全翻译进 token（`tokens.css` 中 `--c-grad-*`、`--sh-hover`、`--r-xl/2xl`）与 `styles/global.css` 工具类（`.bento-grid/.bento-card/.bento-card-grad/.bento-icon`）
