@@ -77,14 +77,6 @@ public class WeeklyReportService {
     }
 
     /** 我的周报详情（仅本人可见）。 */
-    public WeeklyReport detail(Long userId, Long id) {
-        WeeklyReport report = reportMapper.selectById(id);
-        if (report == null || !report.getUserId().equals(userId)) {
-            throw new BusinessException("周报不存在");
-        }
-        return report;
-    }
-
     /**
      * 定时入口：给本周所有有速记的用户各生成一份周报。返回成功份数。
      * <p>weekly.report.enabled=false 时直接跳过（手动触发生成不受此开关限制）。

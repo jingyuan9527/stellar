@@ -103,15 +103,9 @@ public class AiTaskService {
         aiTaskMapper.deleteById(id);
     }
 
-    /** 任务总量/成功数/耗时聚合（SQL 下推），供仪表盘。 */
-    public Map<String, Object> taskStatTotals(String taskType, String successStatus) {
-        return aiTaskMapper.selectTaskStatTotals(taskType, successStatus);
-    }
-
-    /** 今/本周/上周期数量聚合（SQL 下推），供仪表盘。 */
-    public Map<String, Object> taskStatRecent(String taskType, LocalDateTime todayStart,
-                                              LocalDateTime weekStart, LocalDateTime prevWeekStart) {
-        return aiTaskMapper.selectTaskStatRecent(taskType, todayStart, weekStart, prevWeekStart);
+    /** 任务总量/今日/成功数/耗时聚合（SQL 下推），供仪表盘。 */
+    public Map<String, Object> taskStatTotals(String taskType, String successStatus, LocalDateTime todayStart) {
+        return aiTaskMapper.selectTaskStatTotals(taskType, successStatus, todayStart);
     }
 
     /** TTS 总量/今日/总大小聚合（SQL 下推），供仪表盘。 */

@@ -33,63 +33,6 @@ export function parseCopyResult(text: string): ParsedCopy | null {
   }
 }
 
-export async function streamChat(
-  config: ApiConfig,
-  prompt: string,
-  onDelta: (full: string) => void,
-  signal: AbortSignal,
-): Promise<string> {
-  const endpoint = config.endpoint.replace(/\/+$/, '')
-  const res = await fetch(`${endpoint}/v1/chat/completions`, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${config.apiKey}`,
-    },
-    body: JSON.stringify({
-      model: config.model,
-      messages: [{ role: 'user', content: prompt }],
-      stream: true,
-    }),
-    signal,
-  })
-
-  if (!res.ok) {
-    throw new Error(`HTTP ${res.status}`)
-  }
-
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
-  let full = ''
-  let buf = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
-    const lines = buf.split('\n')
-    buf = lines.pop()!
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith('data:')) continue
-      const data = trimmed.slice(5).trim()
-      if (data === '[DONE]') return full
-      try {
-        const json = JSON.parse(data)
-        const delta: string = json.choices?.[0]?.delta?.content ?? ''
-        if (delta) {
-          full += delta
-          onDelta(full)
-        }
-      } catch {
-        // ignore malformed chunks
-      }
-    }
-  }
-
-  return full
-}
-
 export async function fetchModels(
   config: Pick<ApiConfig, 'endpoint' | 'apiKey'>,
 ): Promise<string[]> {

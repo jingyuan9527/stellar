@@ -20,7 +20,7 @@ import static org.mockito.Mockito.*;
 
 /**
  * {@link DashboardService} 单测：各模块统计聚合 + 异常分支吞掉独立降级。
- * <p>任务/TTS 统计走 {@link AiTaskService} 聚合方法（taskStatTotals/taskStatRecent/ttsStat），
+ * <p>任务/TTS 统计走 {@link AiTaskService} 聚合方法（taskStatTotals/ttsStat），
  * 文件统计走 {@link FileService#listStatFields()}。聚合 SQL 本身由 DB 层保证，此处验证聚合结果正确映射到 VO。
  */
 @ExtendWith(MockitoExtension.class)
@@ -33,12 +33,8 @@ class DashboardServiceTest {
     @Mock
     FileService fileService;
 
-    private Map<String, Object> taskTotals(long total, long success, long durationSum, long durationCount) {
-        return Map.of("total", total, "success", success, "duration_sum", durationSum, "duration_count", durationCount);
-    }
-
-    private Map<String, Object> taskRecent(long today, long week, long prev) {
-        return Map.of("today", today, "week_total", week, "prev_week_total", prev);
+    private Map<String, Object> taskTotals(long today, long total, long success, long durationSum, long durationCount) {
+        return Map.of("today", today, "total", total, "success", success, "duration_sum", durationSum, "duration_count", durationCount);
     }
 
     private Map<String, Object> ttsStat(long total, long today, long size) {
@@ -47,8 +43,7 @@ class DashboardServiceTest {
 
     /** 默认空聚合：任务/TTS 全部为 0。lenient：部分测试会覆盖其中个别 stub，未覆盖时按默认生效。 */
     private void stubEmptyTaskAggregates() {
-        lenient().when(aiTaskService.taskStatTotals(anyString(), anyString())).thenReturn(taskTotals(0, 0, 0, 0));
-        lenient().when(aiTaskService.taskStatRecent(anyString(), any(), any(), any())).thenReturn(taskRecent(0, 0, 0));
+        lenient().when(aiTaskService.taskStatTotals(anyString(), anyString(), any())).thenReturn(taskTotals(0, 0, 0, 0, 0));
         lenient().when(aiTaskService.ttsStat(any())).thenReturn(ttsStat(0, 0, 0));
         lenient().when(fileService.listStatFields()).thenReturn(List.of());
     }
@@ -58,12 +53,9 @@ class DashboardServiceTest {
         DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
-        when(aiTaskService.taskStatTotals("text", "success")).thenReturn(taskTotals(2, 1, 100, 1));
-        when(aiTaskService.taskStatRecent(eq("text"), any(), any(), any())).thenReturn(taskRecent(1, 2, 0));
-        when(aiTaskService.taskStatTotals("image", "completed")).thenReturn(taskTotals(1, 1, 500, 1));
-        when(aiTaskService.taskStatRecent(eq("image"), any(), any(), any())).thenReturn(taskRecent(1, 1, 0));
-        when(aiTaskService.taskStatTotals("video", "completed")).thenReturn(taskTotals(1, 1, 1000, 1));
-        when(aiTaskService.taskStatRecent(eq("video"), any(), any(), any())).thenReturn(taskRecent(1, 1, 0));
+        when(aiTaskService.taskStatTotals(eq("text"), eq("success"), any())).thenReturn(taskTotals(1, 2, 1, 100, 1));
+        when(aiTaskService.taskStatTotals(eq("image"), eq("completed"), any())).thenReturn(taskTotals(1, 1, 1, 500, 1));
+        when(aiTaskService.taskStatTotals(eq("video"), eq("completed"), any())).thenReturn(taskTotals(1, 1, 1, 1000, 1));
         when(aiTaskService.ttsStat(any())).thenReturn(ttsStat(1, 1, 0));
 
         DashboardStatsVO vo = service.stats();
@@ -71,31 +63,14 @@ class DashboardServiceTest {
         assertNotNull(vo.getAiUsage());
         // text: 2 条终态（generating 已被 SQL 排除），1 成功
         assertEquals(2, vo.getTextGen().getTotal());
+        assertEquals(1, vo.getTextGen().getToday());
         assertEquals(1, vo.getTextGen().getSuccessCount());
         assertEquals(50.0, vo.getTextGen().getSuccessRate());
         assertEquals(100, vo.getTextGen().getAvgDuration());
-        // 近 7 日 2 条（今天 + 前天），无前 7 日
-        assertEquals(2, vo.getTextGen().getWeekTotal());
-        assertEquals(0, vo.getTextGen().getPrevWeekTotal());
         assertEquals(1, vo.getImageTask().getSuccessCount());
-        assertEquals(1, vo.getImageTask().getWeekTotal());
         assertEquals(1, vo.getVideoTask().getSuccessCount());
         assertNotNull(vo.getFile());
         assertNotNull(vo.getTts());
-    }
-
-    @Test
-    void buildTaskStat_本周与上周边界() {
-        DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
-        when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
-        stubEmptyTaskAggregates();
-        when(aiTaskService.taskStatTotals("text", "success")).thenReturn(taskTotals(4, 4, 0, 0));
-        when(aiTaskService.taskStatRecent(eq("text"), any(), any(), any())).thenReturn(taskRecent(1, 2, 2));
-
-        DashboardStatsVO vo = service.stats();
-
-        assertEquals(2, vo.getTextGen().getWeekTotal());
-        assertEquals(2, vo.getTextGen().getPrevWeekTotal());
     }
 
     @Test
@@ -129,7 +104,7 @@ class DashboardServiceTest {
     void stats_单模块异常_独立降级其余继续() {
         DashboardService service = new DashboardService(aiUsageService, aiTaskService, fileService);
         when(aiUsageService.stats()).thenThrow(new RuntimeException("usage down"));
-        when(aiTaskService.taskStatTotals(anyString(), anyString())).thenThrow(new RuntimeException("task down"));
+        when(aiTaskService.taskStatTotals(anyString(), anyString(), any())).thenThrow(new RuntimeException("task down"));
         when(aiTaskService.ttsStat(any())).thenThrow(new RuntimeException("task down"));
         when(fileService.listStatFields()).thenReturn(List.of());
 
@@ -149,8 +124,7 @@ class DashboardServiceTest {
         when(aiUsageService.stats()).thenReturn(new AiUsageStatsVO());
         stubEmptyTaskAggregates();
         // 全部为 generating：SQL 聚合排除后 total=0
-        when(aiTaskService.taskStatTotals("text", "success")).thenReturn(taskTotals(0, 0, 0, 0));
-        when(aiTaskService.taskStatRecent(eq("text"), any(), any(), any())).thenReturn(taskRecent(0, 0, 0));
+        when(aiTaskService.taskStatTotals(eq("text"), eq("success"), any())).thenReturn(taskTotals(0, 0, 0, 0, 0));
 
         DashboardStatsVO vo = service.stats();
 

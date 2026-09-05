@@ -382,47 +382,6 @@ COMMENT ON COLUMN sys_ai_model.update_time IS '更新时间';
 CREATE INDEX IF NOT EXISTS idx_sys_ai_model_provider ON sys_ai_model (provider_id);
 CREATE INDEX IF NOT EXISTS idx_sys_ai_model_type_default ON sys_ai_model (model_type, is_default);
 
--- 字典类型表（管理枚举值集合，如 model_type 的可选值）
-CREATE TABLE IF NOT EXISTS sys_dict_type (
-    id           BIGSERIAL PRIMARY KEY,
-    dict_code    VARCHAR(64) NOT NULL UNIQUE,
-    dict_name    VARCHAR(100) NOT NULL,
-    enabled      SMALLINT NOT NULL DEFAULT 1,
-    sort_order   INT NOT NULL DEFAULT 0,
-    create_time  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    update_time  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-COMMENT ON TABLE  sys_dict_type IS '字典类型表(管理枚举值集合)';
-COMMENT ON COLUMN sys_dict_type.id IS '主键';
-COMMENT ON COLUMN sys_dict_type.dict_code IS '字典编码(唯一,如 model_type)';
-COMMENT ON COLUMN sys_dict_type.dict_name IS '字典中文名';
-COMMENT ON COLUMN sys_dict_type.enabled IS '是否启用: 0禁用 1启用';
-COMMENT ON COLUMN sys_dict_type.sort_order IS '排序';
-COMMENT ON COLUMN sys_dict_type.create_time IS '创建时间';
-COMMENT ON COLUMN sys_dict_type.update_time IS '更新时间';
-
--- 字典数据表（某字典类型下的具体可选值）
-CREATE TABLE IF NOT EXISTS sys_dict_data (
-    id           BIGSERIAL PRIMARY KEY,
-    dict_code    VARCHAR(64) NOT NULL,
-    value        VARCHAR(64) NOT NULL,
-    label        VARCHAR(100) NOT NULL,
-    sort_order   INT NOT NULL DEFAULT 0,
-    enabled      SMALLINT NOT NULL DEFAULT 1,
-    create_time  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-    update_time  TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-);
-COMMENT ON TABLE  sys_dict_data IS '字典数据表(某字典类型下的可选值)';
-COMMENT ON COLUMN sys_dict_data.id IS '主键';
-COMMENT ON COLUMN sys_dict_data.dict_code IS '所属字典编码(引用 sys_dict_type.dict_code)';
-COMMENT ON COLUMN sys_dict_data.value IS '字典值(如 TEXT/IMAGE)';
-COMMENT ON COLUMN sys_dict_data.label IS '显示标签(如 文本对话/图片生成)';
-COMMENT ON COLUMN sys_dict_data.sort_order IS '排序';
-COMMENT ON COLUMN sys_dict_data.enabled IS '是否启用: 0禁用 1启用';
-COMMENT ON COLUMN sys_dict_data.create_time IS '创建时间';
-COMMENT ON COLUMN sys_dict_data.update_time IS '更新时间';
-CREATE INDEX IF NOT EXISTS idx_sys_dict_data_code ON sys_dict_data (dict_code, enabled, sort_order);
-
 -- 系统设置表（全局开关/单值配置，如 conch_ai_enabled）
 CREATE TABLE IF NOT EXISTS sys_setting (
     id            BIGSERIAL PRIMARY KEY,
@@ -439,27 +398,6 @@ COMMENT ON COLUMN sys_setting.setting_value IS '设置值';
 COMMENT ON COLUMN sys_setting.description IS '说明';
 COMMENT ON COLUMN sys_setting.create_time IS '创建时间';
 COMMENT ON COLUMN sys_setting.update_time IS '更新时间';
-
--- 字典种子：model_type（AI 模型类型，预留多种）
-INSERT INTO sys_dict_type (dict_code, dict_name, enabled, sort_order)
-SELECT 'model_type', 'AI模型类型', 1, 0
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_type WHERE dict_code = 'model_type');
-
-INSERT INTO sys_dict_data (dict_code, value, label, sort_order, enabled)
-SELECT 'model_type', 'TEXT', '文本对话', 1, 1
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_code = 'model_type' AND value = 'TEXT');
-INSERT INTO sys_dict_data (dict_code, value, label, sort_order, enabled)
-SELECT 'model_type', 'IMAGE', '图片生成', 2, 1
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_code = 'model_type' AND value = 'IMAGE');
-INSERT INTO sys_dict_data (dict_code, value, label, sort_order, enabled)
-SELECT 'model_type', 'AUDIO', '语音合成', 3, 1
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_code = 'model_type' AND value = 'AUDIO');
-INSERT INTO sys_dict_data (dict_code, value, label, sort_order, enabled)
-SELECT 'model_type', 'EMBEDDING', '向量嵌入', 4, 1
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_code = 'model_type' AND value = 'EMBEDDING');
-INSERT INTO sys_dict_data (dict_code, value, label, sort_order, enabled)
-SELECT 'model_type', 'VIDEO', '视频生成', 5, 1
-WHERE NOT EXISTS (SELECT 1 FROM sys_dict_data WHERE dict_code = 'model_type' AND value = 'VIDEO');
 
 -- 迁移：sys_ai_config id=1 的单条配置 → 一条 sys_ai_provider + 一条 TEXT 默认模型；
 -- conch_ai_enabled → sys_setting。幂等（目标表已有数据则跳过）。

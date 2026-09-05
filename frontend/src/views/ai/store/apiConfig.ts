@@ -24,10 +24,6 @@ export const useApiConfigStore = defineStore('video-api', () => {
     state.value = { ...state.value, ...patch }
   }
 
-  function reset() {
-    state.value = { ...defaults }
-  }
-
   function persist() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(state.value))
   }
@@ -38,5 +34,5 @@ export const useApiConfigStore = defineStore('video-api', () => {
 
   watch(state, persist, { deep: true })
 
-  return { state, update, reset, rehydrate }
+  return { state, update, rehydrate }
 })

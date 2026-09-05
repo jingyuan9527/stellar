@@ -1,5 +1,4 @@
 export type Ratio = 'landscape' | 'landscape32' | 'portrait'
-export type Platform = 'bilibili' | 'douyin' | 'xiaohongshu' | 'custom'
 export type TemplateId = 'center' | 'top-left' | 'bottom-impact'
 
 export interface Gradient {
@@ -72,29 +71,6 @@ export interface CoverState {
   badgeColor: string
   backgroundImage: string
   backgroundOverride: string
-}
-
-export interface ApiConfig {
-  endpoint: string
-  apiKey: string
-  model: string
-}
-
-export interface PromptTemplate {
-  id: string
-  name: string
-  platform: Platform
-  prompt: string
-  builtIn: boolean
-  updatedAt: number
-}
-
-export interface CopyResult {
-  id: string
-  topic: string
-  templateId: string
-  result: { titles: string[]; description: string; tags: string[] }
-  generatedAt: number
 }
 
 export interface CoverDraft {

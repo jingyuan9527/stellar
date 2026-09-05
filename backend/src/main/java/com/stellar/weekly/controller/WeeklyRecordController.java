@@ -1,7 +1,6 @@
 package com.stellar.weekly.controller;
 
 import cn.dev33.satoken.stp.StpUtil;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.common.Result;
 import com.stellar.weekly.dto.WeeklyRecordDTO;
 import com.stellar.weekly.entity.WeeklyRecord;
@@ -36,13 +35,6 @@ public class WeeklyRecordController {
     @GetMapping("/records/current")
     public Result<List<WeeklyRecord>> current() {
         return Result.success(service.currentWeek(userId()));
-    }
-
-    @GetMapping("/records/page")
-    public Result<Page<WeeklyRecord>> page(
-            @RequestParam(defaultValue = "1") int pageNum,
-            @RequestParam(defaultValue = "10") int pageSize) {
-        return Result.success(service.page(userId(), pageNum, pageSize));
     }
 
     @DeleteMapping("/records/{id}")

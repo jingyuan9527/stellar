@@ -59,10 +59,6 @@ export function getWeeklyReportPage(params: { pageNum: number; pageSize: number 
   })
 }
 
-export function getWeeklyReport(id: number) {
-  return request<WeeklyReportVO>({ url: `/weekly/reports/${id}`, method: 'get' })
-}
-
 /** 手动立即生成本周周报（后端异步执行，完成后经 SSE 推送通知） */
 export function generateWeeklyReport() {
   return request<void>({ url: '/weekly/reports/generate', method: 'post' })

@@ -27,11 +27,6 @@ public class WeeklyReportController {
         return Result.success(service.page(userId(), pageNum, pageSize));
     }
 
-    @GetMapping("/{id}")
-    public Result<WeeklyReport> detail(@PathVariable Long id) {
-        return Result.success(service.detail(userId(), id));
-    }
-
     /** 手动立即生成本周周报（异步执行，完成后经 SSE 推送通知）。 */
     @PostMapping("/generate")
     public Result<Void> generate() {

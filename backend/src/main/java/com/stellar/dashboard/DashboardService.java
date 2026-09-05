@@ -62,31 +62,23 @@ public class DashboardService {
 
     private DashboardStatsVO.TaskStat buildTaskStatByType(String taskType, String successStatus) {
         LocalDateTime todayStart = LocalDate.now().atStartOfDay();
-        LocalDateTime weekStart = LocalDate.now().minusDays(6).atStartOfDay();
-        LocalDateTime prevWeekStart = LocalDate.now().minusDays(13).atStartOfDay();
         // 聚合下推 SQL，避免全表拉进 JVM（ai_task 随调用量无限增长）
-        Map<String, Object> totals = aiTaskService.taskStatTotals(taskType, successStatus);
-        Map<String, Object> recent = aiTaskService.taskStatRecent(taskType, todayStart, weekStart, prevWeekStart);
+        Map<String, Object> totals = aiTaskService.taskStatTotals(taskType, successStatus, todayStart);
         return buildTaskStat(toLong(totals.get("total")),
-                toLong(recent.get("today")),
+                toLong(totals.get("today")),
                 toLong(totals.get("success")),
                 toLong(totals.get("duration_sum")),
-                toLong(totals.get("duration_count")),
-                toLong(recent.get("week_total")),
-                toLong(recent.get("prev_week_total")));
+                toLong(totals.get("duration_count")));
     }
 
     private DashboardStatsVO.TaskStat buildTaskStat(long total, long today, long success,
-                                                    long durationSum, long durationCount,
-                                                    long weekTotal, long prevWeekTotal) {
+                                                    long durationSum, long durationCount) {
         DashboardStatsVO.TaskStat s = new DashboardStatsVO.TaskStat();
         s.setTotal(total);
         s.setToday(today);
         s.setSuccessCount(success);
         s.setSuccessRate(total > 0 ? Math.round(((double) success / total) * 1000) / 10.0 : 0);
         s.setAvgDuration(durationCount > 0 ? durationSum / durationCount : 0);
-        s.setWeekTotal(weekTotal);
-        s.setPrevWeekTotal(prevWeekTotal);
         return s;
     }
 
@@ -97,9 +89,9 @@ public class DashboardService {
         long todayUpload = 0;
         long totalSize = 0;
         Map<String, long[]> typeMap = new LinkedHashMap<>();
-        long[] imageArr = typeMap.computeIfAbsent("image", k -> new long[]{0, 0});
-        long[] audioArr = typeMap.computeIfAbsent("audio", k -> new long[]{0, 0});
-        long[] otherArr = typeMap.computeIfAbsent("other", k -> new long[]{0, 0});
+        long[] imageArr = typeMap.computeIfAbsent("image", k -> new long[]{0});
+        long[] audioArr = typeMap.computeIfAbsent("audio", k -> new long[]{0});
+        long[] otherArr = typeMap.computeIfAbsent("other", k -> new long[]{0});
         for (SysFile f : files) {
             long size = f.getSize() == null ? 0 : f.getSize();
             totalSize += size;
@@ -114,7 +106,6 @@ public class DashboardService {
                 arr = otherArr;
             }
             arr[0]++;
-            arr[1] += size;
         }
         DashboardStatsVO.FileStat stat = new DashboardStatsVO.FileStat();
         stat.setTotal(total);
@@ -126,7 +117,6 @@ public class DashboardService {
             DashboardStatsVO.FileTypeStat t = new DashboardStatsVO.FileTypeStat();
             t.setType(type);
             t.setCount(arr[0]);
-            t.setSize(arr[1]);
             byType.add(t);
         });
         stat.setByType(byType);

@@ -1,7 +1,6 @@
 package com.stellar.weekly.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.common.BusinessException;
 import com.stellar.weekly.entity.WeeklyRecord;
 import com.stellar.weekly.entity.WeeklyReport;
@@ -50,14 +49,6 @@ public class WeeklyRecordService {
                 .ge(WeeklyRecord::getRecordDate, WeekKeys.weekStart(LocalDate.now()))
                 .orderByAsc(WeeklyRecord::getRecordDate)
                 .orderByAsc(WeeklyRecord::getCreateTime));
-    }
-
-    public Page<WeeklyRecord> page(Long userId, int pageNum, int pageSize) {
-        return recordMapper.selectPage(new Page<>(pageNum, pageSize),
-                new LambdaQueryWrapper<WeeklyRecord>()
-                        .eq(WeeklyRecord::getUserId, userId)
-                        .orderByDesc(WeeklyRecord::getRecordDate)
-                        .orderByDesc(WeeklyRecord::getCreateTime));
     }
 
     public void delete(Long userId, Long id) {
