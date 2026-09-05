@@ -127,6 +127,11 @@ export function setSetting(key: string, value: string) {
   return request<void>({ url: `/setting/${key}`, method: 'put', params: { value } })
 }
 
+/** 测试钉钉通知连通性：用表单当前值真实推送一条测试消息，不落库 */
+export function testDingTalkNotify(data: { webhook: string; secret: string }) {
+  return request<void>({ url: '/setting/notify/dingtalk/test', method: 'post', data })
+}
+
 // ===== AI 模板 =====
 
 export function getAiTemplatePage(params: AiTemplateQuery) {

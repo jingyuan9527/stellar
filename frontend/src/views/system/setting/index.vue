@@ -4,7 +4,7 @@ import {
   NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace, NSwitch, NGrid, NGridItem, useMessage,
 } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
-import { getSetting, setSetting, getAiModelsByType } from '@/api/ai'
+import { getSetting, setSetting, getAiModelsByType, testDingTalkNotify } from '@/api/ai'
 import type { AiModel } from '@/types/api'
 import {
   getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkPassword,
@@ -160,6 +160,7 @@ const dingForm = reactive({
   secret: '',
 })
 const dingSaving = ref(false)
+const dingTesting = ref(false)
 
 async function loadDing() {
   try {
@@ -173,6 +174,22 @@ async function loadDing() {
     dingForm.secret = s ?? ''
   } catch {
     // 读取失败沿用默认值
+  }
+}
+
+async function testDing() {
+  if (!dingForm.webhook.trim()) {
+    message.warning('请先填写 Webhook 地址')
+    return
+  }
+  dingTesting.value = true
+  try {
+    await testDingTalkNotify({ webhook: dingForm.webhook, secret: dingForm.secret })
+    message.success('连接成功，请在钉钉群内查收测试消息')
+  } catch {
+    // 错误详情（errcode/errmsg）已由拦截器提示
+  } finally {
+    dingTesting.value = false
   }
 }
 
@@ -291,11 +308,12 @@ onMounted(async () => {
             </NFormItem>
             <NFormItem :label="''">
               <NSpace>
+                <NButton :loading="dingTesting" @click="testDing">测试连通</NButton>
                 <NButton type="primary" :loading="dingSaving" @click="saveDing">保存</NButton>
               </NSpace>
             </NFormItem>
           </NForm>
-          <div class="hint">启用后，备忘同步完成 / 商城订单交付与核销 / AI 图片视频生成完成时将推送至钉钉机器人。未启用或地址为空时不推送。</div>
+          <div class="hint">启用后，备忘同步完成 / 商城订单交付与核销 / AI 图片视频生成完成时将推送至钉钉机器人。未启用或地址为空时不推送。「测试连通」用当前填写的配置真实发送一条测试消息到钉钉群，未保存也可测试。</div>
         </NCard>
       </NGridItem>
 

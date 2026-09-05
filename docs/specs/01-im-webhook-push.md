@@ -31,7 +31,7 @@
 | `memos/service/MemosService.java` | 同步完成（:310 附近）追加通知（打标完成另接 AI 标签落库处） |
 | `shop/service/ShopOrderService.java` | mark-paid 交付完成后通知 |
 | `shop/service/ShopConsumeService.java` | 核销登记完成后通知 |
-| 前端系统设置页 | 新增「通知推送 / 钉钉」分组（webhook/secret/启用开关） |
+| 前端系统设置页 | 新增「通知推送 / 钉钉」分组（webhook/secret/启用开关）+「测试连通」按钮 |
 
 ## 实现步骤
 1. `OutboundNotifier` 接口 + `DingTalkNotifier`（含加签、出站、失败降级、enabled 短路）。
@@ -42,6 +42,7 @@
 ## 测试
 - 单元：钉钉加签算法正确性（mock webhook 验证签名串）。
 - 集成：enabled=false 时短路不请求；webhook 错误时主流程不受阻。
+- 连通测试：设置页「测试连通」用表单当前配置（未保存也可）真实推送一条测试消息（`POST /setting/notify/dingtalk/test`，不入库、不依赖 enabled），以钉钉 `errcode==0` 判定连通，失败返回 errmsg。
 - 手动：配置真实机器人，触发一次备忘同步/下单交付，确认钉钉收到。
 
 ## 备注
