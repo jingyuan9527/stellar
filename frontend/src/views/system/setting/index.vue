@@ -9,6 +9,7 @@ import type { AiModel } from '@/types/api'
 import {
   getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkPassword,
 } from '@/api/bookmarks'
+import { getWeeklyDefaultPrompt } from '@/api/weekly'
 import { useSettingStore } from '@/store/setting'
 import type { SecretBookmarkConfig } from '@/types/api'
 
@@ -214,6 +215,7 @@ const weeklyForm = reactive({
   prompt: '',
 })
 const weeklySaving = ref(false)
+const weeklyResetting = ref(false)
 const weeklyModelOptions = ref<{ label: string; value: number }[]>([])
 
 async function loadWeekly() {
@@ -241,6 +243,19 @@ async function loadWeeklyModels() {
     }))
   } catch {
     // 模型列表加载失败不阻断配置卡
+  }
+}
+
+/** 重置提示词：拉取后端内置默认模板（{{weekKey}}/{{records}} 占位符）回填输入框，保存后生效 */
+async function resetWeeklyPrompt() {
+  weeklyResetting.value = true
+  try {
+    weeklyForm.prompt = await getWeeklyDefaultPrompt()
+    message.success('已填入内置默认模板，保存后生效')
+  } catch {
+    // 错误已由拦截器提示
+  } finally {
+    weeklyResetting.value = false
   }
 }
 
@@ -339,17 +354,18 @@ onMounted(async () => {
               <NInput
                 v-model:value="weeklyForm.prompt"
                 type="textarea"
-                :autosize="{ minRows: 3, maxRows: 8 }"
+                :autosize="{ minRows: 6, maxRows: 14 }"
                 placeholder="留空使用内置模板；{{weekKey}} 与 {{records}} 为占位符"
               />
             </NFormItem>
             <NFormItem :label="''">
               <NSpace>
                 <NButton type="primary" :loading="weeklySaving" @click="saveWeekly">保存</NButton>
+                <NButton secondary :loading="weeklyResetting" @click="resetWeeklyPrompt">重置为默认模板</NButton>
               </NSpace>
             </NFormItem>
           </NForm>
-          <div class="hint">定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。</div>
+          <div class="hint">定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。模板留空时使用内置默认模板，<span v-pre>{{weekKey}}</span> 与 <span v-pre>{{records}}</span> 占位符会在生成时替换为周标识与速记内容。</div>
         </NCard>
       </NGridItem>
 
@@ -402,8 +418,7 @@ onMounted(async () => {
                 <NButton size="small" secondary :loading="secretResetting" @click="handleResetToken">重置</NButton>
               </div>
               <div class="hint">密藏书签仅通过上方链接访问，不在任何菜单/列表展示。重置 token 后旧链接立即失效。</div>
-            </div>
-          </template>
+            </div></template>
           <div v-else class="secret-off-hint">
             密藏入口已全部隐藏：书签管理中不再出现「密藏」分组、筛选与批量操作，本卡片也不再展示访问链接。
             已存在的密藏书签数据保持不变，重新开启后即可恢复管理。

@@ -45,8 +45,9 @@ public class WeeklyReportService {
     /** sys_setting：prompt 模板可覆盖，{{weekKey}} 与 {{records}} 为占位符 */
     private static final String SETTING_PROMPT = "weekly.report.prompt";
 
-    private static final String DEFAULT_PROMPT_TEMPLATE = """
-            你是我的周报助理。以下是我本周（%s）提交的工作速记，请汇总成一份结构化周报。
+    /** 内置默认模板：与自定义模板统一走 {{weekKey}}/{{records}} 占位符（设置页「重置」回填用） */
+    static final String DEFAULT_PROMPT_TEMPLATE = """
+            你是我的周报助理。以下是我本周（{{weekKey}}）提交的工作速记，请汇总成一份结构化周报。
 
             要求：
             1. 第一行输出「# 一句话标题」，概括本周工作主题；
@@ -55,7 +56,7 @@ public class WeeklyReportService {
             4. 语言简练，每条一句话以内；「下周计划」仅在速记有明确线索时写，否则写"暂无线索"。
 
             工作速记：
-            %s""";
+            {{records}}""";
 
     private static final DateTimeFormatter RECORD_DATE_FMT =
             DateTimeFormatter.ofPattern("MM-dd E", Locale.CHINA);
@@ -216,6 +217,11 @@ public class WeeklyReportService {
         }
     }
 
+    /** 内置默认模板（{{weekKey}}/{{records}} 占位符形式），设置页展示与「重置」回填用。 */
+    public String defaultPrompt() {
+        return DEFAULT_PROMPT_TEMPLATE;
+    }
+
     String buildPrompt(String weekKey, List<WeeklyRecord> records) {
         StringBuilder lines = new StringBuilder();
         for (WeeklyRecord record : records) {
@@ -224,7 +230,7 @@ public class WeeklyReportService {
         }
         String template = settingService.get(SETTING_PROMPT, "");
         if (template.isBlank()) {
-            return String.format(DEFAULT_PROMPT_TEMPLATE, weekKey, lines);
+            template = DEFAULT_PROMPT_TEMPLATE;
         }
         return template.replace("{{weekKey}}", weekKey).replace("{{records}}", lines.toString());
     }

@@ -63,3 +63,8 @@ export function getWeeklyReportPage(params: { pageNum: number; pageSize: number 
 export function generateWeeklyReport() {
   return request<void>({ url: '/weekly/reports/generate', method: 'post' })
 }
+
+/** 读取内置默认提示词模板（{{weekKey}}/{{records}} 占位符，设置页展示与重置回填用） */
+export function getWeeklyDefaultPrompt() {
+  return request<string>({ url: '/weekly/reports/default-prompt', method: 'get' })
+}
