@@ -133,58 +133,50 @@ public class AiChatService {
     }
 
     private SseEmitter doStreamChat(AiResolvedConfig cfg, String prompt) {
-        String url = displayChatUrl(cfg);
-        String model = cfg.model();
         Subject subject = currentSubject();
 
         SseEmitter emitter = new SseEmitter(CHAT_SSE_TIMEOUT);
         registerEmitterLifecycle(emitter, subject.type(), subject.id());
 
-        try {
-            log.info("AI 流式请求: model={}, type={}, providerId={}, promptLen={}, subject={}:{}",
-                    model, cfg.modelType(), cfg.providerId(), prompt.length(), subject.type(), subject.id());
+        log.info("AI 流式请求: model={}, type={}, providerId={}, promptLen={}, subject={}:{}",
+                cfg.model(), cfg.modelType(), cfg.providerId(), prompt.length(), subject.type(), subject.id());
 
-            var reqBuilder = dev.langchain4j.model.chat.request.ChatRequest.builder()
-                    .messages(List.of(UserMessage.from(prompt)));
-            // 历史落库用：请求时刻、供应商/模型（lambda 内 final 捕获）
-            final LocalDateTime requestTime = LocalDateTime.now();
-            final long requestTimeMillis = System.currentTimeMillis();
-            final Long providerId = cfg.providerId();
-            final String finalModel = model;
-            final boolean[] recorded = {false};
-            final String operator = subject.type() + ":" + subject.id();
-            final String callParams = "model=" + finalModel + ", providerId=" + providerId
-                    + ", promptLen=" + prompt.length() + ", subject=" + operator;
+        // 历史落库用：请求时刻、供应商/模型（lambda 内 final 捕获）
+        final LocalDateTime requestTime = LocalDateTime.now();
+        final long requestTimeMillis = System.currentTimeMillis();
+        final Long providerId = cfg.providerId();
+        final String finalModel = cfg.model();
+        final boolean[] recorded = {false};
+        final String operator = subject.type() + ":" + subject.id();
+        final String callParams = "model=" + finalModel + ", providerId=" + providerId
+                + ", promptLen=" + prompt.length() + ", subject=" + operator;
 
-            runStream(emitter, cfg, reqBuilder.build(), "LLM流式", url, callParams,
-                    requestTimeMillis, operator, new StreamFlow() {
-                        @Override
-                        public void onSuccess(ChatStreamReply sr) {
-                            aiUsageRecorder.recordTokenUsage(cfg, finalModel, prompt, sr.content(),
-                                    sr.hasUsage(), sr.usage(), subject.type(), subject.id());
-                            aiUsageRecorder.recordHistory(recorded, subject.type(), subject.id(), providerId, finalModel,
-                                    prompt, sr.content(), "success", null, requestTime, requestTimeMillis);
-                            log.info("AI 流式响应完成 tokens={}/{}/{} source={}",
-                                    sr.usage()[0], sr.usage()[1], sr.usage()[2],
-                                    sr.hasUsage() ? "usage" : "estimate");
-                        }
+        return streamTemplate(emitter, cfg, "LLM流式",
+                () -> dev.langchain4j.model.chat.request.ChatRequest.builder()
+                        .messages(List.of(UserMessage.from(prompt))).build(),
+                requestTimeMillis, operator, callParams,
+                new StreamFlow() {
+                    @Override
+                    public void onSuccess(ChatStreamReply sr) {
+                        aiUsageRecorder.recordTokenUsage(cfg, finalModel, prompt, sr.content(),
+                                sr.hasUsage(), sr.usage(), subject.type(), subject.id());
+                        aiUsageRecorder.recordHistory(recorded, subject.type(), subject.id(), providerId, finalModel,
+                                prompt, sr.content(), "success", null, requestTime, requestTimeMillis);
+                        log.info("AI 流式响应完成 tokens={}/{}/{} source={}",
+                                sr.usage()[0], sr.usage()[1], sr.usage()[2],
+                                sr.hasUsage() ? "usage" : "estimate");
+                    }
 
-                        @Override
-                        public void onFailure(String message) {
-                            aiUsageRecorder.recordHistory(recorded, subject.type(), subject.id(), providerId, finalModel,
-                                    prompt, null, "failed", message, requestTime, requestTimeMillis);
-                            externalCallLogger.failure("LLM流式", url, callParams, message,
-                                    System.currentTimeMillis() - requestTimeMillis, operator);
-                            sendError(emitter, message);
-                        }
-                    });
-        } catch (Exception e) {
-            // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
-            log.error("构建 AI 流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
-            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
-        }
-
-        return emitter;
+                    @Override
+                    public void onFailure(String message) {
+                        aiUsageRecorder.recordHistory(recorded, subject.type(), subject.id(), providerId, finalModel,
+                                prompt, null, "failed", message, requestTime, requestTimeMillis);
+                        externalCallLogger.failure("LLM流式", displayChatUrl(cfg), callParams, message,
+                                System.currentTimeMillis() - requestTimeMillis, operator);
+                        sendError(emitter, message);
+                    }
+                },
+                null);
     }
 
     private String doChatCompletion(AiResolvedConfig cfg, String prompt) {
@@ -332,48 +324,44 @@ public class AiChatService {
 
     private SseEmitter doStreamChatMulti(SseEmitter emitter, List<Map<String, String>> messages,
                                          AiResolvedConfig cfg, Consumer<String> onComplete, Subject subject) {
-        String url = displayChatUrl(cfg);
         String model = cfg.model();
-        try {
-            List<ChatMessage> chatMessages = AiToolMapper.toChatMessagesString(messages);
-            log.info("AI 多轮流式: model={}, msgCount={}, subject={}:{}", model, messages.size(), subject.type(), subject.id());
+        log.info("AI 多轮流式: model={}, msgCount={}, subject={}:{}", model, messages.size(), subject.type(), subject.id());
 
-            long requestTimeMillis = System.currentTimeMillis();
-            String operator = subject.type() + ":" + subject.id();
-            String callParams = "model=" + model + ", providerId=" + cfg.providerId()
-                    + ", msgCount=" + messages.size() + ", subject=" + operator;
+        long requestTimeMillis = System.currentTimeMillis();
+        String operator = subject.type() + ":" + subject.id();
+        String callParams = "model=" + model + ", providerId=" + cfg.providerId()
+                + ", msgCount=" + messages.size() + ", subject=" + operator;
+        String url = displayChatUrl(cfg);
 
-            runStream(emitter, cfg, dev.langchain4j.model.chat.request.ChatRequest.builder().messages(chatMessages).build(), "LLM多轮流式", url, callParams,
-                    requestTimeMillis, operator, new StreamFlow() {
-                        @Override
-                        public void onSuccess(ChatStreamReply sr) {
-                            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
-                                    sr.hasUsage(), sr.usage(), subject.type(), subject.id());
-                            if (onComplete != null) {
-                                try {
-                                    onComplete.accept(sr.content());
-                                } catch (Exception ce) {
-                                    // 降级：回调仅负责落消息表等收尾，失败不影响流式输出，但必须可查
-                                    log.warn("多轮流式 onComplete 回调失败（不影响流式）operator={}: {}",
-                                            operator, ce.getMessage(), ce);
-                                }
+        return streamTemplate(emitter, cfg, "LLM多轮流式",
+                () -> dev.langchain4j.model.chat.request.ChatRequest.builder()
+                        .messages(AiToolMapper.toChatMessagesString(messages)).build(),
+                requestTimeMillis, operator, callParams,
+                new StreamFlow() {
+                    @Override
+                    public void onSuccess(ChatStreamReply sr) {
+                        aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
+                                sr.hasUsage(), sr.usage(), subject.type(), subject.id());
+                        if (onComplete != null) {
+                            try {
+                                onComplete.accept(sr.content());
+                            } catch (Exception ce) {
+                                // 降级：回调仅负责落消息表等收尾，失败不影响流式输出，但必须可查
+                                log.warn("多轮流式 onComplete 回调失败（不影响流式）operator={}: {}",
+                                        operator, ce.getMessage(), ce);
                             }
-                            log.info("AI 多轮流式完成 tokens={}/{}/{}", sr.usage()[0], sr.usage()[1], sr.usage()[2]);
                         }
+                        log.info("AI 多轮流式完成 tokens={}/{}/{}", sr.usage()[0], sr.usage()[1], sr.usage()[2]);
+                    }
 
-                        @Override
-                        public void onFailure(String message) {
-                            externalCallLogger.failure("LLM多轮流式", url, callParams, message,
-                                    System.currentTimeMillis() - requestTimeMillis, operator);
-                            sendError(emitter, message);
-                        }
-                    });
-        } catch (Exception e) {
-            // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
-            log.error("构建 AI 多轮流式请求失败 model={} subject={}:{}", model, subject.type(), subject.id(), e);
-            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
-        }
-        return emitter;
+                    @Override
+                    public void onFailure(String message) {
+                        externalCallLogger.failure("LLM多轮流式", url, callParams, message,
+                                System.currentTimeMillis() - requestTimeMillis, operator);
+                        sendError(emitter, message);
+                    }
+                },
+                null);
     }
 
     private String doChatCompletionMessages(List<Map<String, String>> messages, AiResolvedConfig cfg,
@@ -623,44 +611,70 @@ public class AiChatService {
     private void doSecondStream(SseEmitter emitter, String url, AiResolvedConfig cfg, String model,
                                 List<Map<String, Object>> messages, Consumer<AiChatResult> onComplete,
                                 ToolResult toolResult, String subjectType, String subjectId) {
-        try {
-            log.info("AI 聊天第二次流式(工具后): model={}, msgCount={}", model, messages.size());
+        log.info("AI 聊天第二次流式(工具后): model={}, msgCount={}", model, messages.size());
 
-            long start = System.currentTimeMillis();
-            String operator = subjectType + ":" + subjectId;
-            String callParams = "model=" + model + ", providerId=" + cfg.providerId()
-                    + ", msgCount=" + messages.size() + ", subject=" + operator;
+        long start = System.currentTimeMillis();
+        String operator = subjectType + ":" + subjectId;
+        String callParams = "model=" + model + ", providerId=" + cfg.providerId()
+                + ", msgCount=" + messages.size() + ", subject=" + operator;
 
-            runStream(emitter, cfg,
-                    dev.langchain4j.model.chat.request.ChatRequest.builder().messages(AiToolMapper.toChatMessages(messages)).build(),
-                    "LLM工具后流式", url, callParams, start, operator, new StreamFlow() {
-                        @Override
-                        public void onSuccess(ChatStreamReply sr) {
-                            aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
-                                    sr.hasUsage(), sr.usage(), subjectType, subjectId);
-                            log.info("AI 聊天第二次流式完成 tokens={}/{}/{}", sr.usage()[0], sr.usage()[1], sr.usage()[2]);
-                        }
+        streamTemplate(emitter, cfg, "LLM工具后流式",
+                () -> dev.langchain4j.model.chat.request.ChatRequest.builder()
+                        .messages(AiToolMapper.toChatMessages(messages)).build(),
+                start, operator, callParams,
+                new StreamFlow() {
+                    @Override
+                    public void onSuccess(ChatStreamReply sr) {
+                        aiUsageRecorder.recordTokenUsageForMessages(cfg, model, messages, sr.content(),
+                                sr.hasUsage(), sr.usage(), subjectType, subjectId);
+                        log.info("AI 聊天第二次流式完成 tokens={}/{}/{}", sr.usage()[0], sr.usage()[1], sr.usage()[2]);
+                    }
 
-                        @Override
-                        public void onFailure(String message) {
-                            // 与工具判定第一腿对齐：所有失败路径都收尾回调，避免助手消息漏落库
-                            safeOnComplete(onComplete, new AiChatResult(null,
-                                    toolResult.attachmentType(), toolResult.attachmentFileId()));
-                            externalCallLogger.failure("LLM工具后流式", url, callParams, message,
-                                    System.currentTimeMillis() - start, operator);
-                            sendError(emitter, message);
-                        }
-                    });
-        } catch (Exception e) {
-            log.error("构建第二次流式请求失败: {}", e.getMessage(), e);
-            // 与 onFailure 路径对齐：构建失败也要收尾回调，避免助手消息漏落库
-            safeOnComplete(onComplete, new AiChatResult(null,
-                    toolResult.attachmentType(), toolResult.attachmentFileId()));
-            sendError(emitter, e.getMessage());
-        }
+                    @Override
+                    public void onFailure(String message) {
+                        // 与工具判定第一腿对齐：所有失败路径都收尾回调，避免助手消息漏落库
+                        safeOnComplete(onComplete, new AiChatResult(null,
+                                toolResult.attachmentType(), toolResult.attachmentFileId()));
+                        externalCallLogger.failure("LLM工具后流式", url, callParams, message,
+                                System.currentTimeMillis() - start, operator);
+                        sendError(emitter, message);
+                    }
+                },
+                // 与 onFailure 路径对齐：构建失败也要收尾回调，避免助手消息漏落库
+                () -> safeOnComplete(onComplete, new AiChatResult(null,
+                        toolResult.attachmentType(), toolResult.attachmentFileId())));
     }
 
     // ===== 私有 helper（去重核心）=====
+
+    /** 请求构建函数：允许抛异常，构建失败由 {@link #streamTemplate} 统一转译为 SSE error 事件。 */
+    @FunctionalInterface
+    private interface ChatRequestSupplier {
+        dev.langchain4j.model.chat.request.ChatRequest get() throws Exception;
+    }
+
+    /**
+     * 流式执行统一模板：三处流式调用（单轮/多轮/工具后第二腿）共用——
+     * 解析展示 URL → 构建请求 → runStream；构建失败统一记原始栈并转译 SSE error，
+     * 差异收尾（如工具后第二腿的 onComplete 兜底）经 {@code onBuildFailure} 注入。
+     */
+    private SseEmitter streamTemplate(SseEmitter emitter, AiResolvedConfig cfg, String callName,
+                                      ChatRequestSupplier requestSupplier, long start, String operator,
+                                      String callParams, StreamFlow flow, Runnable onBuildFailure) {
+        String url = displayChatUrl(cfg);
+        try {
+            dev.langchain4j.model.chat.request.ChatRequest request = requestSupplier.get();
+            runStream(emitter, cfg, request, callName, url, callParams, start, operator, flow);
+        } catch (Exception e) {
+            // 全局处理器对 BusinessException 仅 warn 无堆栈，先记原始栈再转译，否则根因丢失
+            log.error("构建 AI 流式请求失败 model={} subject={}:{}", cfg.model(), operator, e);
+            if (onBuildFailure != null) {
+                onBuildFailure.run();
+            }
+            sendError(emitter, "构建 AI 请求失败: " + e.getMessage());
+        }
+        return emitter;
+    }
 
     /**
      * 解析当前请求主体：登录按账号，游客按 IP（同步阶段调用，保证 web 上下文可用）。

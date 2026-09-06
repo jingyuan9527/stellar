@@ -5,12 +5,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.stellar.ai.service.AiAgentLoopService;
-import com.stellar.ai.service.AiChatService;
-import com.stellar.ai.tool.WebPageFetchTool;
 import com.stellar.common.BusinessException;
-import com.stellar.infra.ExternalCallLogger;
-import com.stellar.infra.SubjectUtils;
 import com.stellar.memos.client.MemosApiClient;
 import com.stellar.memos.dto.MemosConfigDTO;
 import com.stellar.memos.dto.MemosQueryDTO;
@@ -26,13 +21,11 @@ import com.stellar.memos.vo.MemosSyncLogVO;
 import com.stellar.memos.vo.MemosSyncResultVO;
 import com.stellar.memos.vo.MemosWebhookConfigVO;
 import com.stellar.system.service.SysSettingService;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
-import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import org.springframework.data.redis.core.RedisTemplate;
@@ -57,8 +50,8 @@ import static org.mockito.Mockito.*;
 
 /**
  * {@link MemosService} 单测：Mock 掉 MemosApiClient/Mapper/LLM/设置，覆盖
- * 同步合并语义（新插/更新/恢复/标记删除/保留待写回标签）、AI 勾选打标签+自动写回、
- * 标签写回去重与兜底、查询统计、配置保存与校验、静态 helper。
+ * 同步合并语义（新插/更新/恢复/标记删除/保留待写回标签）、查询统计、
+ * 配置保存与校验、静态 helper。AI 打标签/标签写回用例见 {@link MemosTagServiceTest}。
  */
 @ExtendWith(MockitoExtension.class)
 class MemosServiceTest {
@@ -70,15 +63,7 @@ class MemosServiceTest {
     @Mock
     private SysSettingService sysSettingService;
     @Mock
-    private AiChatService aiChatService;
-    @Mock
-    private AiAgentLoopService agentLoopService;
-    @Mock
-    private WebPageFetchTool webPageFetchTool;
-    @Mock
     private com.stellar.infra.notify.OutboundNotifier outboundNotifier;
-    @Mock
-    private ExternalCallLogger externalCallLogger;
     @Mock
     private RedisTemplate<String, Object> redisTemplate;
     @Mock
@@ -90,15 +75,9 @@ class MemosServiceTest {
 
     private MemosTagCodec tagCodec;
     private MemosService service;
-    private MockedStatic<SubjectUtils> subjectMock;
 
     @BeforeEach
     void setUp() {
-        // aiTag 走 SubjectUtils 归属（内部 StpUtil 需 web 上下文），单测静态 mock 为登录主体
-        subjectMock = org.mockito.Mockito.mockStatic(SubjectUtils.class,
-                org.mockito.Mockito.withSettings().lenient());
-        subjectMock.when(SubjectUtils::subjectType).thenReturn("account");
-        subjectMock.when(SubjectUtils::subjectId).thenReturn("1");
         tagCodec = new MemosTagCodec(new ObjectMapper());
         // 真实包装组件 + 底层 mock：既有 redis/sysSetting/mapper 桩与 verify 全部保持有效
         MemosWebhookGuard webhookGuard = new MemosWebhookGuard(redisTemplate, sysSettingService,
@@ -106,14 +85,8 @@ class MemosServiceTest {
         com.stellar.infra.RedisMutex redisMutex = new com.stellar.infra.RedisMutex(redisTemplate);
         MemosSyncLogStore syncLogStore = new MemosSyncLogStore(memosSyncLogMapper);
         service = new MemosService(memosNoteMapper, memosApiClient, sysSettingService,
-                aiChatService, agentLoopService, webPageFetchTool, outboundNotifier, externalCallLogger,
-                memosRagService, webhookGuard, redisMutex,
-                syncLogStore, tagCodec, new ObjectMapper());
-    }
-
-    @AfterEach
-    void closeSubjectMock() {
-        subjectMock.close();
+                outboundNotifier, memosRagService, webhookGuard, redisMutex,
+                syncLogStore, new ObjectMapper());
     }
 
     private void mockConfig(String baseUrl, String token) {
@@ -170,7 +143,7 @@ class MemosServiceTest {
     @Test
     void getConfig_回显与脱敏() {
         mockConfig("https://memo.booksy.cf", "secret-token");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, MemosService.DEFAULT_PROMPT))
+        when(sysSettingService.get(MemosService.KEY_PROMPT, MemosTagService.DEFAULT_PROMPT))
                 .thenReturn("自定义模板 {{content}}");
 
         MemosConfigVO vo = service.getConfig();
@@ -481,217 +454,6 @@ class MemosServiceTest {
         ArgumentCaptor<MemosSyncLog> captor = ArgumentCaptor.forClass(MemosSyncLog.class);
         verify(memosSyncLogMapper).insert(captor.capture());
         assertEquals(MemosService.SYNC_STATUS_FAILED, captor.getValue().getStatus());
-    }
-
-    // ===== AI 打标签（勾选 + 自动写回） =====
-
-    @Test
-    void aiTag_勾选成功_合并标签_自动写回() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n1 = new MemosNote();
-        n1.setId(1L);
-        n1.setUid("u1");
-        n1.setContent("关于 spring boot 的文章");
-        n1.setRemoteDeleted(0);
-        MemosNote n2 = new MemosNote();
-        n2.setId(2L);
-        n2.setUid("u2");
-        n2.setContent("读书笔记");
-        n2.setRemoteDeleted(0);
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n1, n2));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(5L), anyString(), anyString()))
-                .thenReturn("编程、后端")
-                .thenReturn("读书");
-
-        MemosJobResultVO result = service.aiTag(List.of(1L, 2L), 5L);
-
-        assertEquals(2, result.getProcessed());
-        assertEquals(2, result.getSuccess());
-        assertEquals(0, result.getFailed());
-        assertEquals(2, result.getPushSuccess());
-        assertEquals(0, result.getPushFailed());
-        assertEquals("编程,后端", n1.getTags());
-        assertEquals(1, n1.getTagsSynced());
-        verify(agentLoopService, times(2)).runWithDegrade(any(), any(), any(), eq(5L), anyString(), anyString());
-        verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u1",
-                "关于 spring boot 的文章\n\n#编程 #后端");
-        verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u2", "读书笔记\n\n#读书");
-        // 每条笔记打标一次 + 写回一次
-        verify(memosNoteMapper, times(4)).updateById(any(MemosNote.class));
-        verify(externalCallLogger, times(2)).success(anyString(), anyString(), anyString(), anyLong());
-    }
-
-    @Test
-    void aiTag_已打标笔记重新打标_标签合并去重() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("内容 #old #dup");
-        n.setRemoteDeleted(0);
-        n.setTags("old,dup");
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("new,dup");
-
-        MemosJobResultVO result = service.aiTag(List.of(1L), null);
-
-        assertEquals("old,dup,new", n.getTags());
-        assertEquals(1, result.getSuccess());
-        assertEquals(1, result.getPushSuccess());
-        verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u1", "内容 #old #dup\n\n#new");
-    }
-
-    @Test
-    void aiTag_自动写回失败_保持待写回() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("内容");
-        n.setRemoteDeleted(0);
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("标签a");
-        doThrow(new BusinessException("HTTP 500")).when(memosApiClient)
-                .updateContent(anyString(), anyString(), anyString(), anyString());
-
-        MemosJobResultVO result = service.aiTag(List.of(1L), null);
-
-        assertEquals(1, result.getSuccess());
-        assertEquals(1, result.getPushFailed());
-        assertEquals(0, result.getPushSuccess());
-        assertEquals(0, n.getTagsSynced());
-    }
-
-    @Test
-    void aiTag_远端已删笔记_跳过不打标() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("内容");
-        n.setRemoteDeleted(1);
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-
-        MemosJobResultVO result = service.aiTag(List.of(1L), null);
-
-        assertEquals(1, result.getSkipped());
-        assertEquals(0, result.getSuccess());
-        verify(agentLoopService, never()).runWithDegrade(any(), any(), any(), any(), any(), any());
-    }
-
-    @Test
-    void aiTag_LLM输出为空_记失败_不更新() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("内容");
-        n.setRemoteDeleted(0);
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString())).thenReturn("  ");
-
-        MemosJobResultVO result = service.aiTag(List.of(1L), null);
-
-        assertEquals(1, result.getFailed());
-        verify(memosNoteMapper, never()).updateById(any(MemosNote.class));
-        verify(memosApiClient, never()).updateContent(anyString(), anyString(), anyString(), anyString());
-    }
-
-    @Test
-    void aiTag_LLM异常_记失败() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        when(sysSettingService.get(MemosService.KEY_PROMPT, "")).thenReturn("");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("内容");
-        n.setRemoteDeleted(0);
-        when(memosNoteMapper.selectBatchIds(any())).thenReturn(List.of(n));
-        when(agentLoopService.runWithDegrade(any(), any(), any(), eq(null), anyString(), anyString()))
-                .thenThrow(new RuntimeException("llm down"));
-
-        MemosJobResultVO result = service.aiTag(List.of(1L), null);
-
-        assertEquals(1, result.getFailed());
-    }
-
-    // ===== 标签写回 =====
-
-    @Test
-    void pushTags_写回成功_置已同步() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("正文");
-        n.setTags("a,b");
-        n.setTagsSynced(0);
-        when(memosNoteMapper.selectList(any())).thenReturn(List.of(n));
-
-        MemosJobResultVO result = service.pushTags();
-
-        verify(memosApiClient).updateContent("https://memo.booksy.cf", "tok", "u1", "正文\n\n#a #b");
-        assertEquals(1, result.getSuccess());
-        assertEquals(1, n.getTagsSynced());
-    }
-
-    @Test
-    void pushTags_标签已在content_跳过并视为同步() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("正文 #a");
-        n.setTags("a");
-        n.setTagsSynced(0);
-        when(memosNoteMapper.selectList(any())).thenReturn(List.of(n));
-
-        MemosJobResultVO result = service.pushTags();
-
-        verify(memosApiClient, never()).updateContent(anyString(), anyString(), anyString(), anyString());
-        assertEquals(1, result.getSkipped());
-        assertEquals(1, n.getTagsSynced());
-    }
-
-    @Test
-    void pushTags_写回失败_保持待同步() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("正文");
-        n.setTags("a");
-        n.setTagsSynced(0);
-        when(memosNoteMapper.selectList(any())).thenReturn(List.of(n));
-        doThrow(new BusinessException("HTTP 500")).when(memosApiClient)
-                .updateContent(anyString(), anyString(), anyString(), anyString());
-
-        MemosJobResultVO result = service.pushTags();
-
-        assertEquals(1, result.getFailed());
-        assertEquals(0, n.getTagsSynced());
-    }
-
-    @Test
-    void pushTags_无标签笔记_跳过() {
-        mockConfig("https://memo.booksy.cf", "tok");
-        MemosNote n = new MemosNote();
-        n.setId(1L);
-        n.setUid("u1");
-        n.setContent("正文");
-        n.setTags("");
-        n.setTagsSynced(0);
-        when(memosNoteMapper.selectList(any())).thenReturn(List.of(n));
-
-        MemosJobResultVO result = service.pushTags();
-
-        assertEquals(1, result.getSkipped());
-        verify(memosApiClient, never()).updateContent(anyString(), anyString(), anyString(), anyString());
     }
 
     // ===== 查询 =====

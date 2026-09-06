@@ -32,9 +32,11 @@ class MemosControllerTest {
 
     @Mock
     private MemosService memosService;
+    @Mock
+    private com.stellar.memos.service.MemosTagService memosTagService;
 
     private MemosController newController() {
-        return new MemosController(memosService);
+        return new MemosController(memosService, memosTagService);
     }
 
     @Test
@@ -107,7 +109,7 @@ class MemosControllerTest {
     void tag_勾选ids与modelId透传任务结果() {
         MemosJobResultVO vo = new MemosJobResultVO();
         vo.setProcessed(2);
-        when(memosService.aiTag(List.of(1L, 2L), 5L)).thenReturn(vo);
+        when(memosTagService.aiTag(List.of(1L, 2L), 5L)).thenReturn(vo);
         MemosTagDTO dto = new MemosTagDTO();
         dto.setIds(List.of(1L, 2L));
         dto.setModelId(5L);
@@ -122,7 +124,7 @@ class MemosControllerTest {
     void pushTags_透传任务结果() {
         MemosJobResultVO vo = new MemosJobResultVO();
         vo.setSuccess(1);
-        when(memosService.pushTags()).thenReturn(vo);
+        when(memosTagService.pushTags()).thenReturn(vo);
 
         var resp = newController().pushTags();
 

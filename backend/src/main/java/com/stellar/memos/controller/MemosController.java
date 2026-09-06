@@ -14,6 +14,7 @@ import com.stellar.memos.dto.MemosQueryDTO;
 import com.stellar.memos.dto.MemosTagDTO;
 import com.stellar.memos.dto.MemosWebhookConfigDTO;
 import com.stellar.memos.service.MemosService;
+import com.stellar.memos.service.MemosTagService;
 import com.stellar.memos.vo.MemosConfigVO;
 import com.stellar.memos.vo.MemosJobResultVO;
 import com.stellar.memos.vo.MemosNoteVO;
@@ -52,6 +53,7 @@ import java.util.Map;
 public class MemosController {
 
     private final MemosService memosService;
+    private final MemosTagService memosTagService;
 
     @GetMapping("/config")
     @AdminOnly
@@ -93,14 +95,14 @@ public class MemosController {
     @AdminOnly
     @Log(title = "备忘同步", type = OperationType.OTHER)
     public Result<MemosJobResultVO> tag(@RequestBody @Valid MemosTagDTO dto) {
-        return Result.success(memosService.aiTag(dto.getIds(), dto.getModelId()));
+        return Result.success(memosTagService.aiTag(dto.getIds(), dto.getModelId()));
     }
 
     @PostMapping("/push-tags")
     @AdminOnly
     @Log(title = "备忘同步", type = OperationType.OTHER)
     public Result<MemosJobResultVO> pushTags() {
-        return Result.success(memosService.pushTags());
+        return Result.success(memosTagService.pushTags());
     }
 
     @GetMapping("/page")
