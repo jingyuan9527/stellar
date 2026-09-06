@@ -18,6 +18,10 @@ ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS must_change_password SMALLINT DEFA
 -- 老库补列（幂等）：邮箱（注册填写/自助绑定），用于邮箱验证码找回密码
 ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS email VARCHAR(128);
 
+-- 在用账号邮箱唯一（部分唯一索引：软删行不占用邮箱），兜底注册/绑定的 check-then-act 并发竞态。
+-- 若存量数据已有重复在用邮箱，需人工先合并/清空后该索引才能建成。
+CREATE UNIQUE INDEX IF NOT EXISTS uk_sys_user_email_active ON sys_user (email) WHERE deleted = 0;
+
 -- sys_user 扩展：角色。管理员单一来源，@AdminOnly 切面按此判定（替代旧 shop.admin.users 名单）
 ALTER TABLE sys_user ADD COLUMN IF NOT EXISTS role VARCHAR(20);
 COMMENT ON COLUMN sys_user.role IS '角色: admin管理员 / user普通用户';

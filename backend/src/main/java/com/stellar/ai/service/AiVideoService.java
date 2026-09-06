@@ -333,7 +333,7 @@ public class AiVideoService {
                 var json = objectMapper.readTree(task.getExtra());
                 vo.setRatio(json.has("ratio") ? json.get("ratio").asText() : null);
                 vo.setDuration(json.has("duration") && !json.get("duration").isNull() ? json.get("duration").asInt() : null);
-            } catch (Exception ignored) {}
+            } catch (Exception e) { log.warn("[AI视频] extra JSON 解析失败(数据损坏或格式变更): {}", e.getMessage()); }
         }
         return vo;
     }

@@ -168,7 +168,7 @@ public class AiImageService {
                 var json = objectMapper.readTree(task.getExtra());
                 vo.setSize(json.has("size") ? json.get("size").asText() : null);
                 vo.setRatio(json.has("ratio") ? json.get("ratio").asText() : null);
-            } catch (Exception ignored) {}
+            } catch (Exception e) { log.warn("[AI图片] extra JSON 解析失败(数据损坏或格式变更): {}", e.getMessage()); }
         }
         return vo;
     }

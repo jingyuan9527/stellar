@@ -15,6 +15,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
@@ -73,8 +75,25 @@ public class ShopOrderService {
         log.info("[订单] 下单 userId={} orderId={} orderNo={} product={} email={}",
                 userId, order.getId(), order.getOrderNo(), product.getName(), dto.getBuyerEmail());
         // 邮件发送失败不阻断下单主流程（EmailSender 内部捕获）
-        notifyService.sendOrderPlaced(order.getBuyerEmail(), order.getOrderNo(), product.getName(), product.getPrice().toString());
+        afterCommit(() -> notifyService.sendOrderPlaced(order.getBuyerEmail(), order.getOrderNo(), product.getName(), product.getPrice().toString()));
         return toVO(order, product, null);
+    }
+
+    /**
+     * 通知/邮件放事务提交后发送，避免外部 IO 拉长事务持连接时间；
+     * 无事务上下文（单元测试/裸调用）时立即执行，语义不变。
+     */
+    private void afterCommit(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
     }
 
     /** 生成订单号：SO + 时间戳 + 4位随机，保证插入时不违背 order_no NOT NULL。 */
@@ -116,9 +135,11 @@ public class ShopOrderService {
         orderMapper.updateById(order);
 
         log.info("[交付] operatorId={} orderId={} cardKeyId={} 已交付", operatorId, orderId, key.getId());
-        outboundNotifier.push("shop.order", "订单已交付", "订单号 " + order.getOrderNo() + " 已交付");
-        notifyService.sendDelivered(order.getBuyerEmail(), order.getOrderNo(),
-                product != null ? product.getName() : "", key.getCardNo());
+        afterCommit(() -> {
+            outboundNotifier.push("shop.order", "订单已交付", "订单号 " + order.getOrderNo() + " 已交付");
+            notifyService.sendDelivered(order.getBuyerEmail(), order.getOrderNo(),
+                    product != null ? product.getName() : "", key.getCardNo());
+        });
         return toVO(order, product, key.getCardNo());
     }
 

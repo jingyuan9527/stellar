@@ -68,7 +68,7 @@ public class AiImageTaskWorker {
                     modelId = json.has("model_id") ? json.get("model_id").asLong() : null;
                     size = json.has("size") ? json.get("size").asText() : null;
                     ratio = json.has("ratio") ? json.get("ratio").asText() : null;
-                } catch (Exception ignored) {}
+                } catch (Exception e) { log.warn("[AI图片] extra JSON 解析失败(数据损坏或格式变更): {}", e.getMessage()); }
             }
             AiResolvedConfig cfg = aiModelService.resolveConfig(modelId);
             log.info("[AI图片] 异步生成开始 taskId={} model={}", taskId, cfg.model());

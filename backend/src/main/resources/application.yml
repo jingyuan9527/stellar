@@ -79,6 +79,9 @@ sa-token:
   # 默认 is-read-cookie=false/null 导致私有文件图片永远 403；显式打开并让 cookie 裸 token 自动补 Bearer 前缀
   is-read-cookie: true
   cookie-auto-fill-prefix: true
+  # Cookie SameSite=Lax：跨站 POST/DELETE 不携带 cookie（CSRF 防线），同站与顶层 GET 导航（含 <img>）不受影响
+  cookie:
+    same-site: Lax
 
 # Actuator：仅暴露 health（公开监控）。只返回最基础 status，不泄露组件细节（db/redis/jvm 详情后边迭代再开放）
 management:
@@ -126,4 +129,5 @@ stellar:
 
 logging:
   level:
-    com.stellar: ${APP_LOG_LEVEL:debug}
+    # 生产默认 info（APP_LOG_LEVEL 可覆盖）；本地调试起 dev 时设 APP_LOG_LEVEL=debug
+    com.stellar: ${APP_LOG_LEVEL:info}

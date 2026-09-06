@@ -90,7 +90,7 @@ public class TtsRecordService {
             try {
                 var json = objectMapper.readTree(entry.extra());
                 record.setVoice(json.has("voice") ? json.get("voice").asText() : "");
-            } catch (Exception ignored) {}
+            } catch (Exception e) { log.warn("[TTS] extra JSON 解析失败(数据损坏或格式变更): {}", e.getMessage()); }
         }
         return record;
     }

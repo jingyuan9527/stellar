@@ -11,6 +11,7 @@ import com.stellar.system.entity.SysUser;
 import com.stellar.system.mapper.SysUserMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -128,7 +129,12 @@ public class UserService {
         user.setMustChangePassword(useInitPassword ? 1 : 0);
         user.setCreateTime(LocalDateTime.now());
         user.setUpdateTime(LocalDateTime.now());
-        sysUserMapper.insert(user);
+        try {
+            sysUserMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            // 并发写入同一邮箱时被 uk_sys_user_email_active 拦下，转为业务提示
+            throw new BusinessException("该邮箱已被绑定");
+        }
         log.info("[用户管理] 创建用户 userId={} username={} 初始口令={} 操作人={}",
                 user.getId(), user.getUsername(), useInitPassword ? "系统默认" : "管理员指定",
                 StpUtil.getLoginIdAsLong());
@@ -205,7 +211,12 @@ public class UserService {
         update.setId(userId);
         update.setEmail(dto.getEmail());
         update.setUpdateTime(LocalDateTime.now());
-        sysUserMapper.updateById(update);
+        try {
+            sysUserMapper.updateById(update);
+        } catch (DuplicateKeyException e) {
+            // 并发绑定同一邮箱时被 uk_sys_user_email_active 拦下，转为业务提示
+            throw new BusinessException("该邮箱已被绑定");
+        }
         log.info("[用户管理] 绑定邮箱 userId={} email={}", userId, dto.getEmail());
     }
 

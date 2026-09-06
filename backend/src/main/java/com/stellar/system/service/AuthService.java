@@ -16,6 +16,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -118,7 +119,7 @@ public class AuthService {
         if (sysUserMapper.countByUsernameIncludeDeleted(request.getUsername()) > 0) {
             throw new BusinessException("用户名已被占用");
         }
-        // 邮箱无 DB 唯一约束，仅校验在用账号内唯一（软删账号不占用）
+        // 邮箱在用账号内唯一（软删账号不占用），DB 层由 uk_sys_user_email_active 部分唯一索引兜底并发竞态
         Long emailUsed = sysUserMapper.selectCount(new LambdaQueryWrapper<SysUser>()
                 .eq(SysUser::getEmail, request.getEmail()));
         if (emailUsed != null && emailUsed > 0) {
@@ -136,7 +137,12 @@ public class AuthService {
         user.setMustChangePassword(0);
         user.setCreateTime(LocalDateTime.now());
         user.setUpdateTime(LocalDateTime.now());
-        sysUserMapper.insert(user);
+        try {
+            sysUserMapper.insert(user);
+        } catch (DuplicateKeyException e) {
+            // 并发注册同一邮箱时被 uk_sys_user_email_active 拦下，转为业务提示
+            throw new BusinessException("该邮箱已被绑定");
+        }
         log.info("[注册] 新用户注册成功 userId={} username={} email={} ip={}",
                 user.getId(), user.getUsername(), maskEmail(user.getEmail()), ip);
     }
