@@ -24,6 +24,17 @@ export default defineConfig({
       '@': fileURLToPath(new URL('./src', import.meta.url)),
     },
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // 大依赖独立分包：echarts 仅图表页加载，naive-ui 版本内迭代不使业务 chunk 全量失效
+        manualChunks: {
+          echarts: ['echarts'],
+          'naive-ui': ['naive-ui'],
+        },
+      },
+    },
+  },
   server: {
     port: 5173,
     proxy: {

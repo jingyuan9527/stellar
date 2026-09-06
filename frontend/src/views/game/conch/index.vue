@@ -5,6 +5,7 @@ import BrandEmpty from '@/components/BrandEmpty.vue'
 import { iconMap } from '@/utils/icons'
 import { askConch, favoriteConch, createConchShare, getMyFavorites, unfavoriteConch } from '@/api/conch'
 import type { ConchAskResult } from '@/types/api'
+import type { ConchFavorite } from '@/api/conch'
 import { useAuthStore } from '@/store/auth'
 
 const message = useMessage()
@@ -16,7 +17,7 @@ const result = ref<ConchAskResult | null>(null)
 const audioUrl = ref<string | null>(null)
 const audioRef = ref<HTMLAudioElement | null>(null)
 
-const myFavorites = ref<any[]>([])
+const myFavorites = ref<ConchFavorite[]>([])
 
 // 使用说明（登录/游客两个分支共用一份文案，避免双份维护）
 const conchTips = [
@@ -81,7 +82,7 @@ async function onShare() {
   }
 }
 
-async function removeFav(f: any) {
+async function removeFav(f: ConchFavorite) {
   try {
     await unfavoriteConch(f.answerId)
     myFavorites.value = myFavorites.value.filter((x) => x.id !== f.id)
@@ -91,7 +92,7 @@ async function removeFav(f: any) {
   }
 }
 
-function playFav(f: any) {
+function playFav(f: ConchFavorite) {
   if (f.audioUrl) {
     new Audio(`${import.meta.env.VITE_API_BASE_URL}${f.audioUrl}`).play().catch(() => {})
   }
@@ -247,7 +248,7 @@ onBeforeUnmount(() => {
 }
 
 .conch-shell {
-  font-size: 96px;
+  font-size: var(--fs-8xl);
   line-height: 1;
   filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.15));
   transition: transform 0.2s;
@@ -314,7 +315,7 @@ onBeforeUnmount(() => {
 
 @media (max-width: 768px) {
   .conch-shell {
-    font-size: 72px;
+    font-size: var(--fs-7xl);
   }
   .answer-text {
     font-size: var(--fs-4xl);

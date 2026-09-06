@@ -9,6 +9,9 @@ declare module 'vue-router' {
     affix?: boolean
     closable?: boolean
     requiresAuth?: boolean
+    requiresAdmin?: boolean
+    group?: string
+    description?: string
   }
 }
 

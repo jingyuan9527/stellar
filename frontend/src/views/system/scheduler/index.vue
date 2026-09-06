@@ -9,9 +9,11 @@ import {
   getSchedulerPage, createScheduler, updateScheduler, deleteScheduler, runScheduler, getSchedulerLogs,
 } from '@/api/scheduler'
 import type { ScheduledTaskVO, ScheduledTaskLogVO } from '@/api/scheduler'
+import StateError from '@/components/StateError.vue'
 
 const message = useMessage()
 const loading = ref(false)
+const loadError = ref(false)
 const data = ref<ScheduledTaskVO[]>([])
 const total = ref(0)
 const page = reactive({ pageNum: 1, pageSize: 10 })
@@ -44,6 +46,9 @@ async function load() {
     const res = await getSchedulerPage({ pageNum: page.pageNum, pageSize: page.pageSize })
     data.value = res.records
     total.value = res.total
+    loadError.value = false
+  } catch {
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -193,7 +198,9 @@ onMounted(load)
       <template #header-extra>
         <NButton type="primary" size="small" @click="openCreate">新建任务</NButton>
       </template>
+      <StateError v-if="loadError" @retry="load" />
       <NDataTable
+        v-else
         :columns="columns"
         :data="data"
         :loading="loading"
@@ -201,7 +208,7 @@ onMounted(load)
           pageSizes: [10, 20, 50], onUpdatePage: (p: number) => { page.pageNum = p; load() },
           onUpdatePageSize: (s: number) => { page.pageSize = s; page.pageNum = 1; load() } }"
         :scroll-x="900"
-        :row-key="(row: any) => row.id"
+        :row-key="(row: ScheduledTaskVO) => row.id"
       />
       <div class="hint">Cron 为 6 字段（秒 分 时 日 月 周）。任务由后台每分钟扫描 next_run 到期任务执行；多实例已用 Redis 锁防重。</div>
     </NCard>
@@ -240,7 +247,7 @@ onMounted(load)
           :pagination="{ page: logPage.pageNum, pageSize: logPage.pageSize, itemCount: logTotal,
             onUpdatePage: (p: number) => { logPage.pageNum = p; loadLogs() } }"
           :scroll-x="700"
-          :row-key="(row: any) => row.id"
+          :row-key="(row: ScheduledTaskLogVO) => row.id"
         />
         <NEmpty v-else description="暂无执行记录" />
       </NDrawerContent>

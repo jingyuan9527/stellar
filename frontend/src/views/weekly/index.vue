@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import MarkdownIt from 'markdown-it'
 import {
   NButton, NCard, NDrawer, NDrawerContent, NEmpty, NIcon, NInput, NPopconfirm,
   NTag, NTooltip, useMessage,
@@ -15,7 +14,6 @@ import {
 } from '@/api/weekly'
 import type { WeeklyOverviewVO, WeeklyRecordVO, WeeklyReportVO } from '@/api/weekly'
 import { formatTime } from '@/utils/format'
-import { sanitizeHtml } from '@/utils/sanitize'
 import { useAiNotifyStore } from '@/store/aiNotify'
 import { useIsMobile } from '@/composables/useBreakpoint'
 
@@ -23,11 +21,8 @@ const message = useMessage()
 const isMobile = useIsMobile()
 const aiNotify = useAiNotifyStore()
 
-// 周报正文 Markdown 渲染（html=false 防 XSS，再过 sanitize 双保险）
-const markdown = new MarkdownIt({ html: false, linkify: true })
-function renderMarkdown(content: string) {
-  return sanitizeHtml(markdown.render(content || ''))
-}
+// 周报正文 Markdown 渲染：统一走 utils/markdown（sanitize 白名单净化，防外部内容 XSS）
+import { renderMarkdown } from '@/utils/markdown'
 
 const loading = ref(false)
 const loadError = ref(false)

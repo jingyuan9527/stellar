@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, h, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import MarkdownIt from 'markdown-it'
+import { renderMarkdown } from '@/utils/markdown'
 import {
   NCard, NForm, NFormItem, NInput, NButton, NSpace, NDataTable, NTag,
   NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem, NIcon, NSelect,
@@ -36,12 +36,7 @@ const pageHeight = computed(() =>
   isMobile.value ? 'calc(var(--content-height) - 24px)' : 'calc(var(--content-height) - 32px)',
 )
 
-// 详情原文 Markdown 渲染（html=false 防 XSS，linkify 自动识别裸链接）
-const markdown = new MarkdownIt({ html: false, linkify: true })
-
-function renderMarkdown(content: string) {
-  return markdown.render(content || '')
-}
+// 详情原文 Markdown 渲染：统一走 utils/markdown（sanitize 白名单净化，防外部内容 XSS）
 
 /** 内容预览是否含图片/链接（Memos 笔记常见 ![图] 或裸 URL） */
 function hasContentImage(content: string) {
@@ -308,6 +303,7 @@ const query = reactive({
 })
 
 const loading = ref(false)
+const loadError = ref(false)
 const tableData = ref<MemosNote[]>([])
 const total = ref(0)
 const checkedKeys = ref<number[]>([])
@@ -482,6 +478,9 @@ async function loadData() {
     tableData.value = r.records
     total.value = r.total
     pagination.itemCount = r.total
+    loadError.value = false
+  } catch {
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -661,6 +660,8 @@ onBeforeUnmount(() => {
             <NButton type="primary" size="small" @click="handleSearch">查询</NButton>
           </NSpace>
         </template>
+        <StateError v-if="loadError" @retry="loadData" />
+        <template v-else>
         <NDataTable v-if="!isMobile" :columns="columns" :data="tableData" :loading="loading" :pagination="pagination"
           :row-key="(row: MemosNote) => row.id" v-model:checked-row-keys="checkedKeys"
           :row-props="rowProps" flex-height
@@ -725,6 +726,7 @@ onBeforeUnmount(() => {
             @update:page="(p: number) => { pagination.page = p; query.pageNum = p; loadData() }"
             @update:page-size="(s: number) => { pagination.pageSize = s; query.pageSize = s; pagination.page = 1; query.pageNum = 1; loadData() }" />
         </div>
+        </template>
       </NCard>
   </div>
 

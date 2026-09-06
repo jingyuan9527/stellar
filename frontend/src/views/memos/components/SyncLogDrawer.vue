@@ -6,6 +6,7 @@ import type { DataTableColumns } from 'naive-ui'
 import { getMemosSyncLogPage } from '@/api/memos'
 import type { MemosSyncLog } from '@/types/api'
 import { formatTime } from '@/utils/format'
+import StateError from '@/components/StateError.vue'
 import { usePagedTable } from '@/composables/usePagedTable'
 import { formatDuration, syncStatusMeta, syncTriggerLabel } from '../memosSyncFormat'
 
@@ -16,6 +17,7 @@ const props = defineProps<{ width?: number | string }>()
 const logs = ref<MemosSyncLog[]>([])
 const total = ref(0)
 const loading = ref(false)
+const loadError = ref(false)
 const query = { pageNum: 1, pageSize: 10 }
 const pagination = usePagedTable(loadLogs, { query, showSizePicker: false })
 
@@ -50,6 +52,9 @@ async function loadLogs() {
     logs.value = r.records
     total.value = r.total
     pagination.itemCount = r.total
+    loadError.value = false
+  } catch {
+    loadError.value = true
   } finally {
     loading.value = false
   }
@@ -66,7 +71,8 @@ watch(show, (v) => {
       <NAlert type="info" :bordered="false" class="sync-log-hint">
         定时任务每 4 小时整点触发；手动「立即同步」同样记录。共 <b>{{ total }}</b> 条（3 天前自动清理）。
       </NAlert>
-      <NDataTable :columns="columns" :data="logs" :loading="loading" :pagination="pagination"
+      <StateError v-if="loadError" @retry="loadLogs" />
+      <NDataTable v-else :columns="columns" :data="logs" :loading="loading" :pagination="pagination"
         size="small" :scroll-x="760" striped />
     </NDrawerContent>
   </NDrawer>

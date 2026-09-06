@@ -607,7 +607,7 @@ onBeforeUnmount(() => {
 
 .latest-question {
   text-align: center;
-  font-size: 40px;
+  font-size: var(--fs-6xl);
   font-weight: 800;
   padding: 32px 0;
   letter-spacing: 2px;

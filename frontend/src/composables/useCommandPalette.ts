@@ -46,23 +46,23 @@ function buildNavCommands(): Command[] {
   if (!root?.children) return result
   const walk = (records: RouteRecordRaw[], parentPath: string, group: string) => {
     for (const r of records) {
-      if ((r.meta as any)?.hidden) continue
+      if (r.meta?.hidden) continue
       const fullPath = joinPath(parentPath, r.path)
-      const visibleChildren = (r.children ?? []).filter((c) => !(c.meta as any)?.hidden)
+      const visibleChildren = (r.children ?? []).filter((c) => !c.meta?.hidden)
       if (visibleChildren.length > 0) {
-        walk(visibleChildren, fullPath, ((r.meta as any)?.title as string) || group)
+        walk(visibleChildren, fullPath, r.meta?.title || group)
         continue
       }
       if (!isLogin) {
-        const pub = (r.meta as any)?.requiresAuth === false || publicKeys.includes(fullPath)
+        const pub = r.meta?.requiresAuth === false || publicKeys.includes(fullPath)
         if (!pub) continue
       }
-      if ((r.meta as any)?.requiresAdmin && !isAdmin) continue
+      if (r.meta?.requiresAdmin && !isAdmin) continue
       result.push({
         id: `nav:${fullPath}`,
-        title: ((r.meta as any)?.title as string) || (r.name as string) || r.path,
+        title: r.meta?.title || (r.name as string) || r.path,
         group,
-        icon: (r.meta as any)?.icon,
+        icon: r.meta?.icon,
         action: () => { router.push(fullPath) },
       })
     }

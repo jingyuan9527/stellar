@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import { useAuthStore } from '@/store/auth'
+import { consumeSse, ensureSseOk } from '@/utils/sse'
 
 export interface AiNotifyMessage {
   subject: string
@@ -38,38 +39,21 @@ export const useAiNotifyStore = defineStore('aiNotify', () => {
       },
       signal: controller.signal,
     })
-      .then((res) => {
-        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+      .then(async (res) => {
+        // token 失效：踢回登录且不再重连，避免 401 死循环
+        if (res.status === 401) {
+          authStore.handleUnauthorized()
+          connected.value = false
+          return
+        }
+        ensureSseOk(res)
         connected.value = true
         reconnectAttempts = 0
-        const reader = res.body!.getReader()
-        const decoder = new TextDecoder()
-        let buf = ''
-        let currentEvent = ''
-        const pump = (): Promise<void> => {
-          return reader.read().then(({ done, value }) => {
-            if (done) {
-              connected.value = false
-              if (!manualClose) scheduleReconnect()
-              return
-            }
-            buf += decoder.decode(value, { stream: true })
-            const lines = buf.split('\n')
-            buf = lines.pop()!
-            for (const line of lines) {
-              const trimmed = line.trim()
-              if (trimmed.startsWith('event:')) {
-                currentEvent = trimmed.slice(6).trim()
-              } else if (trimmed.startsWith('data:')) {
-                const data = trimmed.slice(5).trim()
-                handleEvent(currentEvent, data)
-                currentEvent = ''
-              }
-            }
-            return pump()
-          })
-        }
-        return pump()
+        await consumeSse(res, ({ event, data }) => {
+          handleEvent(event, data)
+        })
+        connected.value = false
+        if (!manualClose) scheduleReconnect()
       })
       .catch((err) => {
         connected.value = false

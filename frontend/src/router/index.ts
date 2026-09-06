@@ -107,13 +107,13 @@ export const routes: RouteRecordRaw[] = [
             path: '/ai/knowledge',
             name: 'AiKnowledge',
             component: () => import('@/views/ai/knowledge/index.vue'),
-            meta: { title: '知识库', icon: 'book', order: 9, group: '管理' },
+            meta: { title: '知识库', icon: 'book', order: 9, group: '管理', requiresAdmin: true },
           },
           {
             path: '/ai/persona',
             name: 'AiPersona',
             component: () => import('@/views/ai/persona/index.vue'),
-            meta: { title: '人设管理', icon: 'persona', order: 10, group: '管理' },
+            meta: { title: '人设管理', icon: 'persona', order: 10, group: '管理', requiresAdmin: true },
           },
           {
             path: '/ai/rag-eval',
@@ -400,15 +400,6 @@ router.beforeEach(async (to, _from, next) => {
     }
     next({ path: '/login', query: { redirect: to.fullPath } })
     return
-  }
-
-  if (!authStore.userInfo) {
-    try {
-      await authStore.fetchUserInfo()
-    } catch {
-      authStore.handleUnauthorized()
-      return
-    }
   }
 
   // 管理员路由：非管理员登录用户跳回首页（后端 @AdminOnly 接口兜底）

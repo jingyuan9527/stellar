@@ -65,7 +65,7 @@ function reload() {
   max-width: 480px;
 }
 .error-icon {
-  font-size: 40px;
+  font-size: var(--fs-6xl);
   margin-bottom: 12px;
 }
 .error-box h3 {

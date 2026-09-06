@@ -1,5 +1,6 @@
 import { request } from './request'
 import { useAuthStore } from '@/store/auth'
+import { consumeSse, ensureSseOk } from '@/utils/sse'
 import type { AiModel, AiProvider, AiTemplate, AiTemplateQuery, AiChatRecord, AiImageTask, AiVideoTask, AiVideoHistory, PageResult } from '@/types/api'
 
 // ===== AI 供应商 =====
@@ -187,37 +188,23 @@ export async function streamAiChat(
     signal,
   })
 
-  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  ensureSseOk(res)
 
-  const reader = res.body!.getReader()
-  const decoder = new TextDecoder()
   let full = ''
-  let buf = ''
-
-  while (true) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
-    const lines = buf.split('\n')
-    buf = lines.pop()!
-    for (const line of lines) {
-      const trimmed = line.trim()
-      if (!trimmed.startsWith('data:')) continue
-      const data = trimmed.slice(5).trim()
-      let json: { content?: string; done?: boolean; error?: string }
-      try {
-        json = JSON.parse(data)
-      } catch {
-        continue
-      }
-      if (json.done) return full
-      if (json.error) throw new Error(json.error)
-      if (json.content) {
-        full += json.content
-        onDelta(full)
-      }
+  await consumeSse(res, ({ data }) => {
+    let json: { content?: string; done?: boolean; error?: string }
+    try {
+      json = JSON.parse(data)
+    } catch {
+      return
     }
-  }
+    if (json.done) return false
+    if (json.error) throw new Error(json.error)
+    if (json.content) {
+      full += json.content
+      onDelta(full)
+    }
+  })
 
   return full
 }

@@ -63,6 +63,9 @@
   --fs-3xl: 20px;
   --fs-4xl: 24px;
   --fs-5xl: 32px;
+  --fs-6xl: 40px;
+  --fs-7xl: 72px;
+  --fs-8xl: 96px;
 
   /* 行高：紧凑/适中/常规，配合字号阶梯使用 */
   --lh-tight: 1.25;

@@ -101,6 +101,7 @@ const fetchProvider = ref<AiProvider | null>(null)
 const fetchLoading = ref(false)
 const fetchSaving = ref(false)
 const fetchModels = ref<string[]>([])
+type FetchModelRow = { model: string }
 const fetchKeyword = ref('')
 const fetchChecked = ref<string[]>([])
 
@@ -596,7 +597,7 @@ onMounted(loadProviders)
           :columns="fetchModelColumns"
           :data="fetchFiltered"
           :loading="fetchLoading"
-          :row-key="(row: any) => row.model"
+          :row-key="(row: FetchModelRow) => row.model"
           :checked-row-keys="fetchChecked"
           @update:checked-row-keys="(keys: (string | number)[]) => fetchChecked = keys.map(String)"
           :bordered="false"
