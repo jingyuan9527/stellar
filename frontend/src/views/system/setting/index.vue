@@ -254,7 +254,16 @@ async function loadWeekly() {
     // 后端 getAsBoolean：未设置视为开启（默认 true）
     weeklyForm.enabled = e === null || e === undefined || e === '' || e === '1' || e === 'true'
     weeklyForm.modelId = m ? Number(m) : null
-    weeklyForm.prompt = p ?? ''
+    if (p ?? '') {
+      weeklyForm.prompt = p
+    } else {
+      // 未自定义：直接展示内置默认模板，方便在默认基础上编辑；清空保存可回退「跟随内置」
+      try {
+        weeklyForm.prompt = await getWeeklyDefaultPrompt()
+      } catch {
+        // 拉取失败保持留空，仍按内置模板生成
+      }
+    }
   } catch {
     // 读取失败沿用默认值，错误已由拦截器提示
   }
@@ -381,7 +390,7 @@ onMounted(async () => {
                 v-model:value="weeklyForm.prompt"
                 type="textarea"
                 :autosize="{ minRows: 6, maxRows: 14 }"
-                placeholder="留空使用内置模板；{{weekKey}} 与 {{records}} 为占位符"
+                placeholder="清空保存=自动跟随内置模板；{{weekKey}} 与 {{records}} 为占位符"
               />
             </NFormItem>
             <NFormItem :label="''">
@@ -391,7 +400,7 @@ onMounted(async () => {
               </NSpace>
             </NFormItem>
           </NForm>
-          <div class="hint">定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。模板留空时使用内置默认模板，<span v-pre>{{weekKey}}</span> 与 <span v-pre>{{records}}</span> 占位符会在生成时替换为周标识与速记内容。</div>
+          <div class="hint">提示词模板默认展示内置模板，可直接修改后保存；清空保存则回退为自动跟随内置模板，<span v-pre>{{weekKey}}</span> 与 <span v-pre>{{records}}</span> 占位符会在生成时替换为周标识与速记内容。定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。</div>
         </NCard>
       </NGridItem>
 
