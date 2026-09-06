@@ -138,7 +138,18 @@
 - 组件 PascalCase、组合式函数 `useXxx.ts`、CSS class kebab-case；TS 严格模式禁止 `any`。
 - 无障碍：交互对比度 ≥ WCAG AA 4.5:1、可键盘操作、焦点环可见、保留 `prefers-reduced-motion` 降级。
 
-## 十、验收命令
+## 十、工程规约（TS / Pinia / API 层）
+
+> 2026-09 审计后增补，与 UI 各章同效力。
+
+- **API 层**：所有 HTTP 请求走 `api/request.ts` 的 `request()` 封装，类型统一声明在 `src/api/*.ts`（出参类型进 `types/api.d.ts`），组件禁止直接 axios/fetch。允许的例外仅限：SSE 流（`api/ai.ts`/`api/chat.ts`/`store/aiNotify.ts`）、连外部 LLM 端点（`views/ai/lib/llm.ts`）、错误上报（`utils/clientError.ts`）。
+- **SSE**：EventStream 消费统一走 `utils/sse.ts`（`ensureSseOk` + `consumeSse`），禁止再复制粘贴 reader/decoder/`data:` 解析循环；401 由 `ensureSseOk` 与 `request.ts` 同等处理（触发登录跳转）。
+- **类型**：严格模式禁止 `any` / `as any`（第九节重申）。路由 meta 自定义字段（`requiresAdmin/group/description/hidden` 等）必须先补进 `types/route.d.ts` 的 `RouteMeta` 声明，再使用，禁止 `(r.meta as any)` 强转。
+- **Markdown 渲染**：`markdown-it` 实例与 `renderMarkdown()` 统一在 `utils/markdown.ts`（内建 sanitize），页面禁止自建实例；输出进 `v-html` 前必须过 `sanitizeHtml()`（第八节）。
+- **存储收口**：localStorage/sessionStorage 读写只允许出现在 Pinia store（或注释说明的页面级会话状态，如密藏页 sid），组件禁止散落直读写。
+- **三态**：新增 `NDataTable`/卡片流必须接三态组件（第三节），`StateError` 已覆盖 24 个 view，新页面不掉队。
+
+## 十一、验收命令
 
 ```bash
 pnpm typecheck   # vue-tsc -b --noEmit
