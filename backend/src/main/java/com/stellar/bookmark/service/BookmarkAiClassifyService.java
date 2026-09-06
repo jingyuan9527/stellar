@@ -1,5 +1,6 @@
 package com.stellar.bookmark.service;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -100,7 +101,8 @@ public class BookmarkAiClassifyService {
         List<BookmarkCategory> categories = categoryMapper.selectList(null);
         Set<Long> categoryIds = categories.stream().map(BookmarkCategory::getId).collect(Collectors.toSet());
         Map<String, BookmarkCategory> catByName = buildNameIndex(categories);
-        Set<Long> bookmarkIds = bookmarkMapper.selectList(null).stream()
+        Set<Long> bookmarkIds = bookmarkMapper.selectList(
+                        new LambdaQueryWrapper<Bookmark>().select(Bookmark::getId)).stream()
                 .map(Bookmark::getId).collect(Collectors.toSet());
         List<BookmarkClassifyPlanVO.PlanAction> actions = validatePlan(plan.getActions(), bookmarkIds, categoryIds, catByName);
         int executed = executeActions(actions);

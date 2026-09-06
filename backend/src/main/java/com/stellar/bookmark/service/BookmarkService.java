@@ -1,6 +1,8 @@
 package com.stellar.bookmark.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.stellar.bookmark.dto.BookmarkBatchCreateDTO;
 import com.stellar.bookmark.dto.BookmarkBatchDTO;
@@ -33,6 +35,7 @@ import org.springframework.util.StringUtils;
 import java.net.URI;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -461,24 +464,20 @@ public class BookmarkService {
     /** 批量改分类。 */
     @Transactional
     public void batchCategory(BookmarkBatchDTO dto) {
-        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
-        for (Bookmark b : list) {
-            b.setCategoryId(dto.getCategoryId());
-            b.setUpdateTime(LocalDateTime.now());
-            bookmarkMapper.updateById(b);
-        }
+        bookmarkMapper.update(null, new LambdaUpdateWrapper<Bookmark>()
+                .in(Bookmark::getId, dto.getIds())
+                .set(Bookmark::getCategoryId, dto.getCategoryId())
+                .set(Bookmark::getUpdateTime, LocalDateTime.now()));
         log.info("[书签] 批量改分类 count={} categoryId={}", dto.getIds().size(), dto.getCategoryId());
     }
 
     /** 批量切公开/私有。 */
     @Transactional
     public void batchVisibility(BookmarkBatchDTO dto) {
-        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
-        for (Bookmark b : list) {
-            b.setIsPublic(dto.getIsPublic());
-            b.setUpdateTime(LocalDateTime.now());
-            bookmarkMapper.updateById(b);
-        }
+        bookmarkMapper.update(null, new LambdaUpdateWrapper<Bookmark>()
+                .in(Bookmark::getId, dto.getIds())
+                .set(Bookmark::getIsPublic, dto.getIsPublic())
+                .set(Bookmark::getUpdateTime, LocalDateTime.now()));
         log.info("[书签] 批量切公开 count={} isPublic={}", dto.getIds().size(), dto.getIsPublic());
     }
 
@@ -486,14 +485,12 @@ public class BookmarkService {
     @Transactional
     public void batchSecret(BookmarkBatchDTO dto) {
         boolean secret = Integer.valueOf(1).equals(dto.getIsSecret());
-        List<Bookmark> list = bookmarkMapper.selectBatchIds(dto.getIds());
-        for (Bookmark b : list) {
-            b.setIsSecret(secret ? 1 : 0);
-            // 设密藏强制私有；移出密藏回私有，避免误公开
-            b.setIsPublic(0);
-            b.setUpdateTime(LocalDateTime.now());
-            bookmarkMapper.updateById(b);
-        }
+        bookmarkMapper.update(null, new LambdaUpdateWrapper<Bookmark>()
+                .in(Bookmark::getId, dto.getIds())
+                .set(Bookmark::getIsSecret, secret ? 1 : 0)
+                // 设密藏强制私有；移出密藏回私有，避免误公开
+                .set(Bookmark::getIsPublic, 0)
+                .set(Bookmark::getUpdateTime, LocalDateTime.now()));
         log.info("[书签] 批量设密藏 count={} isSecret={}", dto.getIds().size(), dto.getIsSecret());
     }
 
@@ -571,15 +568,15 @@ public class BookmarkService {
 
     /** 全局一键刷新全部简介（含无简介与已有简介，全部重刷）。 */
     public BookmarkJobResultVO summaryAll() {
-        List<Long> ids = bookmarkMapper.selectList(null).stream()
-                .map(Bookmark::getId).collect(Collectors.toList());
+        List<Long> ids = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>().select(Bookmark::getId))
+                .stream().map(Bookmark::getId).collect(Collectors.toList());
         return batchSummary(ids);
     }
 
     /** 全局一键检测所有链接。 */
     public BookmarkJobResultVO checkAll() {
-        List<Long> ids = bookmarkMapper.selectList(null).stream()
-                .map(Bookmark::getId).collect(Collectors.toList());
+        List<Long> ids = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>().select(Bookmark::getId))
+                .stream().map(Bookmark::getId).collect(Collectors.toList());
         return batchCheck(ids);
     }
 
@@ -605,14 +602,9 @@ public class BookmarkService {
     public List<BookmarkCategoryVO> listCategories() {
         List<BookmarkCategory> categories = categoryMapper.selectList(
                 new LambdaQueryWrapper<BookmarkCategory>().orderByAsc(BookmarkCategory::getSortOrder));
-        // 分类名 → 计数
-        Map<Long, Long> countMap = bookmarkMapper.selectList(null).stream()
-                .collect(Collectors.groupingBy(b -> b.getCategoryId() == null ? -1L : b.getCategoryId(),
-                        Collectors.counting()));
-        Map<Long, Long> publicCountMap = bookmarkMapper.selectList(new LambdaQueryWrapper<Bookmark>()
-                        .eq(Bookmark::getIsPublic, 1)).stream()
-                .collect(Collectors.groupingBy(b -> b.getCategoryId() == null ? -1L : b.getCategoryId(),
-                        Collectors.counting()));
+        // 分类计数下推 DB 聚合（GROUP BY），避免全表实体加载进内存
+        Map<Long, Long> countMap = countByCategory(null);
+        Map<Long, Long> publicCountMap = countByCategory(1);
         return categories.stream().map(c -> {
             BookmarkCategoryVO vo = new BookmarkCategoryVO();
             vo.setId(c.getId());
@@ -622,6 +614,27 @@ public class BookmarkService {
             vo.setPublicCount(publicCountMap.getOrDefault(c.getId(), 0L));
             return vo;
         }).collect(Collectors.toList());
+    }
+
+    /**
+     * 按分类聚合计数（category_id 为 NULL 归入 -1L=未分类）。
+     * selectMaps 键大小写/下划线取决于驱动元数据，此处双读兼容 categoryId 与 category_id。
+     */
+    private Map<Long, Long> countByCategory(Integer isPublic) {
+        QueryWrapper<Bookmark> wrapper = new QueryWrapper<Bookmark>()
+                .select("category_id", "COUNT(*) AS cnt")
+                .groupBy("category_id");
+        if (isPublic != null) {
+            wrapper.eq("is_public", isPublic);
+        }
+        Map<Long, Long> result = new HashMap<>();
+        for (Map<String, Object> row : bookmarkMapper.selectMaps(wrapper)) {
+            Object cid = row.containsKey("categoryId") ? row.get("categoryId") : row.get("category_id");
+            Object cnt = row.get("cnt");
+            long categoryId = cid == null ? -1L : ((Number) cid).longValue();
+            result.merge(categoryId, cnt == null ? 0L : ((Number) cnt).longValue(), Long::sum);
+        }
+        return result;
     }
 
     @Transactional
