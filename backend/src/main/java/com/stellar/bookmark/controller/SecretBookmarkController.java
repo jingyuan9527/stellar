@@ -3,6 +3,7 @@ package com.stellar.bookmark.controller;
 import com.stellar.annotation.Log;
 import com.stellar.bookmark.dto.SecretAuthDTO;
 import com.stellar.bookmark.dto.SecretItemsDTO;
+import com.stellar.bookmark.dto.SecretModeDTO;
 import com.stellar.bookmark.dto.SecretPasswordDTO;
 import com.stellar.bookmark.service.SecretBookmarkService;
 import com.stellar.bookmark.vo.BookmarkVO;
@@ -26,9 +27,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 密藏书签：独立于公开/私有的可见性，仅 token 链接可达，可选密码保护。
- * <p>公开接口 {@code @PublicAccess}+限流防爆破，token/sid 无效一律 404（防探测）；
- * 配置接口 {@code @AdminOnly}（token 生成/重置、密码设置）。
+ * 密藏书签：独立于公开/私有的可见性，支持三种访问模式——仅 token（默认）、
+ * 仅密码（固定入口）、token+密码。公开接口 {@code @PublicAccess}+限流防爆破，
+ * token/sid/密码无效一律 404（防探测）；配置接口 {@code @AdminOnly}
+ * （token 生成/重置、密码设置、访问模式切换）。
  */
 @Slf4j
 @RestController
@@ -40,12 +42,12 @@ public class SecretBookmarkController {
 
     // ===== 公开访问（游客持链接可达） =====
 
-    /** 校验 token 是否有效，返回是否需密码；token 无效 404。 */
+    /** 校验访问口径，返回是否需密码；token 类模式 token 无效 404，password 模式固定入口无需 token。 */
     @GetMapping("/info")
     @PublicAccess
     @RateLimit(daily = 60)
     @Log(title = "密藏书签", type = OperationType.QUERY)
-    public Result<Map<String, Object>> info(@RequestParam String token) {
+    public Result<Map<String, Object>> info(@RequestParam(required = false) String token) {
         return Result.success(Map.of("needPassword", secretBookmarkService.needPassword(token)));
     }
 
@@ -95,12 +97,20 @@ public class SecretBookmarkController {
         return Result.success(Map.of("token", secretBookmarkService.resetToken()));
     }
 
-    /** 设置/清除密码（空=清除）。 */
+    /** 设置/清除密码（空=清除，仅 token 模式下允许清除）。 */
     @PutMapping("/config/password")
     @AdminOnly
     @Log(title = "密藏书签", type = OperationType.UPDATE)
     public Result<Void> setPassword(@Valid @RequestBody SecretPasswordDTO dto) {
         secretBookmarkService.setPassword(dto.getPassword());
         return Result.success();
+    }
+
+    /** 切换访问模式（token/password/token_password）；密码类模式要求已设密码，返回刷新后的配置。 */
+    @PutMapping("/config/mode")
+    @AdminOnly
+    @Log(title = "密藏书签", type = OperationType.UPDATE)
+    public Result<Map<String, Object>> setMode(@Valid @RequestBody SecretModeDTO dto) {
+        return Result.success(secretBookmarkService.setMode(dto.getMode()));
     }
 }

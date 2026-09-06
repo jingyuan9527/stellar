@@ -7,11 +7,11 @@ import type { FormInst, FormRules } from 'naive-ui'
 import { getSetting, setSetting, getAiModelsByType, testDingTalkNotify } from '@/api/ai'
 import type { AiModel } from '@/types/api'
 import {
-  getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkPassword,
+  getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkMode, setSecretBookmarkPassword,
 } from '@/api/bookmarks'
 import { getWeeklyDefaultPrompt } from '@/api/weekly'
 import { useSettingStore } from '@/store/setting'
-import type { SecretBookmarkConfig } from '@/types/api'
+import type { SecretAccessMode, SecretBookmarkConfig } from '@/types/api'
 
 const message = useMessage()
 const settingStore = useSettingStore()
@@ -66,6 +66,32 @@ const secretResetting = ref(false)
 const secretPassword = ref('')
 const secretPasswordSaving = ref(false)
 const secretToggling = ref(false)
+const secretModeSaving = ref(false)
+
+/** 三种访问模式：token 即链接钥匙（默认）；password 为固定入口 + 密码；token_password 双重校验 */
+const SECRET_MODE_OPTIONS: { label: string; value: SecretAccessMode }[] = [
+  { label: '仅 token 链接（默认）', value: 'token' },
+  { label: '仅访问密码（固定入口）', value: 'password' },
+  { label: 'token + 密码', value: 'token_password' },
+]
+const secretModeLabel: Record<SecretAccessMode, string> = {
+  token: '仅 token 保护',
+  password: '仅密码访问（固定入口）',
+  token_password: 'token + 密码双保护',
+}
+
+/** 切换访问模式：成功后整份 config 以后端返回为准（url 随模式变化）；失败时选择器自动回弹 */
+async function handleModeChange(mode: SecretAccessMode) {
+  secretModeSaving.value = true
+  try {
+    secretConfig.value = await setSecretBookmarkMode(mode)
+    message.success('访问模式已切换')
+  } catch {
+    // 密码类模式未设密码会被后端拒绝，错误已由拦截器提示
+  } finally {
+    secretModeSaving.value = false
+  }
+}
 
 /**
  * 切换密藏总开关。开关本身常驻可见——若关闭后连开关一起隐藏，
@@ -388,6 +414,17 @@ onMounted(async () => {
             <div v-if="secretLoading" class="secret-loading">加载中…</div>
             <div v-else-if="secretConfig" class="secret-config">
               <div class="secret-row">
+                <span class="secret-label">访问模式</span>
+                <NSelect
+                  :value="secretConfig.mode"
+                  :options="SECRET_MODE_OPTIONS"
+                  :loading="secretModeSaving"
+                  size="small"
+                  class="secret-mode-select"
+                  @update:value="handleModeChange"
+                />
+              </div>
+              <div class="secret-row">
                 <span class="secret-label">访问链接</span>
                 <div class="secret-link-wrap">
                   <span class="secret-link">{{ secretLink() }}</span>
@@ -411,14 +448,19 @@ onMounted(async () => {
               </div>
               <div class="secret-row">
                 <span class="secret-label">当前状态</span>
-                <span class="secret-status">{{ secretConfig.needPassword ? '已启用密码保护' : '仅 token 保护' }}</span>
+                <span class="secret-status">{{ secretModeLabel[secretConfig.mode] }}</span>
               </div>
               <div class="secret-row">
                 <span class="secret-label">重置 token</span>
                 <NButton size="small" secondary :loading="secretResetting" @click="handleResetToken">重置</NButton>
               </div>
-              <div class="hint">密藏书签仅通过上方链接访问，不在任何菜单/列表展示。重置 token 后旧链接立即失效。</div>
-            </div></template>
+              <div class="hint">
+                三种访问模式：「仅 token」凭链接即看（默认）；「仅访问密码」走固定入口，无 token、凭密码进入；
+                「token + 密码」需持有链接并输入密码。切换到密码类模式前需先设置访问密码。
+                重置 token 后旧链接立即失效，所有模式下的已解锁会话一并作废。
+              </div>
+            </div>
+          </template>
           <div v-else class="secret-off-hint">
             密藏入口已全部隐藏：书签管理中不再出现「密藏」分组、筛选与批量操作，本卡片也不再展示访问链接。
             已存在的密藏书签数据保持不变，重新开启后即可恢复管理。
@@ -462,6 +504,7 @@ onMounted(async () => {
 }
 .secret-pwd-wrap { display: flex; align-items: center; gap: 8px; flex: 1; }
 .secret-pwd-input { max-width: 260px; }
+.secret-mode-select { max-width: 240px; }
 .secret-status { font-size: var(--fs-sm); color: var(--c-text-1); }
 .secret-toggle-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
 .secret-off-hint {

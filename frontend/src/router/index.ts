@@ -323,7 +323,8 @@ export const routes: RouteRecordRaw[] = [
     ],
   },
   {
-    path: '/bookmarks/secret/:token',
+    // :token? 可选——「仅密码」访问模式使用固定入口 /bookmarks/secret（无 token）
+    path: '/bookmarks/secret/:token?',
     name: 'BookmarksSecret',
     component: () => import('@/views/bookmarks/secret.vue'),
     meta: { title: '密藏', requiresAuth: false, hidden: true },

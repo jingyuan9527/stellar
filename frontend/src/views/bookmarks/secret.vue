@@ -10,18 +10,21 @@ import { hostnameOf, useBookmarkFavicon } from '@/utils/bookmarkFavicon'
 import { iconMap } from '@/utils/icons'
 
 /**
- * 密藏书签页：token 链接可达的只读陈列页。
+ * 密藏书签页：token 链接或固定入口（仅密码模式）可达的只读陈列页。
  * <p>与后台书签管理页解耦——本页只有展示能力，增删改统一走后台（token 仅授予读权限）。
+ * <p>访问模式由后端配置决定：token 类模式链接含 token；「仅密码」模式走固定入口
+ * /bookmarks/secret，无 token，info/auth 携带空 token 由后端按模式校验。
  * <p>会话：解锁后 sid 存 sessionStorage（关标签即失效，不长期落盘），刷新无需重输口令。
  * <p>借阅期（SID_TTL）由后端下发 expireAt，前端不再硬编码；设口令时可「上锁」主动作废 sid。
  * <p>排序为纯前端行为：后端只下发固定顺序（置顶 + 创建时间倒序），其余序在此重排。
  */
 
 const route = useRoute()
+/** token 类模式来自 URL；仅密码模式为固定入口，此处为空串，合法性统一由后端裁决 */
 const token = String(route.params.token || '')
 
 const DAY_MS = 24 * 60 * 60 * 1000
-const SESSION_KEY = `secret_sid:${token}`
+const SESSION_KEY = `secret_sid:${token || '__fixed__'}`
 const ALL = '__all__'
 const UNCATEGORIZED = '未归类'
 /** 逐卡入场动画的延迟上限，防止长列表尾部等待过久 */
@@ -251,10 +254,6 @@ async function loadItems(sid: string, hadSession: boolean) {
 }
 
 async function init() {
-  if (!token) {
-    state.value = 'notfound'
-    return
-  }
   state.value = 'loading'
   const cached = readSession()
   if (cached) {
@@ -264,6 +263,7 @@ async function init() {
     return
   }
   try {
+    // token 类模式验 token（无效 404）；仅密码模式固定入口，后端直接返回 needPassword=true
     const info = await secretBookmarkInfo(token)
     needPassword.value = info.needPassword
     if (info.needPassword) {

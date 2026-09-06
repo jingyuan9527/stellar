@@ -11,6 +11,7 @@ import type {
   BookmarkQuery,
   BookmarkSave,
   PageResult,
+  SecretAccessMode,
   SecretAuthResult,
   SecretBookmarkConfig,
 } from '@/types/api'
@@ -135,9 +136,9 @@ export function reorderBookmarkCategories(ids: number[]) {
 
 // ===== 密藏书签 =====
 
-/** 校验 token 是否有效，返回是否需密码（token 无效抛 404） */
-export function secretBookmarkInfo(token: string) {
-  return request<{ needPassword: boolean }>({ url: '/bookmarks/secret/info', method: 'get', params: { token } })
+/** 校验访问口径，返回是否需密码（token 类模式 token 无效抛 404；password 模式固定入口无需 token） */
+export function secretBookmarkInfo(token?: string) {
+  return request<{ needPassword: boolean }>({ url: '/bookmarks/secret/info', method: 'get', params: { token: token ?? '' } })
 }
 
 /** 密码解锁，成功返回 sid */
@@ -168,4 +169,9 @@ export function resetSecretBookmarkToken() {
 /** 设置/清除密藏密码（管理，空=清除） */
 export function setSecretBookmarkPassword(password: string) {
   return request<void>({ url: '/bookmarks/secret/config/password', method: 'put', data: { password } })
+}
+
+/** 切换密藏访问模式（管理；返回刷新后的配置，含新 url） */
+export function setSecretBookmarkMode(mode: SecretAccessMode) {
+  return request<SecretBookmarkConfig>({ url: '/bookmarks/secret/config/mode', method: 'put', data: { mode } })
 }

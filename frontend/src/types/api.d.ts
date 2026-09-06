@@ -905,9 +905,13 @@ export interface BookmarkClassifyApplyResult {
   actions: BookmarkPlanAction[]
 }
 
+/** 密藏访问模式：token=仅 token 链接（默认）/ password=固定入口+密码 / token_password=token+密码 */
+export type SecretAccessMode = 'token' | 'password' | 'token_password'
+
 /** 密藏页配置（管理） */
 export interface SecretBookmarkConfig {
   token: string
+  mode: SecretAccessMode
   needPassword: boolean
   url: string
 }
