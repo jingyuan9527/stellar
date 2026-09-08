@@ -4,12 +4,18 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 外部向量库端口：Qdrant 等实现的统一缝。collection 按向量维度隔离（外部库维度建后固定，
+ * 外部向量库端口：Qdrant / Upstash 等实现的统一缝。collection 按向量维度隔离（外部库维度建后固定，
  * 而系统多 embedding 模型维度不同），命名由实现方约定。
  * <p>调用方经 {@link RagVectorGateway} 使用本端口，网关负责降级与静默写；
  * 实现方法允许抛异常，由网关裁决吞或透传。
  */
 public interface ExternalVectorStore {
+
+    /** 实现方 provider 标识，与 sys_setting {@code rag_vector_provider} 取值一致。 */
+    String providerId();
+
+    /** 当前该 provider 是否已配置启用（网关据此路由，同一时刻至多一个 provider 启用）。 */
+    boolean enabled();
 
     /** 连通性探测（配置页"测试连接"与运行前健康检查）。 */
     boolean ping();

@@ -23,17 +23,26 @@ const form = ref<VectorStoreConfig>({
   host: '',
   port: 6333,
   https: false,
+  url: '',
   apiKey: null,
   hasApiKey: false,
+  token: null,
+  hasToken: false,
 })
 
-// API key 输入框独立承载（v-model 不可写表达式；null 语义=保持不变，空输入即保持）
+// 密钥输入框独立承载（v-model 不可写表达式；null 语义=保持不变，空输入即保持）
 const apiKeyInput = ref('')
+const tokenInput = ref('')
 
 const rules: FormRules = {
   host: [{
     validator: (_r, _v: string) => form.value.provider !== 'qdrant' || !!form.value.host.trim(),
     message: '启用 Qdrant 时主机地址不能为空',
+    trigger: ['blur', 'input'],
+  }],
+  url: [{
+    validator: (_r, _v: string) => form.value.provider !== 'upstash' || !!form.value.url.trim(),
+    message: '启用 Upstash 时索引 URL 不能为空',
     trigger: ['blur', 'input'],
   }],
 }
@@ -42,8 +51,9 @@ async function load() {
   loading.value = true
   try {
     const cfg = await getVectorStoreConfig()
-    form.value = { ...cfg, apiKey: null }
+    form.value = { ...cfg, apiKey: null, token: null }
     apiKeyInput.value = ''
+    tokenInput.value = ''
     loadError.value = false
   } catch {
     // 页面级错误占位 + 重试
@@ -57,7 +67,9 @@ function payload(): VectorStoreConfig {
   return {
     ...form.value,
     host: form.value.host.trim(),
+    url: form.value.url.trim(),
     apiKey: apiKeyInput.value.trim() ? apiKeyInput.value.trim() : null,
+    token: tokenInput.value.trim() ? tokenInput.value.trim() : null,
   }
 }
 
@@ -92,7 +104,7 @@ async function handleSaveAndTest() {
       message.success('连通正常，配置已生效')
       await load()
     } else {
-      message.error('连通失败：检查服务是否启动、地址端口与 api-key 是否正确（详情见后端日志）')
+      message.error('连通失败：检查服务是否启动、地址端口与密钥是否正确（详情见后端日志）')
     }
   } catch {
     // 错误已由拦截器提示
@@ -109,9 +121,11 @@ onMounted(load)
     <NCard title="向量库配置" :bordered="false">
       <NSpace vertical :size="12">
         <NAlert type="info" :bordered="false">
-          RAG 稠密检索的存储源。默认内存余弦；切换到 Qdrant 后新写入的向量双写至外部库，
+          RAG 稠密检索的存储源。默认内存余弦；切换到 Qdrant 或 Upstash Vector 后新写入的向量双写至外部库，
           检索优先走外部源。外部集合尚未灌数据或故障时自动回退内存余弦，切换零感知、不阻断聊天。
           切换后建议对各知识库/备忘执行一次「重建索引」把历史向量灌入外部库。
+          Upstash 为 Serverless 索引：需先在控制台创建 DENSE+COSINE 索引（维度与默认 Embedding 模型一致），
+          再把索引 REST URL 与 token 填到这里。
         </NAlert>
 
         <StateError v-if="loadError" @retry="load" />
@@ -130,6 +144,7 @@ onMounted(load)
               <NSpace :size="8" wrap>
                 <NRadioButton value="memory">内存余弦</NRadioButton>
                 <NRadioButton value="qdrant">Qdrant</NRadioButton>
+                <NRadioButton value="upstash">Upstash Vector</NRadioButton>
               </NSpace>
             </NRadioGroup>
           </NFormItem>
@@ -152,10 +167,26 @@ onMounted(load)
               />
             </NFormItem>
           </template>
+          <template v-if="form.provider === 'upstash'">
+            <NFormItem label="索引 URL" path="url">
+              <NInput
+                v-model:value="form.url"
+                placeholder="如 https://demo-abc123.upstash.io（控制台索引页复制 REST URL）"
+              />
+            </NFormItem>
+            <NFormItem label="REST Token" path="token">
+              <NInput
+                v-model:value="tokenInput"
+                type="password"
+                show-password-on="click"
+                :placeholder="form.hasToken ? '已配置（留空保持不变）' : '未配置（控制台索引页复制 token）'"
+              />
+            </NFormItem>
+          </template>
           <NSpace :size="8" wrap>
             <NButton type="primary" :loading="saving" @click="handleSave">保存</NButton>
             <NButton
-              v-if="form.provider === 'qdrant'"
+              v-if="form.provider === 'qdrant' || form.provider === 'upstash'"
               :loading="testing"
               @click="handleSaveAndTest"
             >

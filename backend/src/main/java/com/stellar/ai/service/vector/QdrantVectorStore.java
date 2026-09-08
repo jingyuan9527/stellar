@@ -34,10 +34,23 @@ public class QdrantVectorStore implements ExternalVectorStore {
 
     private static final Duration TIMEOUT = Duration.ofSeconds(15);
 
+    /** 与 sys_setting rag_vector_provider 取值一致（参见 {@link QdrantConnectionHolder}）。 */
+    public static final String PROVIDER_ID = "qdrant";
+
     private final ObjectMapper objectMapper;
     private final QdrantConnectionHolder connection;
 
     // ===== ExternalVectorStore =====
+
+    @Override
+    public String providerId() {
+        return PROVIDER_ID;
+    }
+
+    @Override
+    public boolean enabled() {
+        return connection.externalEnabled();
+    }
 
     @Override
     public boolean ping() {

@@ -16,22 +16,24 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * {@link VectorStoreConfigService} 单测：provider 校验、Qdrant 参数校验、
- * API key 明文落库（与 AI 供应商同口径）与只写不读回显。
+ * {@link VectorStoreConfigService} 单测：provider 校验、Qdrant/Upstash 连接参数校验、
+ * 密钥明文落库（与 AI 供应商同口径）与只写不读回显、双 holder 缓存失效。
  */
 class VectorStoreConfigServiceTest {
 
     private SysSettingService sysSettingService;
     private RagVectorGateway gateway;
-    private QdrantConnectionHolder holder;
+    private QdrantConnectionHolder qdrantHolder;
+    private UpstashConnectionHolder upstashHolder;
     private VectorStoreConfigService service;
 
     @BeforeEach
     void setUp() {
         sysSettingService = mock(SysSettingService.class);
         gateway = mock(RagVectorGateway.class);
-        holder = mock(QdrantConnectionHolder.class);
-        service = new VectorStoreConfigService(sysSettingService, gateway, holder);
+        qdrantHolder = mock(QdrantConnectionHolder.class);
+        upstashHolder = mock(UpstashConnectionHolder.class);
+        service = new VectorStoreConfigService(sysSettingService, gateway, qdrantHolder, upstashHolder);
     }
 
     private VectorStoreConfigDTO qdrantDto() {
@@ -43,11 +45,23 @@ class VectorStoreConfigServiceTest {
         return dto;
     }
 
+    private VectorStoreConfigDTO upstashDto() {
+        VectorStoreConfigDTO dto = new VectorStoreConfigDTO();
+        dto.setProvider("upstash");
+        dto.setUrl(" https://demo-abc123.upstash.io ");
+        return dto;
+    }
+
     @Test
     void save_非法provider拒绝() {
         VectorStoreConfigDTO dto = qdrantDto();
         dto.setProvider("milvus");
         assertThrows(IllegalArgumentException.class, () -> service.save(dto));
+    }
+
+    @Test
+    void save_nullProvider拒绝() {
+        assertThrows(IllegalArgumentException.class, () -> service.save(new VectorStoreConfigDTO()));
     }
 
     @Test
@@ -65,11 +79,49 @@ class VectorStoreConfigServiceTest {
     }
 
     @Test
+    void save_upstash缺url拒绝() {
+        VectorStoreConfigDTO dto = upstashDto();
+        dto.setUrl(" ");
+        assertThrows(IllegalArgumentException.class, () -> service.save(dto));
+    }
+
+    @Test
+    void save_upstash非upstash域名拒绝() {
+        VectorStoreConfigDTO dto = upstashDto();
+        dto.setUrl("https://evil.example.com");
+        assertThrows(IllegalArgumentException.class, () -> service.save(dto));
+    }
+
+    @Test
+    void save_upstash带路径query拒绝() {
+        VectorStoreConfigDTO dto = upstashDto();
+        dto.setUrl("https://demo-abc123.upstash.io/upsert?x=1");
+        assertThrows(IllegalArgumentException.class, () -> service.save(dto));
+    }
+
+    @Test
     void save_带apiKey明文落库_无需环境变量() {
         VectorStoreConfigDTO dto = qdrantDto();
         dto.setApiKey("plain-key");
         service.save(dto);
         verify(sysSettingService).set(eq(QdrantConnectionHolder.KEY_API_KEY), eq("plain-key"), anyString());
+    }
+
+    @Test
+    void save_upstash带token明文落库() {
+        VectorStoreConfigDTO dto = upstashDto();
+        dto.setToken("rest-token");
+        service.save(dto);
+        verify(sysSettingService).set(eq(UpstashConnectionHolder.KEY_TOKEN), eq("rest-token"), anyString());
+        verify(sysSettingService).set(eq(UpstashConnectionHolder.KEY_URL), eq("https://demo-abc123.upstash.io"), anyString());
+    }
+
+    @Test
+    void save_upstash空串token显式清除() {
+        VectorStoreConfigDTO dto = upstashDto();
+        dto.setToken("");
+        service.save(dto);
+        verify(sysSettingService).set(eq(UpstashConnectionHolder.KEY_TOKEN), eq(""), anyString());
     }
 
     @Test
@@ -83,7 +135,8 @@ class VectorStoreConfigServiceTest {
         verify(sysSettingService).set(eq(QdrantConnectionHolder.KEY_HTTPS), eq("0"), anyString());
         // null=未提交 key，不落 api key 设置
         verify(sysSettingService, never()).set(contains("api_key"), anyString(), anyString());
-        verify(holder).invalidate();
+        verify(qdrantHolder).invalidate();
+        verify(upstashHolder).invalidate();
     }
 
     @Test
@@ -106,6 +159,17 @@ class VectorStoreConfigServiceTest {
         assertTrue(dto.getHasApiKey());
         assertFalse(Boolean.TRUE.equals(dto.getHttps()));
         assertEquals(6333, dto.getPort());
+    }
+
+    @Test
+    void get_upstash回显url与token标记() {
+        when(sysSettingService.get(QdrantConnectionHolder.KEY_PROVIDER, "memory")).thenReturn("upstash");
+        when(sysSettingService.get(UpstashConnectionHolder.KEY_URL, "")).thenReturn("https://demo-abc123.upstash.io");
+        when(sysSettingService.get(UpstashConnectionHolder.KEY_TOKEN, "")).thenReturn("stored-token");
+        VectorStoreConfigDTO dto = service.get();
+        assertEquals("upstash", dto.getProvider());
+        assertEquals("https://demo-abc123.upstash.io", dto.getUrl());
+        assertTrue(dto.getHasToken());
     }
 
     private static String eq(String s) {

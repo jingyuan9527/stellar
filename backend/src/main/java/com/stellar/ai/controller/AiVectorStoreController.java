@@ -18,7 +18,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * AI 向量库配置：全局存储源（内存余弦 / 外部 Qdrant）的查看、保存、连通测试。
+ * AI 向量库配置：全局存储源（内存余弦 / 外部 Qdrant / Upstash Vector）的查看、保存、连通测试。
  * 全部 @AdminOnly：改全局检索源属管理员操作（与商城邮件配置同口径）。
  */
 @Slf4j

@@ -12,7 +12,6 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
@@ -23,19 +22,18 @@ import static org.mockito.Mockito.when;
 
 /**
  * {@link RagVectorGateway} 单测：读降级语义（未启用/失败→null 回退内存）、写静默吞异常、
- * 标准字段注入与跨维度过滤删除。
+ * 标准字段注入与跨维度过滤删除、多 provider 路由（同一时刻仅一个 enabled）。
  */
 class RagVectorGatewayTest {
 
-    private QdrantConnectionHolder connection;
     private ExternalVectorStore store;
     private RagVectorGateway gateway;
 
     @BeforeEach
     void setUp() {
-        connection = mock(QdrantConnectionHolder.class);
         store = mock(ExternalVectorStore.class);
-        gateway = new RagVectorGateway(connection, store);
+        when(store.enabled()).thenReturn(true);
+        gateway = new RagVectorGateway(List.of(store));
     }
 
     private ScoredVectorPoint hit(String key, double score) {
@@ -46,14 +44,13 @@ class RagVectorGatewayTest {
 
     @Test
     void search_外部未启用返回null走内存回退() {
-        when(connection.externalEnabled()).thenReturn(false);
+        when(store.enabled()).thenReturn(false);
         assertNull(gateway.search("kb", 1L, new float[]{1f}, 4));
         verify(store, never()).search(anyString(), any(), anyInt(), any());
     }
 
     @Test
     void search_集合未创建视为未就绪回退内存() {
-        when(connection.externalEnabled()).thenReturn(true);
         when(store.collectionExists(anyString())).thenReturn(false);
         assertNull(gateway.search("kb", 1L, new float[]{1f, 2f}, 4));
         verify(store, never()).search(anyString(), any(), anyInt(), any());
@@ -61,13 +58,12 @@ class RagVectorGatewayTest {
 
     @Test
     void search_查询向量为空直接回退() {
-        when(connection.externalEnabled()).thenReturn(true);
         assertNull(gateway.search("kb", 1L, null, 4));
     }
 
     @Test
     void search_外部失败返回null不抛出() {
-        when(connection.externalEnabled()).thenReturn(true);
+        when(store.collectionExists(anyString())).thenReturn(true);
         when(store.search(anyString(), any(), anyInt(), any()))
                 .thenThrow(new RuntimeException("connection refused"));
         assertNull(gateway.search("kb", 1L, new float[]{1f, 2f}, 4));
@@ -75,7 +71,6 @@ class RagVectorGatewayTest {
 
     @Test
     void search_命中按维度集合过滤来源() {
-        when(connection.externalEnabled()).thenReturn(true);
         when(store.collectionExists(anyString())).thenReturn(true);
         when(store.search(anyString(), any(), anyInt(), any()))
                 .thenReturn(List.of(hit("kb:11", 0.9)));
@@ -89,7 +84,6 @@ class RagVectorGatewayTest {
 
     @Test
     void upsertBatchQuietly_注入标准payload并写入() {
-        when(connection.externalEnabled()).thenReturn(true);
         Map<String, Object> payload = new HashMap<>();
         payload.put("text", "A");
         gateway.upsertBatchQuietly("kb", 5L, List.of("kb:1"),
@@ -113,7 +107,7 @@ class RagVectorGatewayTest {
 
     @Test
     void upsertBatchQuietly_外部未启用不写() {
-        when(connection.externalEnabled()).thenReturn(false);
+        when(store.enabled()).thenReturn(false);
         gateway.upsertBatchQuietly("kb", 5L, List.of("kb:1"),
                 List.of(new float[]{1f}), List.of(new HashMap<>()));
         verify(store, never()).upsertBatch(anyString(), anyList());
@@ -121,7 +115,6 @@ class RagVectorGatewayTest {
 
     @Test
     void upsertBatchQuietly_写失败吞异常不影响主流程() {
-        when(connection.externalEnabled()).thenReturn(true);
         doThrow(new RuntimeException("boom")).when(store)
                 .upsertBatch(anyString(), anyList());
         gateway.upsertBatchQuietly("kb", 5L, List.of("kb:1"),
@@ -131,7 +124,6 @@ class RagVectorGatewayTest {
 
     @Test
     void deleteByFilterQuietly_跨全部自有集合删除() {
-        when(connection.externalEnabled()).thenReturn(true);
         when(store.listCollections())
                 .thenReturn(List.of("stellar_kb_1024", "stellar_memos_768", "other_app"));
         Map<String, Object> filter = Map.of("source_type", "kb", "source_key", 3L);
@@ -143,10 +135,35 @@ class RagVectorGatewayTest {
 
     @Test
     void deletePointQuietly_单点按pointKey过滤() {
-        when(connection.externalEnabled()).thenReturn(true);
         when(store.listCollections()).thenReturn(List.of("stellar_kb_1024"));
         gateway.deletePointQuietly("kb:9");
         verify(store).deleteByFilter(eq("stellar_kb_1024"),
                 eq(Map.of("point_key", "kb:9")));
+    }
+
+    @Test
+    void 多provider仅路由到enabled的那个() {
+        ExternalVectorStore other = mock(ExternalVectorStore.class);
+        when(other.enabled()).thenReturn(false);
+        when(store.listCollections()).thenReturn(List.of("stellar_kb_1024"));
+        RagVectorGateway multi = new RagVectorGateway(List.of(other, store));
+        multi.deletePointQuietly("kb:9");
+        verify(store).deleteByFilter(eq("stellar_kb_1024"), eq(Map.of("point_key", "kb:9")));
+        verify(other, never()).deleteByFilter(anyString(), any());
+    }
+
+    @Test
+    void pingQuietly_未启用返回false() {
+        when(store.enabled()).thenReturn(false);
+        assertEquals(false, gateway.pingQuietly());
+        verify(store, never()).ping();
+    }
+
+    @Test
+    void upsertBatchQuietly_未启用时activeStore为null不抛() {
+        when(store.enabled()).thenReturn(false);
+        gateway.upsertBatchQuietly("kb", 5L, List.of("kb:1"),
+                List.of(new float[]{1f}), List.of(new HashMap<>()));
+        verify(store, never()).upsertBatch(anyString(), anyList());
     }
 }
