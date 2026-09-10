@@ -25,6 +25,8 @@
         <jsoup.version>1.23.1</jsoup.version>
         <!-- LLM 编排层：langchain4j（版本 1.19.0，2026-08 稳定线），见 work/langchain4j-migration.md -->
         <langchain4j.version>1.19.0</langchain4j.version>
+        <!-- MCP Server 官方封装（Spring AI）：1.1.x 对齐 Spring Boot 3.5 主线，见 work/mcp-server.md -->
+        <spring-ai.version>1.1.6</spring-ai.version>
         <!-- JDK 21+ 默认禁止动态加载 Java agent（JEP 451）：Mockito inline mock maker / jacoco 均依赖 ByteBuddy agent，
              必须显式允许 self-attach + 动态加载，否则全部 mock 测试报 "Could not self-attach to current VM"。
              jacoco prepare-agent 默认 append=true，会在此值后追加 -javaagent 参数。 -->
@@ -38,6 +40,14 @@
                 <groupId>dev.langchain4j</groupId>
                 <artifactId>langchain4j-bom</artifactId>
                 <version>${langchain4j.version}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+            <!-- Spring AI BOM：MCP Server 官方封装版本对齐（spring-ai.version） -->
+            <dependency>
+                <groupId>org.springframework.ai</groupId>
+                <artifactId>spring-ai-bom</artifactId>
+                <version>${spring-ai.version}</version>
                 <type>pom</type>
                 <scope>import</scope>
             </dependency>
@@ -134,6 +144,17 @@
         <dependency>
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-open-ai</artifactId>
+        </dependency>
+
+        <!-- MCP Server（HTTP/SSE 远程传输）：spring-ai 官方封装，暴露本应用工具给 AI 客户端，
+             仅服务端构件（不引 model client，避免与 langchain4j 编排层双轨演进） -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-mcp-annotations</artifactId>
         </dependency>
 
         <dependency>

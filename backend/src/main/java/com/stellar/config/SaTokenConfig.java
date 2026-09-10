@@ -1,6 +1,7 @@
 package com.stellar.config;
 
 import com.stellar.interceptor.AuthInterceptor;
+import com.stellar.interceptor.McpAuthInterceptor;
 import com.stellar.interceptor.RateLimitInterceptor;
 import com.stellar.interceptor.RequestLogInterceptor;
 import com.stellar.infra.RateLimitService;
@@ -56,6 +57,16 @@ public class SaTokenConfig implements WebMvcConfigurer {
         // 限流：识别 @RateLimit，游客按 IP / 登录用户按 userId 单日计数，超限 429（注册在鉴权之后）
         registry.addInterceptor(new RateLimitInterceptor(rateLimitService))
                 .addPathPatterns("/**");
+        // MCP 端点登录拦截：MCP 端点是 RouterFunction，AuthInterceptor 的 HandlerMethod 分支不拦，
+        // 在此单独强制登录（复用 Sa-Token 登录态），防匿名直连 MCP 工具端点
+        registry.addInterceptor(new McpAuthInterceptor())
+                .addPathPatterns(
+                        // Streamable HTTP 传输端点
+                        "/mcp",
+                        // SSE 传输端点（如 protocol 切换为 SSE 时兜底护栏）
+                        "/sse",
+                        "/mcp/message"
+                );
     }
 
     /**

@@ -52,6 +52,14 @@ spring:
     multipart:
       max-file-size: 10MB
       max-request-size: 10MB
+  # MCP Server（对外 MCP 接口，Spring AI）：Streamable HTTP 协议，默认端点 /mcp
+  ai:
+    mcp:
+      server:
+        name: stellar-mcp-server
+        version: 1.0.0
+        # SSE / STREAMABLE / STATELESS 三选一；Streamable HTTP 为现代远程传输（单端点 /mcp）
+        protocol: STREAMABLE
 
 mybatis-plus:
   configuration:

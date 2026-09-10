@@ -44,3 +44,22 @@ Lettuce + `sa-token-redis-jackson` + Spring Cache。`RedisConfig`：`RedisTempla
 - 书签 `com.stellar.bookmark`：站主（管理员）个人收藏池，无 owner 维度。三表 `bookmark_category`（自定义分类，sort_order 拖拽排序）+ `bookmark`（url/title/summary/note/category_id/is_public/is_valid/is_pinned/is_secret）+ `sys_setting` 密藏配置。管理接口全部 `@AdminOnly`+`@Log`；游客公开页 `GET /bookmarks/public` `@PublicAccess`+`@RateLimit(daily=120)` 仅返回公开且有效书签（脱敏不含 note）。URL 业务层规范化（无 scheme 补 https://）+ 查重（已存在抛异常），无 DB 唯一约束。新增抓取标题（jsoup+SafeUrlValidator 防 SSRF）后落库，AI 简介经 `BookmarkAiService`（独立 bean 保证 `@Async("aiTaskExecutor")` 生效，复用 `AiAgentLoopService`+`WebPageFetchTool`，走 `sys_ai_usage` 计费）异步生成，失败仅 summary 空可手动刷新；异步后置任务统一经 `BookmarkService.afterCommit` 在事务提交后触发（见 `docs/guide/gotchas.md`「事务未提交就发异步任务」）；新增时 `skip_ai_summary=true` 跳过 AI 简介（标题照抓、健康检测仍执行）。链接失效检测为纯 HTTP（`LinkCheckService` 宽松判定，不耗 AI）：手动跟随重定向最多 5 跳且每跳重过 `SafeUrlValidator`（防 301 指向死链/内网）；HEAD 探活，2xx 有效、3xx 跟随、其余状态码一律降级 GET 复核，复核仅 404/410 与 5xx 判失效，401/403/405/429 等鉴权/反爬/限流均视为有效（站点在，只是不让看）；网络抖动自动重试 1 次。检测异常（URL 非法或被 SSRF 拦截）抛 `BusinessException` 由上层计 `failed` 而非误标失效，并将 `check_status` 回退 0（防前端无限轮询）。批量刷新简介/检测链接/全局一键均为串行同步 + `BookmarkJobResultVO` 汇总（检测场景另附 `valid`/`invalid` 计数，前端长超时）。删分类书签自动归入未分类（category_id=null）。**批量新增 `POST /bookmarks/batch`**：一行一 URL（空行/`#` 注释行跳过、批内重复合并，上限 50），无效/已收藏行记入失败明细 `BookmarkBatchCreateResultVO{inserted,failed[]}` 好行照存；标题抓取+健康检测+AI 简介全部挪入 `BookmarkAiService.postCreateBatchAsync`（单线程串行，避免并发外部请求打满 `aiTaskExecutor`）异步后置，落库即返回。**AI 智能分类 `BookmarkAiClassifyService`**：`POST /bookmarks/ai/classify/suggest`（每日限流 50，单次 ≤50 书签）取选中书签组上下文（id/title/url/summary/当前分类名，note 不给 + 现有分类名清单）→ 单次 `chatCompletionWithTools` 用 function-calling 约束 `submit_bookmark_plan` tool 产出动作方案（create/assign/rename/merge/delete，护栏：动作 ≤20、新建分类 ≤10）→ 前端只读差异树确认；`POST /bookmarks/ai/classify/apply` 对 DB 现状重新校验（create 撞既有名自动转复用、虚拟组名/未知 id 动作标记 invalid 跳过、冲突动作拒绝）后单事务执行，全成或全失。AI suggest 不入库，apply 才落库。**密藏书签**：`is_secret` 独立于公开/私有（`page` 默认排除 `is_secret=1`，`pagePublic` 无条件排除），创建/更新时 `is_secret=1` 强制 `is_public=0`。站点级单一 token 存 `sys_setting secret_bookmark.token`，可选 bcrypt 密码（`secret_bookmark.password`），Redis sid 会话 7 天（sid 绑定当前 token，重置 token 后所有模式旧会话一并失效）。**三种访问模式**（`sys_setting secret_bookmark.mode`，默认 `token`）：`token` 凭链接即看；`password` 固定入口 `/bookmarks/secret`（URL 无 token）凭密码进入；`token_password` 链接+密码双校验。密码类模式切换前必须已设密码、清除密码需先切回 `token` 模式（防锁死入口）。管理：`POST /bookmarks/batch/secret` 批量设/移出密藏，`GET /bookmarks/secret/config`（读配置，url 随模式变化）、`POST /bookmarks/secret/config/reset-token`（重置）、`PUT /bookmarks/secret/config/password`（设/清密码）、`PUT /bookmarks/secret/config/mode`（切模式）。公开访问：`GET /bookmarks/secret/info`（token 可选，按模式校验）→ `POST /bookmarks/secret/auth` → `POST /bookmarks/secret/items`，密码错误/无 token 均返回 code 404 防探测，`@RateLimit` 防爆破。
 
 DBX：`opencode.json` `dbx` MCP，改后重启 opencode 生效。
+
+## MCP Server（对外 MCP 接口）
+
+Spring AI MCP Server（`spring-ai-starter-mcp-server-webmvc` 1.1.6，BOM 锁定版本）内嵌暴露商城能力，供外部 AI 客户端（opencode/Claude 等）远程调用。Streamable HTTP 协议，端点 `POST/GET/DELETE /mcp`（`spring.ai.mcp.server.protocol=STREAMABLE`；可切 `SSE`，此时端点 `/sse` + `/mcp/message`）。`application.yml` 的 `spring.ai.mcp.server.*`：`name=stellar-mcp-server version=1.0.0`。
+
+**鉴权**：复用 Sa-Token 登录态。MCP 端点是 RouterFunction（`AuthInterceptor` 只拦 HandlerMethod），由 `McpAuthInterceptor` 单独强制 `StpUtil.checkLogin()`——客户端需带 `Authorization: Bearer <token>` 建连与调用，未登录 401。工具内部按角色分流：商品新增、后台按订单核销登记为管理员操作，工具内 `requireAdmin()` 与 `AdminOnlyAspect` 同源判定（读 `sys_user.role`）。工具在请求线程内同步执行（MCP server `immediateExecution=true`），`UserService.getCurrentUser()` 上下文可用。
+
+**工具集**（`com.stellar.mcp.McpShopTools`，`@Tool` 注解 + `MethodToolCallbackProvider` 注册）：
+
+| 工具 | 说明 | 权限 |
+| --- | --- | --- |
+| `shop_list_products` | 商品浏览（同游客上架列表口径，兑换内容不返回） | 登录 |
+| `shop_create_product` | 商品新增（参数：name/icon/description/price/status/contentText/contentImage） | 管理员 |
+| `shop_list_orders` | 订单列表（管理员全部 / 普通用户仅自己） | 登录 |
+| `shop_get_order` | 订单详情（管理员任意 / 普通用户仅自己） | 登录 |
+| `shop_redeem_card` | 卡密兑换（按卡号自助兑换，等价 `POST /shop/consume/mine`） | 登录（仅本人卡密） |
+| `shop_redeem_order` | 按订单核销登记（等价 `POST /shop/consume/admin`） | 管理员 |
+
+客户端接入示例（opencode `opencode.json` remote MCP）留待部署侧配置，核心参数：`"type": "remote"` + `"url": "http(s)://<host>/mcp"` + `"headers": {"Authorization": "Bearer <sa-token>"}`。
