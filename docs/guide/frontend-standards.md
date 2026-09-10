@@ -152,7 +152,7 @@
 ## 十一、验收命令
 
 ```bash
-pnpm typecheck   # vue-tsc -b --noEmit
+pnpm typecheck   # vue-tsc --noEmit（勿用 vue-tsc -b：构建模式与 --noEmit 组合非法，且依赖 tsbuildinfo 增量态易出陈旧问题）
 pnpm build       # 含 typecheck
 ```
 

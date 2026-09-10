@@ -4,8 +4,8 @@
 
 ```
 pnpm dev          # :5173
-pnpm typecheck    # vue-tsc -b --noEmit
-pnpm build        # vue-tsc -b && vite build
+pnpm typecheck    # vue-tsc --noEmit
+pnpm build        # vue-tsc --noEmit && vite build
 ```
 
 ## Backend (`backend/`)
