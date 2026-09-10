@@ -22,11 +22,13 @@ const typeOptions = [
   { label: 'AI 模板', value: 'AI_TEMPLATE' },
   { label: '网页抓取', value: 'FETCH_URL' },
   { label: '简报邮件', value: 'REPORT' },
+  { label: '周报自动生成', value: 'WEEKLY_REPORT' },
 ]
 const payloadHints: Record<string, string> = {
   AI_TEMPLATE: '{"templateId":1,"vars":{"date":"2026-09-03"}}',
   FETCH_URL: '{"url":"https://example.com"}',
   REPORT: '{"templateId":2,"email":"me@x.com","subject":"每日简报"}',
+  WEEKLY_REPORT: '{}',
 }
 
 const showModal = ref(false)
@@ -219,7 +221,15 @@ onMounted(load)
           <NInput v-model:value="form.name" placeholder="任务名称" />
         </NFormItem>
         <NFormItem label="类型">
-          <NSelect v-model:value="form.type" :options="typeOptions" @update:value="(v: string) => (form.payload = payloadHints[v])" />
+          <NSelect
+            v-model:value="form.type"
+            :options="typeOptions"
+            :disabled="editingId != null && form.type === 'WEEKLY_REPORT'"
+            @update:value="(v: string) => (form.payload = payloadHints[v])"
+          />
+          <span v-if="editingId != null && form.type === 'WEEKLY_REPORT'" class="type-lock-hint">
+            周报任务类型不可更改，仅可调整 cron / 启用 / 参数
+          </span>
         </NFormItem>
         <NFormItem label="Cron">
           <NInput v-model:value="form.cron" placeholder="0 9 * * *" />
@@ -262,6 +272,7 @@ onMounted(load)
   gap: 16px;
 }
 .hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: 10px; line-height: 1.7; }
+.type-lock-hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-left: 10px; }
 .log-output {
   font-size: var(--fs-xs);
   color: var(--c-text-2);

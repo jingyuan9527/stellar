@@ -9,6 +9,7 @@ import com.stellar.weekly.mapper.WeeklyReportMapper;
 import com.stellar.weekly.port.SchedulerInfoPort;
 import com.stellar.weekly.util.WeekKeys;
 import com.stellar.weekly.vo.WeeklyOverviewVO;
+import com.stellar.weekly.vo.WeeklyScheduleVO;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
@@ -75,5 +76,11 @@ public class WeeklyRecordService {
                 .orderByDesc(WeeklyReport::getCreateTime)
                 .last("LIMIT 1")));
         return vo;
+    }
+
+    /** 自动生成任务状态（设置页只读展示；启停唯一开关在定时任务中心）。 */
+    public WeeklyScheduleVO schedule() {
+        SchedulerInfoPort.Status s = schedulerInfoPort.taskStatus(TASK_TYPE_WEEKLY_REPORT);
+        return new WeeklyScheduleVO(s.enabled(), s.cron(), s.nextRun());
     }
 }

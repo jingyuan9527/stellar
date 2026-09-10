@@ -35,6 +35,16 @@ export interface WeeklyOverviewVO {
   latestReport: WeeklyReportVO | null
 }
 
+/** 周报自动生成任务状态（来自定时任务中心 WEEKLY_REPORT 行，只读展示；启停唯一开关在任务中心） */
+export interface WeeklyScheduleVO {
+  /** WEEKLY_REPORT 任务是否启用（false=任务不存在或已停用） */
+  enabled: boolean
+  /** cron 表达式（任务不存在时为 null） */
+  cron: string | null
+  /** 下次执行时间（任务不存在时为 null） */
+  nextRun: string | null
+}
+
 export function addWeeklyRecord(content: string) {
   return request<number>({ url: '/weekly/records', method: 'post', data: { content } })
 }
@@ -67,4 +77,9 @@ export function generateWeeklyReport() {
 /** 读取内置默认提示词模板（{{weekKey}}/{{records}} 占位符，设置页展示与重置回填用） */
 export function getWeeklyDefaultPrompt() {
   return request<string>({ url: '/weekly/reports/default-prompt', method: 'get' })
+}
+
+/** 读取周报自动生成任务状态（设置页只读展示：启用/开关、cron、下次执行时间） */
+export function getWeeklySchedule() {
+  return request<WeeklyScheduleVO>({ url: '/weekly/schedule', method: 'get' })
 }

@@ -28,4 +28,17 @@ public class WeeklySchedulerAdapter implements SchedulerInfoPort {
                 .last("LIMIT 1"));
         return task != null ? task.getNextRun() : null;
     }
+
+    @Override
+    public Status taskStatus(String taskType) {
+        ScheduledTask task = taskMapper.selectOne(new LambdaQueryWrapper<ScheduledTask>()
+                .eq(ScheduledTask::getType, taskType)
+                .orderByAsc(ScheduledTask::getCreateTime)
+                .last("LIMIT 1"));
+        if (task == null) {
+            return new Status(false, null, null);
+        }
+        return new Status(task.getEnabled() != null && task.getEnabled() == 1,
+                task.getCron(), task.getNextRun());
+    }
 }

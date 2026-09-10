@@ -33,7 +33,9 @@ import static org.mockito.Mockito.*;
 
 /**
  * {@link WeeklyReportService} 单测：Mock 掉 LLM/邮件/SSE 依赖，覆盖
- * prompt 组装、标题拆分、upsert 覆盖、单用户失败隔离、开关跳过与邮件降级。
+ * prompt 组装、标题拆分、upsert 覆盖、单用户失败隔离与邮件降级。
+ * <p>注：自动生成启停自收敛到定时任务中心 WEEKLY_REPORT 行的 enabled（selectDue 只管 enabled=1），
+ * 服务层已无业务开关，此处不再覆盖开关用例。
  */
 @ExtendWith(MockitoExtension.class)
 class WeeklyReportServiceTest {
@@ -178,7 +180,6 @@ class WeeklyReportServiceTest {
 
     @Test
     void 定时生成_单用户失败不影响其他用户() {
-        when(settingService.getAsBoolean("weekly.report.enabled", true)).thenReturn(true);
         when(recordMapper.selectUserIdsBetween(any(), any())).thenReturn(List.of(1L, 2L));
         when(recordMapper.selectList(any()))
                 .thenReturn(List.of())                      // 用户 1：无记录 → 失败
@@ -198,15 +199,6 @@ class WeeklyReportServiceTest {
         assertEquals(WeeklyReport.STATUS_FAILED, captor.getAllValues().get(0).getStatus());
         assertEquals(WeeklyReport.STATUS_GENERATED, captor.getAllValues().get(1).getStatus());
         verify(aiNotifyPublisher).publish(new AiNotifyMessage("account:1", "weekly", null, "failed"));
-    }
-
-    @Test
-    void 定时生成_开关关闭时直接跳过() {
-        when(settingService.getAsBoolean("weekly.report.enabled", true)).thenReturn(false);
-        int ok = service.generateWeeklyReports(WeeklyReport.TYPE_AUTO);
-        assertEquals(0, ok);
-        verify(recordMapper, never()).selectUserIdsBetween(any(), any());
-        verify(aiChatService, never()).chatCompletionWithMessages(anyList(), any(), anyString(), anyString());
     }
 
     @Test

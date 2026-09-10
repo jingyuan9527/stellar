@@ -1,6 +1,5 @@
 package com.stellar.config;
 
-import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.stellar.scheduler.entity.ScheduledTask;
 import com.stellar.scheduler.mapper.ScheduledTaskMapper;
 import com.stellar.weekly.service.WeeklyRecordService;
@@ -13,8 +12,9 @@ import org.springframework.stereotype.Component;
 import java.time.LocalDateTime;
 
 /**
- * 周报定时任务播种：首次启动时若无 WEEKLY_REPORT 任务则创建默认一条
- * （每周五 17:00），保证周报 Agent 开箱即用；已存在（含手动改名/改频次）则不动。
+ * 周报定时任务播种：仅当 type=WEEKLY_REPORT 的任务从未存在过（含用户已删除的墓碑）时
+ * 创建默认一条（每周五 17:00），保证周报 Agent 开箱即用；
+ * 已存在（含手动改名/改频次）或用户曾在任务中心删除则不动，尊重用户的显式操作。
  */
 @Slf4j
 @Component
@@ -27,9 +27,9 @@ public class WeeklyTaskInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        Long count = taskMapper.selectCount(new LambdaQueryWrapper<ScheduledTask>()
-                .eq(ScheduledTask::getType, WeeklyRecordService.TASK_TYPE_WEEKLY_REPORT));
-        if (count != null && count > 0) {
+        // 含已删除墓碑计数：用户在任务中心删除该任务后不应在重启时被重新播种
+        long count = taskMapper.countByTypeIncludingDeleted(WeeklyRecordService.TASK_TYPE_WEEKLY_REPORT);
+        if (count > 0) {
             return;
         }
         ScheduledTask task = new ScheduledTask();

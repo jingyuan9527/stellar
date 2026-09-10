@@ -18,13 +18,13 @@ public class ScheduledTask {
     /** 任务名（展示用） */
     private String name;
 
-    /** 动作类型：AI_TEMPLATE / FETCH_URL / REPORT */
+    /** 动作类型：AI_TEMPLATE / FETCH_URL / REPORT / WEEKLY_REPORT */
     private String type;
 
     /** cron 表达式，用于计算下一次执行时间 */
     private String cron;
 
-    /** 动作参数（JSON）：AI_TEMPLATE={templateId,vars} / FETCH_URL={url} / REPORT={templateId,email,subject} */
+    /** 动作参数（JSON）：AI_TEMPLATE={templateId,vars} / FETCH_URL={url} / REPORT={templateId,email,subject} / WEEKLY_REPORT={} */
     private String payload;
 
     /** 0=停用 1=启用 */

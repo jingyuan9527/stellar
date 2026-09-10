@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import {
-  NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace, NSwitch, NGrid, NGridItem, useMessage,
+  NButton, NCard, NForm, NFormItem, NInput, NInputNumber, NSelect, NSpace, NSwitch, NTag, NGrid, NGridItem, useMessage,
 } from 'naive-ui'
 import type { FormInst, FormRules } from 'naive-ui'
 import { getSetting, setSetting, getAiModelsByType, testDingTalkNotify } from '@/api/ai'
@@ -9,7 +10,8 @@ import type { AiModel } from '@/types/api'
 import {
   getSecretBookmarkConfig, resetSecretBookmarkToken, setSecretBookmarkMode, setSecretBookmarkPassword,
 } from '@/api/bookmarks'
-import { getWeeklyDefaultPrompt } from '@/api/weekly'
+import { getWeeklyDefaultPrompt, getWeeklySchedule } from '@/api/weekly'
+import type { WeeklyScheduleVO } from '@/api/weekly'
 import { useSettingStore } from '@/store/setting'
 import type { SecretAccessMode, SecretBookmarkConfig } from '@/types/api'
 
@@ -234,25 +236,35 @@ async function saveDing() {
   }
 }
 
-// ===== 周报生成配置（sys_setting weekly.report.*，定时路径热读取） =====
+// ===== 周报生成配置（model/prompt 走 sys_setting weekly.report.*；自动启停唯一开关在定时任务中心） =====
 const weeklyForm = reactive({
-  enabled: true,
   modelId: null as number | null,
   prompt: '',
 })
+/** 自动生成任务状态（来自定时任务中心 WEEKLY_REPORT 行，只读展示） */
+const weeklySchedule = ref<WeeklyScheduleVO | null>(null)
 const weeklySaving = ref(false)
 const weeklyResetting = ref(false)
 const weeklyModelOptions = ref<{ label: string; value: number }[]>([])
+const router = useRouter()
+
+function goScheduler() {
+  router.push('/system/scheduler')
+}
+
+function formatScheduleTime(t: string) {
+  const d = new Date(t)
+  return isNaN(d.getTime()) ? t : d.toLocaleString('zh-CN', { hour12: false })
+}
 
 async function loadWeekly() {
   try {
-    const [e, m, p] = await Promise.all([
-      getSetting('weekly.report.enabled'),
+    const [s, m, p] = await Promise.all([
+      getWeeklySchedule(),
       getSetting('weekly.report.model_id'),
       getSetting('weekly.report.prompt'),
     ])
-    // 后端 getAsBoolean：未设置视为开启（默认 true）
-    weeklyForm.enabled = e === null || e === undefined || e === '' || e === '1' || e === 'true'
+    weeklySchedule.value = s
     weeklyForm.modelId = m ? Number(m) : null
     if (p ?? '') {
       weeklyForm.prompt = p
@@ -297,10 +309,9 @@ async function resetWeeklyPrompt() {
 async function saveWeekly() {
   weeklySaving.value = true
   try {
-    await setSetting('weekly.report.enabled', weeklyForm.enabled ? '1' : '0')
     await setSetting('weekly.report.model_id', weeklyForm.modelId ? String(weeklyForm.modelId) : '')
     await setSetting('weekly.report.prompt', weeklyForm.prompt)
-    message.success('周报生成配置已保存')
+    message.success('周报生成配置已保存（自动启停见定时任务中心）')
   } catch {
     // 错误已由拦截器提示
   } finally {
@@ -367,15 +378,21 @@ onMounted(async () => {
         </NCard>
       </NGridItem>
 
-      <!-- 周报生成配置：定时路径的开关/模型/提示词模板 -->
+      <!-- 周报生成配置：自动启停只读展示（唯一开关在定时任务中心）+ 模型/提示词模板可编辑 -->
       <NGridItem span="4 m:2 l:2">
         <NCard title="周报生成" :bordered="false" class="setting-card">
           <NForm :model="weeklyForm" label-placement="left" label-width="120">
             <NFormItem label="自动生成">
-              <NSwitch v-model:value="weeklyForm.enabled" />
-              <span class="secret-toggle-tip" style="margin-left: 10px">
-                {{ weeklyForm.enabled ? '每周五 17:00 自动生成' : '已关闭，仅可手动生成' }}
-              </span>
+              <div class="weekly-schedule-row">
+                <NTag :type="weeklySchedule?.enabled ? 'success' : 'default'" size="small" :bordered="false">
+                  {{ weeklySchedule?.enabled ? '已开启' : '未启用' }}
+                </NTag>
+                <span v-if="weeklySchedule?.cron" class="weekly-schedule-cron">{{ weeklySchedule.cron }}</span>
+                <span v-if="weeklySchedule?.enabled && weeklySchedule?.nextRun" class="weekly-schedule-next">
+                  下次 {{ formatScheduleTime(weeklySchedule.nextRun) }}
+                </span>
+                <NButton size="tiny" secondary @click="goScheduler">定时任务中心</NButton>
+              </div>
             </NFormItem>
             <NFormItem label="生成模型">
               <NSelect
@@ -400,7 +417,7 @@ onMounted(async () => {
               </NSpace>
             </NFormItem>
           </NForm>
-          <div class="hint">提示词模板默认展示内置模板，可直接修改后保存；清空保存则回退为自动跟随内置模板，<span v-pre>{{weekKey}}</span> 与 <span v-pre>{{records}}</span> 占位符会在生成时替换为周标识与速记内容。定时生成路径即时生效；关闭后仍可在「周报」页手动生成本周周报。</div>
+          <div class="hint">提示词模板默认展示内置模板，可直接修改后保存；清空保存则回退为自动跟随内置模板，<span v-pre>{{weekKey}}</span> 与 <span v-pre>{{records}}</span> 占位符会在生成时替换为周标识与速记内容。自动生成的启用开关与执行节奏由「定时任务中心」的「周报自动生成」任务唯一控制（上方状态实时读取）；关闭后仅可手动生成，手动不受开关限制。</div>
         </NCard>
       </NGridItem>
 
@@ -516,6 +533,9 @@ onMounted(async () => {
 .secret-mode-select { max-width: 240px; }
 .secret-status { font-size: var(--fs-sm); color: var(--c-text-1); }
 .secret-toggle-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
+.weekly-schedule-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.weekly-schedule-cron { font-family: var(--font-mono, monospace); font-size: var(--fs-sm); color: var(--c-text-1); }
+.weekly-schedule-next { font-size: var(--fs-xs); color: var(--c-text-3); }
 .secret-off-hint {
   font-size: var(--fs-xs);
   color: var(--c-text-3);

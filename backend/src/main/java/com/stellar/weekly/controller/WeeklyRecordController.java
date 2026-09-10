@@ -2,10 +2,12 @@ package com.stellar.weekly.controller;
 
 import cn.dev33.satoken.stp.StpUtil;
 import com.stellar.common.Result;
+import com.stellar.common.annotation.AdminOnly;
 import com.stellar.weekly.dto.WeeklyRecordDTO;
 import com.stellar.weekly.entity.WeeklyRecord;
 import com.stellar.weekly.service.WeeklyRecordService;
 import com.stellar.weekly.vo.WeeklyOverviewVO;
+import com.stellar.weekly.vo.WeeklyScheduleVO;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -47,6 +49,13 @@ public class WeeklyRecordController {
     @GetMapping("/overview")
     public Result<WeeklyOverviewVO> overview() {
         return Result.success(service.overview(userId()));
+    }
+
+    /** 自动生成任务状态（设置页只读展示；启停唯一开关在定时任务中心）。 */
+    @GetMapping("/schedule")
+    @AdminOnly
+    public Result<WeeklyScheduleVO> schedule() {
+        return Result.success(service.schedule());
     }
 
     private Long userId() {

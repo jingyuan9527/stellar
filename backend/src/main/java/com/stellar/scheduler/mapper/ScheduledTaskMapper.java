@@ -17,4 +17,8 @@ public interface ScheduledTaskMapper extends BaseMapper<ScheduledTask> {
             + "WHERE deleted = 0 AND enabled = 1 AND next_run <= #{now} "
             + "ORDER BY next_run ASC")
     List<ScheduledTask> selectDue(@Param("now") LocalDateTime now);
+
+    /** 统计指定类型的任务总数（含已删除墓碑），供任务播种判断「曾经播种过」。 */
+    @Select("SELECT COUNT(*) FROM scheduled_task WHERE type = #{type}")
+    long countByTypeIncludingDeleted(@Param("type") String type);
 }

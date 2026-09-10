@@ -38,8 +38,6 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class WeeklyReportService {
 
-    /** sys_setting 开关：自动生成总开关（仅 gate 定时路径，手动不受限） */
-    private static final String SETTING_ENABLED = "weekly.report.enabled";
     /** sys_setting：指定生成模型 ID（空 = 默认文本模型） */
     private static final String SETTING_MODEL_ID = "weekly.report.model_id";
     /** sys_setting：prompt 模板可覆盖，{{weekKey}} 与 {{records}} 为占位符 */
@@ -80,13 +78,11 @@ public class WeeklyReportService {
     /** 我的周报详情（仅本人可见）。 */
     /**
      * 定时入口：给本周所有有速记的用户各生成一份周报。返回成功份数。
-     * <p>weekly.report.enabled=false 时直接跳过（手动触发生成不受此开关限制）。
+     * <p>启停由定时任务中心「周报自动生成」任务（type=WEEKLY_REPORT）的 enabled 唯一控制：
+     * 任务停用则调度根本不触发（selectDue 只捞 enabled=1），此处不再设业务开关；
+     * 手动触发生成（generateForUserAsync）不受影响。
      */
     public int generateWeeklyReports(String generateType) {
-        if (!settingService.getAsBoolean(SETTING_ENABLED, true)) {
-            log.info("[周报] weekly.report.enabled=false，跳过自动生成");
-            return 0;
-        }
         LocalDate monday = WeekKeys.weekStart(LocalDate.now());
         String weekKey = WeekKeys.of(LocalDate.now());
         List<Long> userIds = recordMapper.selectUserIdsBetween(monday, monday.plusDays(6));
