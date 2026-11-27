@@ -27,8 +27,8 @@ stellar/
 └─ README.md / RULES.md / AGENTS.md
 ```
 
-- 后端包：`com.stellar.{ai,tts,game,system,memos,shop,weekly,dashboard}` + `infra` + 公共 `common/config/interceptor/aspect/protocol/port`
-- Mappers 扫描：`com.stellar.{ai,tts,game,system,memos,shop,bookmark,scheduler,weekly}.mapper`
+- 后端包：`com.stellar.{ai,tts,game,system,memos,shop,weekly,dashboard,inbox}` + `infra` + 公共 `common/config/interceptor/aspect/protocol/port`
+- Mappers 扫描：`com.stellar.{ai,tts,game,system,memos,shop,bookmark,scheduler,weekly,inbox}.mapper`
 - 前后端独立进程，无根构建
 
 ## 导航结构（阶段12后）
@@ -39,6 +39,7 @@ stellar/
 - `虚拟商品 /shop` (8)：商品浏览（游客）/ 我的订单（卡密回看）/ 卡密兑换 / 商品订单兑换管理（admin）
 - `书签 /bookmarks` (9)：书签管理（admin，站主收藏池）/ 公开书签（游客只读浏览）
 - `Memos /memos` (7)：菜单名 Memos（管理功能页）：备份 + AI 打标签 + 写回 + 本地编辑/冲突裁决
+- `收集箱 /inbox` (7.5)：随手丢入（GitHub 地址/网址/一段话，任意页面 Alt+I 快速丢入）→ AI 整理 → 审核推送 Memos（admin）
 - `周报 /weekly` (4)：工作速记（登录用户）+ 本周时间线 + 每周五定时 LLM 总结周报（站内/邮件投递，spec 07；模型/提示词模板在系统设置页「周报生成」卡配置，自动生成启停唯一开关在定时任务中心）
 - `系统管理 /system` (99)：账号安全/日志/游客访问配置/个人主页/文件管理/系统监控
 

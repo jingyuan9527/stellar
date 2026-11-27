@@ -29,6 +29,7 @@ declare module 'vue' {
     NPagination: typeof import('naive-ui')['NPagination']
     NSpin: typeof import('naive-ui')['NSpin']
     PageHeader: typeof import('./../components/PageHeader.vue')['default']
+    QuickCaptureModal: typeof import('./../components/QuickCaptureModal.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
     SkeletonList: typeof import('./../components/SkeletonList.vue')['default']

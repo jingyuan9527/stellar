@@ -17,6 +17,7 @@
 
 - JSON 格式化 `/tools/json`：纯前端，双栏 + `JsonNode.vue` 树，移动端上下布局
 - 周报 `/weekly`：`api/weekly.ts`，`views/weekly/index.vue`（登录用户单页四区：状态卡 weekKey/已记条数/下次自动生成/「立即生成本周周报」二次确认、速记输入（Ctrl+Enter 提交，≤2000 字）、本周记录时间线（日期分组、悬停显示删除）、历史周报列表（生成状态+定时/手动标签）→ Drawer 内 Markdown 详情（MarkdownIt html:false + `sanitizeHtml` 双保险）；aiNotify SSE `type=weekly` 事件驱动自动刷新，三态占位 + 768 断点单列）
+- 收集箱 `/inbox`（admin）：`api/inbox.ts`，`views/inbox/index.vue`（灵感速记单页：顶部丢入卡进入即自动聚焦输入框、Ctrl+Enter 丢入；状态过滤 pill tabs + stats 徽标（全部/整理中/待审核/失败/已推送）；响应式卡片网格 3/2/1 列展示状态/意图/原文摘要/标签；审核 Drawer 原始内容只读 + NForm 编辑标题/目的/标签/整理正文（Markdown 预览走 `renderMarkdown`），重新整理/保存/推送 Memos（有变更先保存再推送）；整理中条目 3s 轮询自动刷新完成即停）+ 全局快速丢入 `components/QuickCaptureModal.vue`（挂 App.vue，任意页面 `Alt+I` 唤起，仅 admin 监听，丢入成功派发 `inbox:captured` 事件供收集箱页即时刷新）
 - `/home` + `/about`：公开，读 `/public/profile`，头像 `NUpload` + `/file/upload`
 - 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`
 - 模型配置 `/ai/config`（菜单名「模型配置」）：供应商+模型两级，`api/ai.ts`

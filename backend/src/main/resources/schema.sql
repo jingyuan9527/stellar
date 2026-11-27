@@ -1068,6 +1068,33 @@ CREATE TABLE IF NOT EXISTS scheduled_task_log (
     duration_ms  BIGINT,
     create_time  TIMESTAMP    DEFAULT CURRENT_TIMESTAMP
 );
+
+-- ===== 收集箱 Inbox（随手丢入 → AI 整理 → 审核推送 Memos）=====
+CREATE TABLE IF NOT EXISTS inbox_note (
+    id                BIGSERIAL PRIMARY KEY,
+    raw_content       TEXT NOT NULL,
+    title             VARCHAR(200),
+    intent            VARCHAR(500),
+    tags              VARCHAR(1000),
+    organized_content TEXT,
+    status            SMALLINT NOT NULL DEFAULT 0,
+    remote_uid        VARCHAR(64),
+    model_id          BIGINT,
+    error_msg         VARCHAR(1000),
+    create_time       TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    update_time       TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+COMMENT ON TABLE  inbox_note IS '收集箱笔记(丢入原文→AI整理→审核→推送Memos)';
+COMMENT ON COLUMN inbox_note.raw_content IS '丢入的原始内容(URL或文本,只读不查重)';
+COMMENT ON COLUMN inbox_note.title IS 'AI判定标题(审核可编辑)';
+COMMENT ON COLUMN inbox_note.intent IS 'AI判定的笔记目的一句话(审核可编辑)';
+COMMENT ON COLUMN inbox_note.tags IS '标签(逗号分隔,同memos_note口径,审核可编辑)';
+COMMENT ON COLUMN inbox_note.organized_content IS 'AI整理正文(Markdown,审核可编辑)';
+COMMENT ON COLUMN inbox_note.status IS '状态: 0待整理 1整理中 2待审核 3整理失败 4已推送';
+COMMENT ON COLUMN inbox_note.remote_uid IS '推送后的Memos笔记uid(推送状态标记,同步拉回memos_note)';
+COMMENT ON COLUMN inbox_note.model_id IS '整理所用AI模型id(空=默认TEXT模型,重试沿用)';
+COMMENT ON COLUMN inbox_note.error_msg IS '最近一次整理/推送失败原因';
+CREATE INDEX IF NOT EXISTS idx_inbox_note_status ON inbox_note (status);
 COMMENT ON TABLE  scheduled_task_log IS '定时任务执行历史';
 CREATE INDEX IF NOT EXISTS idx_scheduled_task_log_task ON scheduled_task_log (task_id, create_time);
 

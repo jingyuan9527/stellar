@@ -674,8 +674,8 @@ public class MemosService {
         return vo;
     }
 
-    /** 读取配置并校验：域名与 Token 必须已配置，域名经安全校验。 */
-    private CheckConfig loadConfig() {
+    /** 读取配置并校验：域名与 Token 必须已配置，域名经安全校验。跨模块可见：收集箱 inbox 复用同口径配置。 */
+    public CheckConfig loadConfig() {
         String baseUrl = sysSettingService.get(KEY_BASE_URL, "");
         String token = sysSettingService.get(KEY_TOKEN, "");
         if (!StringUtils.hasText(baseUrl) || !StringUtils.hasText(token)) {
@@ -685,8 +685,8 @@ public class MemosService {
         return new CheckConfig(normalized, token.trim());
     }
 
-    /** 远端访问配置（baseUrl 已规范化）。包内可见：MemosTagService 同口径复用。 */
-    record CheckConfig(String baseUrl, String token) {
+    /** 远端访问配置（baseUrl 已规范化）。public：MemosTagService 与收集箱 inbox 跨包同口径复用。 */
+    public record CheckConfig(String baseUrl, String token) {
     }
 
     private long countActiveWithNoTags() {

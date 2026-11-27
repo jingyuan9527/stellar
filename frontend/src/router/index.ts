@@ -232,6 +232,12 @@ export const routes: RouteRecordRaw[] = [
         meta: { title: 'Memos', icon: 'sync', order: 7, requiresAdmin: true },
       },
       {
+        path: 'inbox',
+        name: 'Inbox',
+        component: () => import('@/views/inbox/index.vue'),
+        meta: { title: '收集箱', icon: 'inbox', order: 7.5, requiresAdmin: true, description: '随手丢入链接或文字，AI 整理成笔记推送 Memos' },
+      },
+      {
         path: 'bookmarks',
         name: 'Bookmarks',
         redirect: '/bookmarks/manage',

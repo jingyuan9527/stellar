@@ -653,6 +653,60 @@ export interface MemosConflictResolveItem {
   direction: MemosResolveDirection
 }
 
+/** 收集箱笔记（丢入原文 → AI 整理 → 审核 → 推送 Memos） */
+export interface InboxNote {
+  id: number
+  /** 丢入的原始内容 */
+  rawContent: string
+  /** 内容类型（后端派生）：GITHUB / URL / TEXT */
+  contentType: 'GITHUB' | 'URL' | 'TEXT'
+  title: string | null
+  /** AI 判定的笔记目的一句话 */
+  intent: string | null
+  tags: string[]
+  /** AI 整理正文（Markdown，审核可编辑） */
+  organizedContent: string | null
+  /** 状态：0 待整理 1 整理中 2 待审核 3 整理失败 4 已推送 */
+  status: 0 | 1 | 2 | 3 | 4
+  /** 推送后的 Memos 笔记 uid */
+  remoteUid: string | null
+  /** 整理所用 AI 模型 id */
+  modelId: number | null
+  /** 最近一次整理/推送失败原因 */
+  errorMsg: string | null
+  createTime: string | null
+  updateTime: string | null
+}
+
+export interface InboxQuery {
+  pageNum: number
+  pageSize: number
+  /** 状态过滤：0/1 合并为整理中；null 全部 */
+  status?: number
+  keyword?: string
+}
+
+export interface InboxCapture {
+  content: string
+  /** AI 模型 id（空=默认 TEXT 模型） */
+  modelId?: number
+}
+
+export interface InboxUpdate {
+  title?: string
+  intent?: string
+  tags?: string[]
+  organizedContent?: string
+}
+
+export interface InboxStats {
+  total: number
+  organizing: number
+  review: number
+  failed: number
+  pushed: number
+}
+
 export interface MonitorOverview {
   jvm: {
     heapUsed: number

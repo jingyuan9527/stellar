@@ -6,6 +6,7 @@ import { buildThemeOverrides } from '@/utils/themeOverrides'
 import ErrorBoundary from '@/components/ErrorBoundary.vue'
 import { installCommandPalette, useCommandPalette } from '@/composables/useCommandPalette'
 import CommandPalette from '@/components/CommandPalette.vue'
+import QuickCaptureModal from '@/components/QuickCaptureModal.vue'
 
 const { onGlobalKeydown } = useCommandPalette()
 onMounted(() => window.addEventListener('keydown', onGlobalKeydown))
@@ -34,6 +35,7 @@ watchEffect(() => {
               <RouterView />
             </ErrorBoundary>
             <CommandPalette />
+            <QuickCaptureModal />
           </NNotificationProvider>
         </NMessageProvider>
       </NDialogProvider>

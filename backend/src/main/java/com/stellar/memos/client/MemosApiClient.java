@@ -139,7 +139,53 @@ public class MemosApiClient {
     }
 
     /**
-     * 更新远端笔记 content（标签写回：content 末尾追加 #标签）。
+     * 创建远端笔记（收集箱审核推送用），返回新笔记的 uid。
+     * <p>Connect CreateMemo 优先，REST POST 兜底；两通道都失败抛异常由调用方保持待审核状态。
+     */
+    public String createMemo(String baseUrl, String token, String content) {
+        String body = "{\"content\":" + jsonString(content) + ",\"visibility\":\"PRIVATE\"}";
+        JsonNode memo;
+        try {
+            memo = connectPost(baseUrl, token, "CreateMemo", body);
+        } catch (Exception e) {
+            log.warn("[收集箱] CreateMemo Connect 通道失败，改走 REST: {}", e.getMessage());
+            memo = restCreate(baseUrl, token, body);
+        }
+        MemosRemoteMemo rm = parseMemo(memo);
+        if (rm == null) {
+            throw new BusinessException("Memos 创建返回缺少 uid，无法记录推送状态");
+        }
+        log.info("[收集箱] 创建远端笔记成功 uid={} contentLen={}", rm.uid(), content.length());
+        return rm.uid();
+    }
+
+    /** REST POST 创建 memo 兜底（与 restList 同路径，grpc-gateway 绑定风格）。 */
+    private JsonNode restCreate(String baseUrl, String token, String body) {
+        String url = baseUrl + "/api/v1/memos";
+        HttpRequest request = HttpRequest.newBuilder()
+                .uri(URI.create(url))
+                .timeout(Duration.ofMinutes(2))
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .header("Authorization", "Bearer " + token)
+                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<String> resp = httpClient.send(request, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (resp.statusCode() != 200) {
+                throw new BusinessException("Memos 创建失败: HTTP " + resp.statusCode()
+                        + (resp.body() != null && !resp.body().isBlank()
+                            ? " body=" + resp.body().substring(0, Math.min(200, resp.body().length())) : ""));
+            }
+            return objectMapper.readTree(resp.body());
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new BusinessException("Memos 创建失败: " + e.getMessage());
+        }
+    }
+
+    /** 更新远端笔记 content（标签写回：content 末尾追加 #标签）。
      * <p>Connect UpdateMemo 优先，REST PATCH 兜底；两通道都失败抛异常由调用方统计失败数。
      */
     public void updateContent(String baseUrl, String token, String uid, String newContent) {
