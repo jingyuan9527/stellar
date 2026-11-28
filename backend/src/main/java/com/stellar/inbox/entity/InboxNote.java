@@ -1,6 +1,8 @@
 package com.stellar.inbox.entity;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -50,7 +52,8 @@ public class InboxNote {
     /** 整理所用 AI 模型 id（空=默认 TEXT 模型，重试沿用） */
     private Long modelId;
 
-    /** 最近一次整理/推送失败原因 */
+    /** 最近一次整理/推送失败原因（ALWAYS：成功/重试时置 null 也要落库清空，默认策略会忽略 null 导致旧报错残留） */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String errorMsg;
 
     private LocalDateTime createTime;
