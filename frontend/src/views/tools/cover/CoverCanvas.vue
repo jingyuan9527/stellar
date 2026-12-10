@@ -7,6 +7,7 @@ import { ratios } from './lib/ratios'
 import { getTemplateConfig } from './lib/templateConfig'
 import { getFontPreset } from './lib/fontPresets'
 import { fitTextToBox } from './lib/fitText'
+import { normalizeCoverText } from './lib/multiline'
 import { buildTextShadow, combineLetterSpacing, normalizeHexColor } from './lib/textShadow'
 
 const coverStore = useCoverStore()
@@ -25,8 +26,8 @@ const titleColor = computed(() => normalizeHexColor(s.value.titleColor, '#ffffff
 const subtitleColor = computed(() => normalizeHexColor(s.value.subtitleColor, '#f1f5f9'))
 const strokeColor = computed(() => normalizeHexColor(s.value.strokeColor, '#000000'))
 
-const titleText = computed(() => s.value.title.trim() || '请输入主标题')
-const subtitleText = computed(() => s.value.subtitle.trim() || '请输入副标题')
+const titleText = computed(() => normalizeCoverText(s.value.title, '请输入主标题'))
+const subtitleText = computed(() => normalizeCoverText(s.value.subtitle, '请输入副标题'))
 const badgeText = computed(() => s.value.badgeText.trim())
 
 const bgValue = computed(() => s.value.backgroundOverride || gradient.value.value)
@@ -45,6 +46,8 @@ const canvasStyle = computed<CSSProperties>(() => ({
 }))
 
 const titleStyle = computed<CSSProperties>(() => ({
+  // pre-line：保留用户输入的硬换行（回车），其余空白仍按普通文本折叠，避免多余空白影响排版
+  whiteSpace: 'pre-line',
   wordBreak: 'break-word',
   filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))',
   margin: 0,
@@ -54,6 +57,7 @@ const titleStyle = computed<CSSProperties>(() => ({
 }))
 
 const subtitleStyle = computed<CSSProperties>(() => ({
+  whiteSpace: 'pre-line',
   wordBreak: 'break-word',
   margin: 0,
   marginTop: `${tc.value.subtitleMarginTop}px`,
@@ -94,7 +98,7 @@ function fitTitle() {
   const r = ratio.value
   const maxW = r.width * cfg.titleMaxWidth
   const maxH = s.value.ratio === 'portrait' ? r.height * 0.34 : r.height * 0.3
-  const text = s.value.title.trim() || '请输入主标题'
+  const text = titleText.value
   if (s.value.titleFontsize > 0) {
     el.textContent = text
     el.style.fontSize = `${s.value.titleFontsize}px`
@@ -102,6 +106,7 @@ function fitTitle() {
     el.style.fontWeight = String(f.titleWeight)
     el.style.letterSpacing = combineLetterSpacing(cfg.titleLetterSpacing, f.titleSpacingOffset)
     el.style.lineHeight = String(cfg.titleLineHeight)
+    el.style.whiteSpace = 'pre-line'
   } else {
     fitTextToBox(el, text, {
       min: Math.round(cfg.titleRange[0] * f.titleScale),
@@ -123,7 +128,7 @@ function fitSubtitle() {
   const r = ratio.value
   const maxW = r.width * cfg.subtitleMaxWidth
   const maxH = s.value.ratio === 'portrait' ? r.height * 0.14 : r.height * 0.12
-  const text = s.value.subtitle.trim() || '请输入副标题'
+  const text = subtitleText.value
   if (s.value.subtitleFontsize > 0) {
     el.textContent = text
     el.style.fontSize = `${s.value.subtitleFontsize}px`
@@ -131,6 +136,7 @@ function fitSubtitle() {
     el.style.fontWeight = String(f.subtitleWeight)
     el.style.letterSpacing = combineLetterSpacing('-0.01', f.subtitleSpacingOffset)
     el.style.lineHeight = String(cfg.subtitleLineHeight)
+    el.style.whiteSpace = 'pre-line'
   } else {
     fitTextToBox(el, text, {
       min: Math.round(cfg.subtitleRange[0] * f.subtitleScale),

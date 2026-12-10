@@ -40,7 +40,10 @@ async function download() {
       cacheBust: true,
     })
     const link = document.createElement('a')
-    const safeTitle = (s.value.title.trim() || 'video-cover').replace(/[\\/:*?"<>|]/g, '-').slice(0, 40)
+    // 标题支持多行后需压缩换行/连续空白，否则文件名会带上控制字符
+    const safeTitle = (s.value.title.replace(/\s+/g, ' ').trim() || 'video-cover')
+      .replace(/[\\/:*?"<>|]/g, '-')
+      .slice(0, 40)
     link.download = `${safeTitle}-${preset.id}.png`
     link.href = dataUrl
     link.click()

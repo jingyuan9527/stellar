@@ -18,8 +18,8 @@ function update(patch: Partial<typeof s.value>) {
       <NInput
         :value="s.title"
         type="textarea"
-        :autosize="{ minRows: 3, maxRows: 6 }"
-        placeholder="输入主标题"
+        :autosize="{ minRows: 3, maxRows: 8 }"
+        placeholder="输入主标题，回车可在任意位置换行"
         @update:value="(v: string) => update({ title: v })"
       />
     </div>
@@ -27,7 +27,9 @@ function update(patch: Partial<typeof s.value>) {
       <span class="label">副标题</span>
       <NInput
         :value="s.subtitle"
-        placeholder="输入副标题"
+        type="textarea"
+        :autosize="{ minRows: 2, maxRows: 6 }"
+        placeholder="输入副标题，回车可在任意位置换行"
         @update:value="(v: string) => update({ subtitle: v })"
       />
     </div>
