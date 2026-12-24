@@ -191,14 +191,14 @@ public class MemosApiClient {
     public void updateContent(String baseUrl, String token, String uid, String newContent) {
         String body = "{\"memo\":{\"name\":\"memos/" + uid + "\",\"content\":"
                 + jsonString(newContent)
-                + ",\"visibility\":\"PRIVATE\"},\"updateMask\":{\"paths\":[\"content\"]}}";
+                + ",\"visibility\":\"PRIVATE\"},\"updateMask\":\"content\"}";
         try {
             connectPost(baseUrl, token, "UpdateMemo", body);
             return;
         } catch (Exception e) {
             log.warn("[备忘同步] UpdateMemo Connect 通道失败，改走 REST: {}", e.getMessage());
         }
-        // REST 兜底：PATCH {REST根}/{uid}?updateMask.paths=content（兼容 grpc-gateway 两种绑定风格）
+        // REST 兜底：PATCH {REST根}/{uid}?updateMask=content
         BasicResult result = restPatch(baseUrl, token, uid, newContent);
         if (!result.ok()) {
             throw new BusinessException("Memos 更新失败: HTTP " + result.status()
@@ -238,7 +238,7 @@ public class MemosApiClient {
 
     /**
      * REST 请求（新版 /api/memos 优先，404 回退旧版 /api/v1/memos）。
-     * <p>suffixAndQuery 为 REST 根之后的路径与查询串（如 ""、"/{uid}?updateMask.paths=content"）。
+     * <p>suffixAndQuery 为 REST 根之后的路径与查询串（如 ""、"/{uid}?updateMask=content"）。
      */
     private HttpResponse<String> restSend(String baseUrl, String token, String method, String suffixAndQuery, String jsonBody) {
         try {
@@ -306,8 +306,8 @@ public class MemosApiClient {
     /** REST PATCH 更新 content 兜底；返回状态码与响应体，由调用方判定结果。 */
     private BasicResult restPatch(String baseUrl, String token, String uid, String newContent) {
         HttpResponse<String> resp = restSend(baseUrl, token, "PATCH",
-                "/" + encode(uid) + "?updateMask.paths=content",
-                "{\"name\":\"memos/" + uid + "\",\"content\":" + jsonString(newContent) + "}");
+                "/" + encode(uid) + "?updateMask=content",
+                "{\"content\":" + jsonString(newContent) + "}");
         return new BasicResult(resp.statusCode() == 200, resp.statusCode(),
                 resp.body() == null ? "" : resp.body());
     }

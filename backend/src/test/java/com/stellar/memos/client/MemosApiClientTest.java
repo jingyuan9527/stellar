@@ -6,14 +6,20 @@ import com.stellar.test.ReflectUtil;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.io.ByteArrayOutputStream;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.ByteBuffer;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Flow;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -165,6 +171,22 @@ class MemosApiClientTest {
     }
 
     @Test
+    void updateContent_Connect请求使用ProtoJSON字段掩码() throws Exception {
+        ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+        doReturn(resp(200, "{\"memo\":{}}"))
+                .when(httpClient).send(requestCaptor.capture(), any());
+
+        client.updateContent("https://memo.booksy.cf", "tok", "uid1", "content #tag");
+
+        HttpRequest request = requestCaptor.getValue();
+        assertEquals("https://memo.booksy.cf/memos.api.MemoService/UpdateMemo",
+                request.uri().toString());
+        assertEquals("{\"memo\":{\"name\":\"memos/uid1\",\"content\":\"content #tag\","
+                        + "\"visibility\":\"PRIVATE\"},\"updateMask\":\"content\"}",
+                requestBody(request));
+    }
+
+    @Test
     void updateContent_Connect失败_REST兜底成功() throws Exception {
         HttpResponse<String> rest = resp(200, "{\"memo\":{}}");
         doThrow(new RuntimeException("connect down"))
@@ -172,6 +194,23 @@ class MemosApiClientTest {
                 .when(httpClient).send(any(), any());
         client.updateContent("https://memo.booksy.cf", "tok", "uid1", "content #tag");
         verify(httpClient, times(2)).send(any(), any());
+    }
+
+    @Test
+    void updateContent_REST兜底请求使用updateMask查询参数() throws Exception {
+        ArgumentCaptor<HttpRequest> requestCaptor = ArgumentCaptor.forClass(HttpRequest.class);
+        HttpResponse<String> rest = resp(200, "{\"memo\":{}}");
+        doThrow(new RuntimeException("connect down"))
+                .doReturn(rest)
+                .when(httpClient).send(requestCaptor.capture(), any());
+
+        client.updateContent("https://memo.booksy.cf", "tok", "uid1", "content #tag");
+
+        HttpRequest request = requestCaptor.getAllValues().get(1);
+        assertEquals("https://memo.booksy.cf/api/memos/uid1?updateMask=content",
+                request.uri().toString());
+        assertEquals("{\"content\":\"content #tag\"}",
+                requestBody(request));
     }
 
     @Test
@@ -183,5 +222,36 @@ class MemosApiClientTest {
         BusinessException ex = assertThrows(BusinessException.class,
                 () -> client.updateContent("https://memo.booksy.cf", "tok", "uid1", "c"));
         assertTrue(ex.getMessage().contains("HTTP 500"));
+    }
+
+    private String requestBody(HttpRequest request) throws Exception {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        CompletableFuture<Void> completed = new CompletableFuture<>();
+        Flow.Subscriber<ByteBuffer> subscriber = new Flow.Subscriber<>() {
+            @Override
+            public void onSubscribe(Flow.Subscription subscription) {
+                subscription.request(Long.MAX_VALUE);
+            }
+
+            @Override
+            public void onNext(ByteBuffer buffer) {
+                byte[] bytes = new byte[buffer.remaining()];
+                buffer.get(bytes);
+                out.writeBytes(bytes);
+            }
+
+            @Override
+            public void onError(Throwable throwable) {
+                completed.completeExceptionally(throwable);
+            }
+
+            @Override
+            public void onComplete() {
+                completed.complete(null);
+            }
+        };
+        request.bodyPublisher().orElseThrow().subscribe(subscriber);
+        completed.get();
+        return out.toString(StandardCharsets.UTF_8);
     }
 }
