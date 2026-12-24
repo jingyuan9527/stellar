@@ -4,6 +4,7 @@ import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import Card from '@/components/ui/card/Card.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { useAuthStore } from '@/store/auth'
 import { bindEmail, getUserInfo } from '@/api/user'
 import { formatTime } from '@/utils/format'
@@ -38,11 +39,7 @@ async function saveEmail() {
 
 <template>
   <main class="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-6 pb-8">
-    <header class="border-b border-solid border-border pb-6">
-      <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">Account settings</p>
-      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">账号安全</h1>
-      <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">查看当前账号信息，并维护用于找回密码的邮箱地址。</p>
-    </header>
+    <PageHeading title="账号安全" description="查看当前账号信息，并维护用于找回密码的邮箱地址。" />
 
     <Card class="flex flex-col gap-5 p-5 sm:flex-row sm:items-center sm:justify-between sm:p-6">
       <div class="flex min-w-0 items-center gap-4">

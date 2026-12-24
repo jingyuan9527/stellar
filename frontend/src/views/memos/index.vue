@@ -544,7 +544,7 @@ onBeforeUnmount(() => {
   <div class="memos-root">
     <div class="memos-page" :style="{ height: pageHeight }">
       <header class="memo-page-heading pt-1">
-        <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">A quiet backup</p>
+        <p class="m-0 text-xs font-medium text-muted-foreground">备忘同步</p>
         <div class="mt-2 flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 class="m-0 text-3xl font-semibold tracking-[-0.04em] text-foreground">Memos 同步</h1>

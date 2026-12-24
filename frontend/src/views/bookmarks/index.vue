@@ -28,6 +28,7 @@ import { useBookmarkFavicon } from '@/utils/bookmarkFavicon'
 import { iconMap } from '@/utils/icons'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useSettingStore } from '@/store/setting'
+import { buildBookmarkFilterQuery } from './filterQuery'
 
 const isMobile = useIsMobile()
 const settingStore = useSettingStore()
@@ -72,9 +73,7 @@ const virtualGroups = computed(() => {
 })
 
 function applyViewFilter() {
-  query.isPublic = viewFilter.value === 'public' ? 1 : viewFilter.value === 'private' ? 0 : undefined
-  query.isValid = viewFilter.value === 'valid' ? 1 : viewFilter.value === 'invalid' ? 0 : undefined
-  query.isSecret = viewFilter.value === 'secret' ? 1 : undefined
+  Object.assign(query, buildBookmarkFilterQuery(viewFilter.value))
   query.pageNum = 1
   load()
 }
@@ -350,7 +349,6 @@ function toggleAll() { checkedKeys.value = isAllChecked.value ? [] : list.value.
 <template>
   <main class="mx-auto flex min-w-0 flex-col gap-5 pb-6">
     <header class="pt-2">
-      <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">Things worth returning to</p>
       <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">把值得的东西，留在手边。</h1>
       <p class="m-0 mt-2 text-sm leading-7 text-muted-foreground">整理、分类和发布你的收藏。</p>
     </header>

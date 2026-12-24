@@ -7,7 +7,7 @@ export default {
   content: ['./index.html', './src/**/*.{vue,ts}'],
   darkMode: ['class', '[data-theme="dark"]'],
   corePlugins: {
-    // 页面依赖稳定的基础表单与排版；关闭 preflight，避免全局 reset 改变既有布局。
+    // 页面依赖稳定的基础表单与排版；关闭完整 preflight，基础重置由 styles/global.css 最小化提供。
     preflight: false,
   },
   theme: {

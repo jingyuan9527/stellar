@@ -12,6 +12,7 @@ import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Table from '@/components/ui/table/Table.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { getLogDetail, getLogPage, exportLogs } from '@/api/log'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { usePagedTable } from '@/composables/usePagedTable'
@@ -171,10 +172,7 @@ onMounted(loadData)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-col gap-1">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">操作日志</h1>
-      <p class="m-0 text-sm text-muted-foreground">按操作人、模块和时间筛选系统审计记录。</p>
-    </header>
+    <PageHeading title="操作日志" description="按操作人、模块和时间筛选系统审计记录。" />
 
     <Card class="p-4">
       <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(110px,0.7fr)_minmax(180px,1.2fr)_auto]" role="search" @submit.prevent="handleSearch">

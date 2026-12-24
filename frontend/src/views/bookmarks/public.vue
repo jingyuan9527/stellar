@@ -69,7 +69,7 @@ onMounted(load)
   <main class="mx-auto flex w-full max-w-6xl flex-col gap-7 pb-10">
     <header class="flex flex-col gap-3 border-b border-solid border-border pb-7 pt-4 sm:flex-row sm:items-end sm:justify-between">
       <div>
-        <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">A public shelf</p>
+        <p class="m-0 text-xs font-medium text-muted-foreground">公开收藏</p>
         <h1 class="m-0 mt-2 text-4xl font-semibold tracking-[-0.045em] text-foreground">公开书签</h1>
         <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">站主收藏的公开书签，点击卡片直达原站</p>
       </div>

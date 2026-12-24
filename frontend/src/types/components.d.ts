@@ -27,6 +27,7 @@ declare module 'vue' {
     ErrorState: typeof import('./../components/ui/error-state/ErrorState.vue')['default']
     FeedbackViewport: typeof import('./../components/ui/feedback/FeedbackViewport.vue')['default']
     Input: typeof import('./../components/ui/input/Input.vue')['default']
+    PageHeading: typeof import('./../components/ui/page-heading/PageHeading.vue')['default']
     QuickCaptureModal: typeof import('./../components/QuickCaptureModal.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']

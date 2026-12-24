@@ -299,7 +299,7 @@ onBeforeUnmount(() => {
           <component :is="needPassword ? iconMap.lock : iconMap.refresh" class="size-3.5" aria-hidden="true" />
           {{ needPassword ? '上锁' : '刷新' }}
         </Button>
-        <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">Private collection</p>
+        <p class="m-0 text-xs font-medium text-muted-foreground">私人收藏</p>
         <h1 class="m-0 mt-2 text-4xl font-semibold tracking-[-0.045em] text-foreground">密藏</h1>
         <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">只对你开放的收藏</p>
 

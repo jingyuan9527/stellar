@@ -319,12 +319,11 @@ onBeforeUnmount(() => {
 <template>
   <main class="flex min-w-0 flex-col gap-5 pb-6">
     <header class="pt-2">
-      <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">Capture first, organize later</p>
       <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">先记下来，再慢慢整理。</h1>
       <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">零散的链接、段落和想法，都可以先放进这里。</p>
     </header>
 
-    <Card class="border-primary/15 bg-accent/35 p-5 shadow-none sm:p-6">
+    <Card class="border-border bg-card p-5 shadow-none sm:p-6">
       <div class="flex items-start gap-3 text-sm font-medium text-foreground">
         <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
           <component :is="iconMap.inbox" class="size-4 shrink-0" />

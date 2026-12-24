@@ -158,7 +158,7 @@ onBeforeUnmount(() => {
 <template>
   <main class="flex min-w-0 flex-col gap-5 pb-6">
     <header class="pt-2">
-      <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">A week, in passing</p>
+      <p class="m-0 text-xs font-medium text-muted-foreground">本周记录</p>
       <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">把这一周，慢慢留下来。</h1>
       <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">平时随手记，周五自动汇成一份可以回看的周报。</p>
     </header>

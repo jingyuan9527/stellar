@@ -64,7 +64,7 @@ onMounted(load)
           <span v-else>{{ (profile?.nickname || 'S').slice(0, 1) }}</span>
         </div>
         <div class="min-w-0">
-          <p class="m-0 text-xs font-medium text-primary">关于我</p>
+          <p class="m-0 text-xs font-medium text-muted-foreground">关于我</p>
           <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.025em] text-foreground">{{ profile?.nickname || 'Stellar' }}</h1>
           <p v-if="profile?.title" class="mb-0 mt-2 text-base text-foreground">{{ profile.title }}</p>
           <p v-if="profile?.bio" class="mb-0 mt-3 max-w-2xl text-sm leading-7 text-muted-foreground">{{ profile.bio }}</p>
