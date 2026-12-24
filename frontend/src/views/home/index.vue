@@ -10,6 +10,7 @@ import { splitSkills } from '@/composables/useProfileLinks'
 import { iconMap } from '@/utils/icons'
 import Button from '@/components/ui/button/Button.vue'
 import Badge from '@/components/ui/badge/Badge.vue'
+import Card from '@/components/ui/card/Card.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 
 const router = useRouter()
@@ -74,77 +75,69 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="mx-auto w-full max-w-6xl pb-10">
-    <header class="m-0 border-b border-border pb-9 pt-5 sm:pb-11 sm:pt-9">
-      <div class="grid gap-8 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end lg:gap-16">
+  <main class="mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-10 pb-10">
+    <header class="pt-5 sm:pt-8">
+      <div class="flex flex-col gap-7 lg:flex-row lg:items-end lg:justify-between lg:gap-16">
         <div>
-          <p class="m-0 text-xs font-medium text-primary">个人实验场</p>
-          <h1 class="m-0 mt-3 text-4xl font-semibold leading-[1.08] tracking-[-0.035em] text-foreground sm:text-6xl">
+          <p class="m-0 text-xs font-medium text-muted-foreground">个人实验场</p>
+          <h1 class="m-0 mt-3 text-4xl font-semibold leading-[1.08] tracking-[-0.035em] text-foreground sm:text-5xl">
             {{ profile?.nickname || 'Stellar' }}
           </h1>
-          <p class="mb-0 mt-5 max-w-2xl text-base leading-7 text-muted-foreground">
+          <p class="mb-0 mt-4 max-w-2xl text-base leading-7 text-muted-foreground">
             {{ profile?.bio || '把灵感、实验与工具沉淀下来，随时取用。' }}
           </p>
         </div>
 
-        <div class="flex flex-col items-start gap-5 lg:items-end">
+        <div class="flex flex-wrap items-center gap-3 lg:justify-end">
           <ul v-if="skills.length" class="m-0 flex list-none flex-wrap gap-2 p-0" aria-label="技能">
             <li v-for="skill in skills" :key="skill">
               <Badge variant="secondary">{{ skill }}</Badge>
             </li>
           </ul>
-          <div class="flex flex-wrap gap-2">
-            <Button size="lg" @click="scrollToTools">
-              开始使用
-              <span aria-hidden="true" class="inline-flex">
-                <component :is="iconMap.arrow" />
-              </span>
-            </Button>
-            <Button variant="ghost" size="lg" @click="router.push('/about')">了解我</Button>
-          </div>
+          <Button size="lg" @click="scrollToTools">
+            开始使用
+            <span aria-hidden="true" class="inline-flex"><component :is="iconMap.arrow" /></span>
+          </Button>
+          <Button variant="ghost" size="lg" @click="router.push('/about')">了解我</Button>
         </div>
       </div>
     </header>
 
-    <section
-      id="tools"
-      class="mt-12 grid gap-8 lg:grid-cols-[11rem_minmax(0,1fr)] lg:gap-16"
-      aria-labelledby="tools-title"
-    >
-      <div class="lg:sticky lg:top-8 lg:self-start">
+    <section id="tools" class="flex min-w-0 flex-col gap-6" aria-labelledby="tools-title">
+      <div class="flex items-end justify-between gap-4">
         <h2 id="tools-title" class="m-0 text-2xl font-semibold text-foreground">工具目录</h2>
-        <p v-if="toolCount" class="mb-0 mt-2 text-sm leading-6 text-muted-foreground">
+        <p v-if="toolCount" class="m-0 text-sm leading-6 text-muted-foreground">
           {{ toolCount }} 个入口，按类别排列。
         </p>
       </div>
 
-      <div v-if="toolGroups.length" class="space-y-10">
+      <div v-if="toolGroups.length" class="flex flex-col gap-8">
         <section v-for="group in toolGroups" :key="group.category">
           <div class="mb-3 flex items-baseline gap-2">
-            <h3 class="m-0 text-sm font-semibold text-foreground">{{ group.category }}</h3>
+            <h3 class="m-0 text-base font-semibold text-foreground">{{ group.category }}</h3>
             <span class="text-xs text-muted-foreground">{{ group.items.length }}</span>
           </div>
 
-          <ul class="m-0 grid list-none gap-x-8 p-0 sm:grid-cols-2">
-            <li v-for="tool in group.items" :key="tool.key" class="border-t border-border">
+          <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+            <li v-for="tool in group.items" :key="tool.key" class="min-w-0">
               <RouterLink
                 :to="tool.key"
-                class="-mx-3 flex items-start gap-3 rounded-md px-3 py-4 outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background motion-safe:transition-colors motion-safe:duration-ui hover:bg-card/70"
+                class="ui-focus group flex h-full min-h-28 min-w-0 flex-col gap-3 rounded-lg border border-solid border-border bg-card p-4 outline-none transition-colors duration-ui hover:border-primary/35 hover:bg-card"
               >
-                <span
-                  class="mt-0.5 flex size-8 flex-shrink-0 items-center justify-center rounded-md bg-secondary text-primary"
-                  aria-hidden="true"
-                >
-                  <component :is="iconMap[tool.icon || 'grid']" />
-                </span>
-                <span class="min-w-0 flex-1">
-                  <span class="block font-medium text-foreground">{{ tool.title }}</span>
-                  <span class="mt-1 block text-sm leading-6 text-muted-foreground">
-                    {{ tool.description }}
+                <span class="flex items-start justify-between gap-3">
+                  <span
+                    class="flex size-8 flex-shrink-0 items-center justify-center rounded-md bg-secondary text-primary"
+                    aria-hidden="true"
+                  >
+                    <component :is="iconMap[tool.icon || 'grid']" />
+                  </span>
+                  <span class="text-muted-foreground transition-transform duration-ui group-hover:translate-x-0.5" aria-hidden="true">
+                    <component :is="iconMap.arrow" />
                   </span>
                 </span>
-                <span class="mt-1 flex-shrink-0 text-muted-foreground" aria-hidden="true">
-                  <component :is="iconMap.arrow" />
+                <span class="min-w-0">
+                  <span class="block text-sm font-semibold text-foreground">{{ tool.title }}</span>
+                  <span class="mt-1 block line-clamp-2 text-xs leading-5 text-muted-foreground">{{ tool.description }}</span>
                 </span>
               </RouterLink>
             </li>

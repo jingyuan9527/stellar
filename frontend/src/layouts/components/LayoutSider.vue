@@ -9,7 +9,7 @@ const themeStore = useThemeStore()
 <template>
   <aside
     class="relative z-30 flex h-full shrink-0 flex-col border-r border-solid border-border bg-secondary transition-[width] duration-ui"
-    :class="themeStore.siderCollapsed ? 'w-[76px]' : 'w-[286px]'"
+    :class="themeStore.siderCollapsed ? 'w-[68px]' : 'w-[240px]'"
     aria-label="侧栏"
   >
     <div

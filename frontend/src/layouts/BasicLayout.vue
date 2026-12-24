@@ -74,7 +74,7 @@ onBeforeUnmount(() => {
 
     <template v-else>
       <LayoutSider v-if="!isMobile" />
-      <Drawer v-model:open="mobileSiderShow" side="left" class="[&>div]:w-[286px] [&>div]:p-0">
+      <Drawer v-model:open="mobileSiderShow" side="left" class="[&>div]:w-[240px] [&>div]:p-0">
         <div class="flex h-16 shrink-0 items-center gap-3 px-4">
           <span class="flex size-10 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-sm">
             <component :is="iconMap.grid" class="size-4" />
