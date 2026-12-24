@@ -43,7 +43,7 @@ function onLeafClick() {
 }
 
 const itemClass = computed(() => [
-  'ui-focus relative flex min-h-9 w-full appearance-none items-center gap-2 rounded-md border border-solid border-transparent bg-transparent px-2.5 py-1.5 text-left text-sm no-underline transition-colors duration-ui',
+  'ui-focus relative flex min-h-9 w-full items-center gap-2 rounded-md border border-solid border-transparent bg-transparent px-2.5 py-1.5 text-left text-sm no-underline transition-colors duration-ui',
   props.nested
     ? (isActive.value ? 'font-medium text-foreground' : 'text-muted-foreground hover:text-foreground')
     : (isActive.value
@@ -52,7 +52,7 @@ const itemClass = computed(() => [
 ])
 
 const parentClass = computed(() => [
-  'ui-focus flex min-h-9 w-full appearance-none items-center gap-2 rounded-md border border-solid border-transparent bg-transparent px-2.5 py-1.5 text-left text-sm no-underline transition-colors duration-ui',
+  'ui-focus flex min-h-9 w-full items-center gap-2 rounded-md border border-solid border-transparent bg-transparent px-2.5 py-1.5 text-left text-sm no-underline transition-colors duration-ui',
   hasActiveChild.value
     ? 'bg-card/55 font-medium text-foreground'
     : 'text-muted-foreground hover:bg-card/50 hover:text-foreground',

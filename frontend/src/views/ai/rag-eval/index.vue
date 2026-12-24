@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { pageRagEvalCases, createRagEvalCase, updateRagEvalCase, deleteRagEvalCase, runRagEval, getRagEvalRunResults, listRecentRagEvalRuns, pageRagFeedback, collectRagEvalDrafts, pageRagEvalDrafts, deleteRagEvalDraft, confirmRagEvalDrafts } from '@/api/rag'
@@ -115,7 +116,7 @@ onMounted(() => { loadCases(); loadDrafts(); loadHistoryRuns(); loadFeedback(); 
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3"><div><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">RAG 评估</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">用评估集守护检索质量，记录跑分并复盘不良反馈。</p></div><div class="flex flex-wrap items-center gap-2"><label class="flex items-center gap-2 text-sm text-muted-foreground"><input v-model="fullMode" type="checkbox" class="size-4 accent-primary" />完整管线</label><Button :disabled="running" @click="handleRun">{{ running ? '评估中…' : '运行评估' }}</Button><Button variant="outline" @click="openCreate">新增用例</Button></div></header>
+    <div class="flex flex-wrap items-end justify-between gap-3"><PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="RAG 评估" description="用评估集守护检索质量，记录跑分并复盘不良反馈。" /><div class="flex flex-wrap items-center gap-2"><label class="flex items-center gap-2 text-sm text-muted-foreground"><input v-model="fullMode" type="checkbox" class="size-4 accent-primary" />完整管线</label><Button :disabled="running" @click="handleRun">{{ running ? '评估中…' : '运行评估' }}</Button><Button variant="outline" @click="openCreate">新增用例</Button></div></div>
 
     <Card class="overflow-hidden">
       <div class="border-b border-border p-4"><h2 class="m-0 text-base font-semibold">评估集（golden set）</h2><p class="m-0 mt-1 text-sm leading-6 text-muted-foreground">每条用例包含问题与期望来源 key（memos:noteId / kb:chunkId）。默认纯检索，秒级；勾选「完整管线」会调用 LLM，较慢但更接近线上行为。</p></div>

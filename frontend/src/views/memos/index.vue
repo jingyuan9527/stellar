@@ -10,6 +10,7 @@ import DropdownMenu, { type MenuItem } from '@/components/ui/dropdown-menu/Dropd
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select, { type SelectOption } from '@/components/ui/select/Select.vue'
 import Table from '@/components/ui/table/Table.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
@@ -543,15 +544,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="memos-root">
     <div class="memos-page" :style="{ height: pageHeight }">
-      <header class="memo-page-heading pt-1">
-        <p class="m-0 text-xs font-medium text-muted-foreground">备忘同步</p>
-        <div class="mt-2 flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <h1 class="m-0 text-3xl font-semibold tracking-[-0.04em] text-foreground">Memos 同步</h1>
-            <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">把散落的笔记备份下来，也可以继续标注、编辑和写回。</p>
-          </div>
-        </div>
-      </header>
+      <PageHeading class="memo-page-heading" eyebrow="备忘同步" title="Memos 同步" description="把散落的笔记备份下来，也可以继续标注、编辑和写回。" />
       <Card class="flex-none p-4 shadow-none">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-2">

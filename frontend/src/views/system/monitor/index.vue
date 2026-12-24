@@ -7,6 +7,7 @@ import { TooltipComponent, GridComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
 import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Card from '@/components/ui/card/Card.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
@@ -308,15 +309,12 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
-      <div>
-        <h1 class="m-0 text-2xl font-semibold text-foreground">系统监控</h1>
-        <p class="mb-0 mt-1 text-sm text-muted-foreground">运行时与健康状态每 4 秒刷新，后台标签页暂停轮询。</p>
-      </div>
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="系统监控" description="运行时与健康状态每 4 秒刷新，后台标签页暂停轮询。" />
       <Button variant="outline" size="sm" @click="downloadReport">
         <component :is="iconMap.download" class="size-4" aria-hidden="true" />导出报告
       </Button>
-    </header>
+    </div>
 
     <ErrorState v-if="loadError && !overview" @retry="loadData" />
     <div v-else-if="loading && !overview" class="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="正在加载监控数据">

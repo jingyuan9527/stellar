@@ -8,6 +8,7 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Table from '@/components/ui/table/Table.vue'
@@ -227,10 +228,7 @@ onMounted(loadData)
 
 <template>
   <main class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-col gap-1">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">文件管理</h1>
-      <p class="m-0 text-sm text-muted-foreground">检索上传文件、查看来源并处理仍被内容引用的文件。</p>
-    </header>
+    <PageHeading title="文件管理" description="检索上传文件、查看来源并处理仍被内容引用的文件。" />
 
     <Card class="p-4">
       <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(120px,.6fr)_minmax(220px,1fr)_auto]" role="search" @submit.prevent="handleSearch">

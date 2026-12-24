@@ -7,6 +7,7 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Table from '@/components/ui/table/Table.vue'
@@ -240,13 +241,10 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="m-0 text-2xl font-semibold text-foreground">定时任务</h1>
-        <p class="mb-0 mt-1 text-sm text-muted-foreground">管理任务计划、执行状态与运行日志。</p>
-      </div>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="定时任务" description="管理任务计划、执行状态与运行日志。" />
       <Button @click="openCreate">新建任务</Button>
-    </header>
+    </div>
 
     <div v-if="notice" role="status" class="rounded-md border border-solid px-3 py-2 text-sm" :class="notice.tone === 'error' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'">
       {{ notice.text }}

@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import AiConfirmDialog from '../components/AiConfirmDialog.vue'
@@ -111,13 +112,10 @@ onMounted(loadData)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">AI 模板管理</h1>
-        <p class="m-0 mt-1 text-sm text-muted-foreground">维护文案创作使用的提示词模板。</p>
-      </div>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="AI 模板管理" description="维护文案创作使用的提示词模板。" />
       <Button @click="startAdd">新增模板</Button>
-    </header>
+    </div>
 
     <Card class="p-4">
       <form class="flex flex-wrap items-center gap-2" @submit.prevent="handleSearch">

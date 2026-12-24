@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { getMenuVisibilityList, batchUpdateMenuVisibility } from '@/api/menu-visibility'
 import type { MenuVisibilityItem } from '@/types/api'
@@ -131,14 +132,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
-      <div>
-        <h1 class="m-0 text-2xl font-semibold text-foreground">游客访问配置</h1>
-        <p class="mb-0 mt-1 max-w-3xl text-sm text-muted-foreground">
-          按一级菜单分组，勾选对游客公开的页面。天然公开的首页/聊天/图片等无需配置，不会出现在此列表。
-          管理类页面不建议公开。
-        </p>
-      </div>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="游客访问配置" description="按一级菜单分组，勾选对游客公开的页面。天然公开的首页/聊天/图片等无需配置，不会出现在此列表。管理类页面不建议公开。" />
       <div class="flex flex-wrap gap-2">
         <Button variant="outline" :disabled="saving || loading || loadError || !groups.length" @click="toggleAll">
           {{ allPublic ? '全部关闭' : '全部公开' }}
@@ -147,7 +142,7 @@ onBeforeUnmount(() => {
           {{ saving ? '保存中…' : '保存配置' }}
         </Button>
       </div>
-    </header>
+    </div>
 
     <div
       v-if="notice"

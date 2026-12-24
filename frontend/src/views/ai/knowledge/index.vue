@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { listKnowledgeBases, createKnowledgeBase, updateKnowledgeBase, deleteKnowledgeBase, pageKnowledgeChunks, addKnowledgeDocument, uploadKnowledgeDocument, deleteKnowledgeChunk, rebuildKnowledgeBase, updateKnowledgeDocument, listKnowledgeSources } from '@/api/chat'
@@ -134,7 +135,7 @@ onMounted(() => { loadEmbeddingModels(); loadKbs() })
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3"><div><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">知识库管理</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">维护知识库、文档分块与向量化模型。</p></div><Button @click="startAddKb">新增知识库</Button></header>
+    <div class="flex flex-wrap items-end justify-between gap-3"><PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="知识库管理" description="维护知识库、文档分块与向量化模型。" /><Button @click="startAddKb">新增知识库</Button></div>
     <div v-if="embeddingModels.length === 0" class="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm text-warning">暂无可用向量化模型，请先在模型配置中启用 Embedding 模型。</div>
     <Card class="overflow-hidden">
       <ErrorState v-if="kbError" @retry="loadKbs" />

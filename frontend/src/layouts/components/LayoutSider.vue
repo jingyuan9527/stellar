@@ -27,7 +27,7 @@ const themeStore = useThemeStore()
     <LayoutMenu :collapsed="themeStore.siderCollapsed" class="pt-3" />
     <button
       type="button"
-      class="ui-focus mx-4 mb-3 flex h-9 shrink-0 appearance-none items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-ui hover:bg-card/60 hover:text-foreground"
+      class="ui-focus mx-4 mb-3 flex h-9 shrink-0 items-center justify-center rounded-md border-0 bg-transparent text-muted-foreground transition-colors duration-ui hover:bg-card/60 hover:text-foreground"
       :aria-label="themeStore.siderCollapsed ? '展开侧栏' : '折叠侧栏'"
       :title="themeStore.siderCollapsed ? '展开侧栏' : '折叠侧栏'"
       :aria-expanded="!themeStore.siderCollapsed"

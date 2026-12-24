@@ -5,6 +5,7 @@ import Button from '@/components/ui/button/Button.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import { getPublicBookmarks } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
@@ -67,18 +68,14 @@ onMounted(load)
 
 <template>
   <main class="mx-auto flex w-full max-w-6xl flex-col gap-7 pb-10">
-    <header class="flex flex-col gap-3 border-b border-solid border-border pb-7 pt-4 sm:flex-row sm:items-end sm:justify-between">
-      <div>
-        <p class="m-0 text-xs font-medium text-muted-foreground">公开收藏</p>
-        <h1 class="m-0 mt-2 text-4xl font-semibold tracking-[-0.045em] text-foreground">公开书签</h1>
-        <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">站主收藏的公开书签，点击卡片直达原站</p>
-      </div>
+    <div class="flex flex-col gap-4 border-b border-solid border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" eyebrow="公开收藏" title="公开书签" description="站主收藏的公开书签，点击卡片直达原站" />
       <label class="relative w-full sm:w-80">
         <span class="sr-only">搜索公开书签</span>
         <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
         <Input v-model="query.keyword" type="search" placeholder="搜索标题 / 网址 / 简介" class="pl-9" @input="onSearch" @keydown.esc="clearSearch" />
       </label>
-    </header>
+    </div>
 
     <ErrorState v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
     <Empty v-else-if="!loading && list.length === 0 && !query.keyword" title="暂无公开书签" description="站主还没有公开任何书签" />

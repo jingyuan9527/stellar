@@ -6,6 +6,7 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import DropdownMenu from '@/components/ui/dropdown-menu/DropdownMenu.vue'
@@ -348,10 +349,7 @@ function toggleAll() { checkedKeys.value = isAllChecked.value ? [] : list.value.
 
 <template>
   <main class="mx-auto flex min-w-0 flex-col gap-5 pb-6">
-    <header class="pt-2">
-      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">把值得的东西，留在手边。</h1>
-      <p class="m-0 mt-2 text-sm leading-7 text-muted-foreground">整理、分类和发布你的收藏。</p>
-    </header>
+    <PageHeading title="把值得的东西，留在手边。" description="整理、分类和发布你的收藏。" />
 
     <section class="flex flex-wrap items-center gap-2 rounded-xl border border-solid border-border bg-card p-3">
       <label class="relative min-w-[220px] flex-1 basis-full sm:basis-auto">
@@ -391,7 +389,7 @@ function toggleAll() { checkedKeys.value = isAllChecked.value ? [] : list.value.
     <div class="flex min-w-0 items-start gap-4">
       <aside v-if="!isMobile" class="w-44 shrink-0 pt-1">
         <div class="px-2 pb-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">分类</div>
-        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex w-full appearance-none items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)">
+        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex w-full items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)">
           <component :is="iconMap[g.icon]" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ g.label }}</span>
         </button>
         <div class="mt-3 flex items-center justify-between px-2 pb-1 pt-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">自定义分类<Button variant="ghost" size="icon" class="size-6" aria-label="新增分类" @click="openCatCreate"><component :is="iconMap.add" class="size-3.5" aria-hidden="true" /></Button></div>
@@ -445,10 +443,10 @@ function toggleAll() { checkedKeys.value = isAllChecked.value ? [] : list.value.
 
     <Drawer v-model:open="categoryDrawer" title="分类" class="w-full max-w-sm sm:w-80">
       <div class="flex flex-col gap-1">
-        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex appearance-none items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)"><component :is="iconMap[g.icon]" class="size-4" aria-hidden="true" />{{ g.label }}</button>
+        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)"><component :is="iconMap[g.icon]" class="size-4" aria-hidden="true" />{{ g.label }}</button>
         <div class="my-2 h-px bg-border" />
         <div class="flex items-center justify-between text-xs font-semibold text-muted-foreground">自定义分类<Button variant="ghost" size="icon" class="size-7" aria-label="新增分类" @click="openCatCreate"><component :is="iconMap.add" class="size-4" aria-hidden="true" /></Button></div>
-        <div v-for="c in categories" :key="c.id" class="flex items-center gap-1"><button class="ui-focus flex min-w-0 flex-1 appearance-none items-center gap-2 border-0 rounded-md bg-transparent px-2 py-2 text-left text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground" @click="selectCategory(c.id)"><component :is="iconMap.folder" class="size-4" aria-hidden="true" /><span class="truncate">{{ c.name }}</span><span class="ml-auto text-xs text-muted-foreground">{{ c.count }}</span></button><Button variant="ghost" size="icon" class="size-7" aria-label="分类操作" @click="openCatEdit(c)"><component :is="iconMap.settings" class="size-3.5" aria-hidden="true" /></Button></div>
+        <div v-for="c in categories" :key="c.id" class="flex items-center gap-1"><button class="ui-focus flex min-w-0 flex-1 items-center gap-2 border-0 rounded-md bg-transparent px-2 py-2 text-left text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground" @click="selectCategory(c.id)"><component :is="iconMap.folder" class="size-4" aria-hidden="true" /><span class="truncate">{{ c.name }}</span><span class="ml-auto text-xs text-muted-foreground">{{ c.count }}</span></button><Button variant="ghost" size="icon" class="size-7" aria-label="分类操作" @click="openCatEdit(c)"><component :is="iconMap.settings" class="size-3.5" aria-hidden="true" /></Button></div>
       </div>
     </Drawer>
 

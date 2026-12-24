@@ -10,6 +10,7 @@ import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { useAuthStore } from '@/store/auth'
 import { useThemeStore } from '@/store/theme'
 import { getChartColors } from '@/utils/chartColors'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { iconMap } from '@/utils/icons'
 import { getDashboardStats } from '@/api/dashboard'
 import type { DashboardStats, DashboardTaskStat } from '@/types/api'
@@ -274,20 +275,12 @@ onMounted(loadStats)
 
 <template>
   <div class="mx-auto flex w-full max-w-[1240px] min-w-0 flex-col gap-7 px-0.5 pb-6">
-    <header class="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
-      <div class="min-w-0">
-        <p class="m-0 text-xs font-medium text-primary">个人工作台</p>
-        <h1 class="m-0 mt-2 text-3xl font-semibold leading-tight text-foreground sm:text-4xl">
-          {{ greeting }}，{{ authStore.userInfo?.nickname || '用户' }}
-        </h1>
-        <p class="mb-0 mt-3 max-w-2xl text-sm leading-6 text-muted-foreground">
-          你的知识、工具和实验，都在这里留下一点轨迹。
-        </p>
-      </div>
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" eyebrow="个人工作台" :title="`${greeting}，${authStore.userInfo?.nickname || '用户'}`" description="你的知识、工具和实验，都在这里留下一点轨迹。" />
       <span class="inline-flex items-center rounded-full border border-solid border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
         {{ todayText }}
       </span>
-    </header>
+    </div>
 
     <StateError v-if="loadError" @retry="loadStats" />
 

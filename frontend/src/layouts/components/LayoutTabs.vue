@@ -50,7 +50,7 @@ function handleAction(item: { value?: string }) {
       >
         <button
           type="button"
-          class="ui-focus min-w-0 appearance-none truncate border-0 bg-transparent px-2.5 text-xs"
+          class="ui-focus min-w-0 truncate border-0 bg-transparent px-2.5 text-xs"
           :class="tab.path === tabStore.activePath && 'font-medium'"
           :aria-current="tab.path === tabStore.activePath ? 'page' : undefined"
           @click="navigate(tab.path)"
@@ -60,7 +60,7 @@ function handleAction(item: { value?: string }) {
         <button
           v-if="tab.closable"
           type="button"
-          class="ui-focus mr-1 flex size-5 appearance-none items-center justify-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors duration-ui hover:bg-secondary hover:text-foreground"
+          class="ui-focus mr-1 flex size-5 items-center justify-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors duration-ui hover:bg-secondary hover:text-foreground"
           :aria-label="`关闭 ${tab.title}`"
           @click.stop="closeTab(tab.path)"
         >

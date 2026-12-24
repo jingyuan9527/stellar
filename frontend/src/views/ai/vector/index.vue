@@ -4,6 +4,7 @@ import Button from '@/components/ui/button/Button.vue'
 import Card from '@/components/ui/card/Card.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { getVectorStoreConfig, saveVectorStoreConfig, testVectorStoreConfig } from '@/api/vector-store'
 import type { VectorStoreConfig } from '@/api/vector-store'
 
@@ -63,7 +64,7 @@ onMounted(load)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">向量库配置</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">RAG 稠密检索的存储源与连接设置。</p></header>
+    <PageHeading title="向量库配置" description="RAG 稠密检索的存储源与连接设置。" />
     <Card class="p-5">
       <div class="mb-5 rounded-md border border-solid border-border bg-muted/40 p-3 text-sm leading-6 text-muted-foreground">
         默认使用内存余弦。切换到 Qdrant 或 Upstash Vector 后，新写入的向量会双写至外部库；外部源不可用时自动回退内存余弦。切换后建议对各知识库/备忘执行一次「重建索引」。

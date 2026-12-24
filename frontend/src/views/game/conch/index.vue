@@ -2,6 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import { iconMap } from '@/utils/icons'
 import { askConch, favoriteConch, createConchShare, getMyFavorites, unfavoriteConch } from '@/api/conch'
@@ -129,7 +130,7 @@ onBeforeUnmount(() => {
 <template>
   <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-8">
     <p v-if="notice" class="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-ui" role="status">{{ notice }}</p>
-    <header><h1 class="m-0 text-2xl font-semibold text-foreground">神奇海螺</h1><p class="m-0 mt-1 text-sm text-muted-foreground">写下问题，听听海螺怎么回答。</p></header>
+    <PageHeading title="神奇海螺" description="写下问题，听听海螺怎么回答。" />
 
     <section class="rounded-lg border border-solid border-warning/30 bg-card p-5 text-card-foreground sm:p-7">
       <form @submit.prevent="handleAsk">

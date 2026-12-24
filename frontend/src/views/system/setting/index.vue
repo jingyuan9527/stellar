@@ -5,6 +5,7 @@ import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import Card from '@/components/ui/card/Card.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { iconMap } from '@/utils/icons'
@@ -343,10 +344,10 @@ onMounted(async () => {
 </script>
 
 <template>
-  <main class="grid gap-5 xl:grid-cols-2">
+  <main class="flex min-w-0 flex-col gap-5">
+    <PageHeading title="系统设置" description="配置公开访问、默认每日限流、通知、周报与密藏访问规则。" />
+    <div class="grid gap-5 xl:grid-cols-2">
     <Card class="p-5">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">系统设置</h1>
-      <p class="mb-0 mt-1 text-sm text-muted-foreground">配置公开访问与登录用户的默认每日限流。</p>
       <form class="mt-4 grid gap-3" @submit.prevent="handleSave">
         <label class="grid gap-1.5">
           <span class="text-sm text-foreground">游客单日限流</span>
@@ -429,5 +430,6 @@ onMounted(async () => {
       </div>
       <p v-else class="mb-0 mt-4 text-xs leading-6 text-muted-foreground">密藏入口已全部隐藏：书签管理中不再出现「密藏」分组、筛选与批量操作，本卡片也不再展示访问链接。已存在的密藏书签数据保持不变，重新开启后即可恢复管理。注意：此前已发出的访问链接仍可直接打开；若要让其失效，请先重新开启，再执行重置 token。</p>
     </Card>
+    </div>
   </main>
 </template>

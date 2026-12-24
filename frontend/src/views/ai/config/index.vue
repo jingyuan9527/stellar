@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import AiConfirmDialog from '../components/AiConfirmDialog.vue'
 import { getAiProviderList, createAiProvider, updateAiProvider, deleteAiProvider, toggleAiProviderEnabled, previewAiProviderModels, saveAiProviderModels, clearAiProviderModels, testAiProviderConnection, getAiModelList, createAiModel, updateAiModel, deleteAiModel, toggleAiModelEnabled, setAiModelDefault, deleteAiModelsBatch, toggleAiModelsBatch } from '@/api/ai'
@@ -123,7 +124,7 @@ onMounted(loadProviders)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">模型配置</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">管理 OpenAI 兼容供应商及其模型；API Key 保存于数据库并在返回前端时脱敏。</p></header>
+    <PageHeading title="模型配置" description="管理 OpenAI 兼容供应商及其模型；API Key 保存于数据库并在返回前端时脱敏。" />
 
     <Card class="overflow-hidden">
       <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border p-4"><h2 class="m-0 text-base font-semibold">AI 供应商</h2><Button size="sm" @click="startAddProvider">新增供应商</Button></div>

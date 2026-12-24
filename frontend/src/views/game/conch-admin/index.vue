@@ -6,6 +6,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Tabs from '@/components/ui/tabs/Tabs.vue'
@@ -290,10 +291,7 @@ onMounted(() => {
 
 <template>
   <div class="mx-auto flex w-full max-w-7xl flex-col gap-6 pb-8">
-    <header>
-      <h1 class="m-0 text-2xl font-semibold text-foreground">神奇海螺</h1>
-      <p class="m-0 mt-1 text-sm text-muted-foreground">维护回答库、匹配开关与游客提问记录。</p>
-    </header>
+    <PageHeading title="神奇海螺" description="维护回答库、匹配开关与游客提问记录。" />
 
     <section class="flex flex-col gap-4 rounded-lg border border-solid border-border bg-card p-4 text-card-foreground sm:flex-row sm:items-center sm:justify-between">
       <div>

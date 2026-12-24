@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import Input from '@/components/ui/input/Input.vue'
 import Badge from '@/components/ui/badge/Badge.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { useAuthStore } from '@/store/auth'
 import { submitGameScore, getGameTopScores } from '@/api/game'
 import type { GameScore } from '@/types/api'
@@ -389,11 +390,7 @@ onBeforeUnmount(() => {
     <template v-if="phase === 'idle'">
       <section class="grid gap-6 rounded-lg border border-solid border-border bg-card p-6 text-card-foreground sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
         <div class="flex flex-col justify-center">
-          <Badge variant="secondary" class="mb-5 w-fit">30 题记忆挑战</Badge>
-          <h1 class="m-0 text-4xl font-semibold tracking-tight sm:text-5xl">十以内加减法</h1>
-          <p class="mb-0 mt-4 max-w-xl text-base leading-7 text-muted-foreground">
-            题目先出现，稍后再作答。记住你看见的数字，也记住你还欠哪一道题。
-          </p>
+          <PageHeading class="border-b-0 pb-0" eyebrow="30 题记忆挑战" title="十以内加减法" description="题目先出现，稍后再作答。记住你看见的数字，也记住你还欠哪一道题。" />
           <div class="mt-6 flex flex-wrap gap-2">
             <Button size="lg" @click="startGame">
               <component :is="iconMap.play" class="size-4" />

@@ -6,6 +6,7 @@ import Button from '@/components/ui/button/Button.vue'
 import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { getMyShopOrders, cancelMyShopOrder } from '@/api/shop'
 import { SHOP_ORDER_STATUS as STATUS } from '@/utils/shopOrder'
@@ -90,10 +91,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="mx-auto flex w-full max-w-6xl flex-col gap-5">
-    <header class="flex flex-col gap-2 border-b border-border pb-4">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">我的订单</h1>
-      <p class="m-0 text-sm text-muted-foreground">待支付订单可取消，已交付订单展示卡密钥与兑换内容。</p>
-    </header>
+    <PageHeading title="我的订单" description="待支付订单可取消，已交付订单展示卡密钥与兑换内容。" />
 
     <ErrorState v-if="loadError" @retry="load" />
 

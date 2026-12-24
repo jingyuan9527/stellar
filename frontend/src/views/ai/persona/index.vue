@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import AiConfirmDialog from '../components/AiConfirmDialog.vue'
 import { listAllPersonas, createPersona, updatePersona, togglePersonaEnabled, deletePersona, resetPersona } from '@/api/chat'
@@ -75,7 +76,7 @@ onMounted(loadData)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3"><div><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">人设管理</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">维护对话角色及注入模型的系统提示词。</p></div><Button @click="startAdd">新增人设</Button></header>
+    <div class="flex flex-wrap items-end justify-between gap-3"><PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="人设管理" description="维护对话角色及注入模型的系统提示词。" /><Button @click="startAdd">新增人设</Button></div>
     <Card class="overflow-hidden">
       <ErrorState v-if="loadError" @retry="loadData" />
       <div v-else-if="loading" class="space-y-3 p-4"><div v-for="n in 5" :key="n" class="h-10 animate-pulse rounded bg-muted" /></div>

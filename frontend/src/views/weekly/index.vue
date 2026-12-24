@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
@@ -157,11 +158,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="flex min-w-0 flex-col gap-5 pb-6">
-    <header class="pt-2">
-      <p class="m-0 text-xs font-medium text-muted-foreground">本周记录</p>
-      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">把这一周，慢慢留下来。</h1>
-      <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">平时随手记，周五自动汇成一份可以回看的周报。</p>
-    </header>
+    <PageHeading eyebrow="本周记录" title="把这一周，慢慢留下来。" description="平时随手记，周五自动汇成一份可以回看的周报。" />
 
     <Card class="border-primary/15 bg-accent/35 p-4 shadow-none sm:p-5">
       <div class="flex flex-col gap-4 lg:flex-row lg:items-center">

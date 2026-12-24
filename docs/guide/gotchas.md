@@ -16,6 +16,8 @@ JDK21 禁止动态加载 agent（JEP 451），Mockito/jacoco 需 `-XX:+EnableDyn
 
 `application.yml` 仅占位符，真实 DB/Redis 在 gitignored `application-local.yml`（`spring.sql.init.mode=always` 执行 `schema.sql`）。无 local  profile 起于 localhost 会连失败；Redis 空 URL 懒连接，首次使用才暴露。
 
+前端本地开发可能以 `http://localhost:5173` 或 `http://127.0.0.1:5173` 打开，二者在浏览器里是不同的 Origin。`local` profile 默认同时放行这两个来源；如果浏览器报登录请求 403，先检查后端启动日志的 `[CORS] 白名单源`。
+
 `spring.data.redis.database` 必须显式设（url 末段 `/db` Lettuce 可能不解析），local 固定 1，部署用 `REDIS_DATABASE`。
 
 ## Layout 高度

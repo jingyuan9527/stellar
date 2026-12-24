@@ -50,35 +50,15 @@ function leafRoutes(records: RouteRecordRaw[], parent = ''): Array<{ route: Rout
   })
 }
 
-function navPlacement(route: RouteRecordRaw, path: string, title: string, order: number): Omit<NavRoute, 'key' | 'icon'> {
+function navPlacement(route: RouteRecordRaw, title: string, order: number): Omit<NavRoute, 'key' | 'icon'> | null {
   const meta = route.meta
-  if (meta?.navGroup) {
-    return {
-      label: meta.navTitle || title,
-      order: meta.navOrder ?? order,
-      group: meta.navGroup,
-      parent: meta.navParent,
-    }
+  if (!meta?.navGroup) return null
+  return {
+    label: meta.navTitle || title,
+    order: meta.navOrder ?? order,
+    group: meta.navGroup,
+    parent: meta.navParent,
   }
-  const rules: Array<{ test: (p: string) => boolean; group: string; parent?: string; label: string; order: number }> = [
-    { test: (p) => p === '/home', group: '总览', label: '首页', order: 0 },
-    { test: (p) => p === '/dashboard', group: '总览', label: '工作台', order: 1 },
-    { test: (p) => p === '/about', group: '总览', label: '关于我', order: 2 },
-    { test: (p) => /^\/ai\/(chat|copy|image|video|tts)$/.test(p), group: '创作', parent: 'AI 创作', label: title, order },
-    { test: (p) => p === '/tools/cover', group: '创作', parent: '封面工具', label: '封面工具', order },
-    { test: (p) => /^\/ai\/(template|sessions|persona|config|vector)$/.test(p), group: '系统', parent: 'AI 管理', label: title, order },
-    { test: (p) => /^\/ai\/(knowledge|memory|rag-eval)$/.test(p), group: '知识', parent: '知识图谱', label: title, order },
-    { test: (p) => /^\/(inbox|memos|weekly)$/.test(p), group: '知识', parent: '笔记与收集', label: title, order },
-    { test: (p) => /^\/bookmarks\/(manage|public)$/.test(p), group: '知识', parent: '书签', label: title, order },
-    { test: (p) => p === '/tools/json', group: '工具', parent: '效率工具', label: 'JSON 格式化', order },
-    { test: (p) => /^\/game\/(math|conch|conch-admin)$/.test(p), group: '工具', parent: '效率工具', label: title, order },
-    { test: (p) => /^\/shop\/(products|orders|consume|admin)$/.test(p), group: '工具', parent: '商品与兑换', label: title, order },
-    { test: (p) => p.startsWith('/system/'), group: '系统', parent: '管理中心', label: title, order },
-  ]
-  const match = rules.find((rule) => rule.test(path))
-  return match
-    ? { label: match.label, order: match.order, group: match.group, parent: match.parent }
-    : { label: title, order, group: '工具' }
 }
 
 /** 路由仍是菜单唯一数据源；这里只负责把真实页面按使用意图归组，不改变权限。 */
@@ -88,9 +68,9 @@ export function generateMenus(isLogin = true, publicKeys: string[] = [], isAdmin
 
   const routesForMenu = leafRoutes(root.children)
     .filter(({ route, path }) => isLogin ? !(route.meta?.requiresAdmin && !isAdmin) : isRoutePublic(route, path, publicKeys))
-    .map(({ route, path }) => {
-      const placement = navPlacement(route, path, String(route.meta?.title || route.name || path), route.meta?.order ?? 999)
-      return { ...placement, key: path, icon: route.meta?.icon }
+    .flatMap(({ route, path }) => {
+      const placement = navPlacement(route, String(route.meta?.title || route.name || path), route.meta?.order ?? 999)
+      return placement ? [{ ...placement, key: path, icon: route.meta?.icon }] : []
     })
 
   const groupOrder = ['总览', '知识', '创作', '工具', '系统']

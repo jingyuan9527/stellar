@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { getShopProductsOnShelf, placeShopOrder } from '@/api/shop'
 import type { ShopProduct, ShopOrderVo, ShopOrderCreate } from '@/types/api'
@@ -93,10 +94,7 @@ function goOrders() {
 
 <template>
   <main class="mx-auto flex w-full max-w-6xl flex-col gap-6">
-    <header class="flex flex-col gap-2 border-b border-border pb-5">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">商品浏览</h1>
-      <p class="m-0 text-sm leading-6 text-muted-foreground">站主自营的虚拟商品，下单支付后卡密自动发货至邮箱</p>
-    </header>
+    <PageHeading title="商品浏览" description="站主自营的虚拟商品，下单支付后卡密自动发货至邮箱" />
 
     <ErrorState v-if="loadError" description="商品列表加载失败，请稍后重试" @retry="load" />
 

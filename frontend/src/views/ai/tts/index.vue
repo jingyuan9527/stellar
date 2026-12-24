@@ -8,6 +8,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import Input from '@/components/ui/input/Input.vue'
 import Tabs from '@/components/ui/tabs/Tabs.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { iconMap } from '@/utils/icons'
 import { useAuthStore } from '@/store/auth'
@@ -360,12 +361,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 pb-8">
-    <header class="flex flex-col gap-1.5">
-      <h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">语音合成</h1>
-      <p class="m-0 text-sm leading-7 text-muted-foreground">
-        使用 Edge 或 AI 合成语音，并将结果保存为音频。
-      </p>
-    </header>
+    <PageHeading title="语音合成" description="使用 Edge 或 AI 合成语音，并将结果保存为音频。" />
 
     <div
       v-if="notice"

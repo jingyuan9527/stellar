@@ -7,6 +7,7 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Tabs from '@/components/ui/tabs/Tabs.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
@@ -402,10 +403,7 @@ onMounted(() => {
 
 <template>
   <main class="mx-auto flex w-full max-w-7xl flex-col gap-5">
-    <header class="flex flex-col gap-1 border-b border-border pb-4">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">商城管理</h1>
-      <p class="m-0 text-sm text-muted-foreground">管理商品、卡密、订单履约、核销登记和邮件交付。</p>
-    </header>
+    <PageHeading title="商城管理" description="管理商品、卡密、订单履约、核销登记和邮件交付。" />
 
     <p v-if="notice" role="status" class="m-0 rounded-md border border-solid border-border bg-muted/40 px-3 py-2 text-sm text-foreground">
       {{ notice }}

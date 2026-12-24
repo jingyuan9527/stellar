@@ -4,6 +4,7 @@ import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import Card from '@/components/ui/card/Card.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { consumeShopCard } from '@/api/shop'
 import type { ShopConsumeVo } from '@/types/api'
@@ -51,10 +52,7 @@ function reset() {
 
 <template>
   <main class="mx-auto flex w-full max-w-2xl flex-col gap-5">
-    <header class="flex flex-col gap-2 border-b border-border pb-4">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">卡密自助兑换</h1>
-      <p class="m-0 text-sm leading-6 text-muted-foreground">输入收到的卡密钥，核销后可立即查看兑换内容。</p>
-    </header>
+    <PageHeading title="卡密自助兑换" description="输入收到的卡密钥，核销后可立即查看兑换内容。" />
 
     <Card v-if="result" class="p-6">
       <div class="flex flex-col gap-5">

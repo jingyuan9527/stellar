@@ -6,6 +6,7 @@ import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
@@ -102,10 +103,10 @@ onMounted(() => { loadData(); loadUsers() })
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header class="flex flex-wrap items-end justify-between gap-3">
-      <div><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">长期记忆管理</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">定时任务每日 3 点自动整理近 7 天会话；这里也可手动维护记忆。</p></div>
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="长期记忆管理" description="定时任务每日 3 点自动整理近 7 天会话；这里也可手动维护记忆。" />
       <div class="flex flex-wrap gap-2"><Button @click="startAdd">新增记忆</Button><Button variant="outline" @click="openSummarize">手动整理会话</Button><Button variant="ghost" @click="loadData">刷新</Button></div>
-    </header>
+    </div>
     <Card class="overflow-hidden">
       <ErrorState v-if="loadError" @retry="loadData" />
       <div v-else-if="loading" class="space-y-3 p-4"><div v-for="n in 5" :key="n" class="h-10 animate-pulse rounded bg-muted" /></div>

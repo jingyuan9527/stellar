@@ -8,6 +8,7 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
@@ -318,10 +319,7 @@ onBeforeUnmount(() => {
 
 <template>
   <main class="flex min-w-0 flex-col gap-5 pb-6">
-    <header class="pt-2">
-      <h1 class="m-0 mt-2 text-3xl font-semibold tracking-[-0.04em] text-foreground">先记下来，再慢慢整理。</h1>
-      <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">零散的链接、段落和想法，都可以先放进这里。</p>
-    </header>
+    <PageHeading title="先记下来，再慢慢整理。" description="零散的链接、段落和想法，都可以先放进这里。" />
 
     <Card class="border-border bg-card p-5 shadow-none sm:p-6">
       <div class="flex items-start gap-3 text-sm font-medium text-foreground">

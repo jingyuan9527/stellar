@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import Button from '@/components/ui/button/Button.vue'
 import Card from '@/components/ui/card/Card.vue'
 import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { useAuthStore } from '@/store/auth'
 import { changePassword } from '@/api/user'
 
@@ -47,7 +48,7 @@ async function handleSubmit() {
 <template>
   <main class="flex justify-center py-6">
     <Card class="w-full max-w-md p-6">
-      <h1 class="m-0 text-2xl font-semibold text-foreground">修改密码</h1>
+      <PageHeading class="border-b-0 pb-0" title="修改密码" />
       <p class="mb-0 mt-2 rounded-md border border-solid border-primary/20 bg-primary/5 px-3 py-2 text-sm leading-6 text-muted-foreground">
         当前账号使用初始默认密码，为保障安全请先设置新密码后再使用系统。
       </p>

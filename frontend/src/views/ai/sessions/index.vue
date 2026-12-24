@@ -6,6 +6,7 @@ import Card from '@/components/ui/card/Card.vue'
 import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import { pageAllChatSessions, getChatMessagesAdmin, deleteChatSessionAdmin } from '@/api/chat'
@@ -78,7 +79,7 @@ onMounted(loadData)
 
 <template>
   <div class="flex min-w-0 flex-col gap-5">
-    <header><h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">历史聊天管理</h1><p class="m-0 mt-1.5 text-sm leading-6 text-muted-foreground">查看用户会话并处理历史消息。</p></header>
+    <PageHeading title="历史聊天管理" description="查看用户会话并处理历史消息。" />
     <Card class="overflow-hidden">
       <ErrorState v-if="loadError" @retry="loadData" />
       <div v-else-if="loading" class="space-y-3 p-4"><Skeleton v-for="n in 5" :key="n" class="h-9" /></div>

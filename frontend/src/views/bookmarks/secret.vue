@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router'
 import Button from '@/components/ui/button/Button.vue'
 import Input from '@/components/ui/input/Input.vue'
 import Select from '@/components/ui/select/Select.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { secretBookmarkAuth, secretBookmarkInfo, secretBookmarkItems, secretBookmarkLock } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
 import { linkHealth } from '@/utils/bookmarkHealth'
@@ -294,14 +295,12 @@ onBeforeUnmount(() => {
     </div>
 
     <div v-else class="mx-auto w-full max-w-6xl px-4 pb-14 sm:px-6">
-      <header class="relative border-b border-solid border-border pb-6 pt-12">
+      <div class="relative border-b border-solid border-border pb-6 pt-12">
         <Button variant="outline" size="sm" class="absolute right-0 top-4" @click="needPassword ? lock() : refresh()">
           <component :is="needPassword ? iconMap.lock : iconMap.refresh" class="size-3.5" aria-hidden="true" />
           {{ needPassword ? '上锁' : '刷新' }}
         </Button>
-        <p class="m-0 text-xs font-medium text-muted-foreground">私人收藏</p>
-        <h1 class="m-0 mt-2 text-4xl font-semibold tracking-[-0.045em] text-foreground">密藏</h1>
-        <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">只对你开放的收藏</p>
+        <PageHeading class="border-b-0 pb-0" eyebrow="私人收藏" title="密藏" description="只对你开放的收藏" />
 
         <div ref="searchBoxRef" class="relative mt-5 max-w-xl">
           <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" />
@@ -316,7 +315,7 @@ onBeforeUnmount(() => {
           </nav>
           <Select v-model="sortKey" :options="SORT_OPTIONS" class="w-32" />
         </div>
-      </header>
+      </div>
 
       <div v-if="loadingList" class="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3" aria-label="正在加载书签">
         <div v-for="i in 6" :key="i" class="h-44 animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none" />
