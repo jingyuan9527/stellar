@@ -18,7 +18,7 @@ Stellar 是**个人知识/实验沉淀池**，非纯后台。游客免登录浏�
 
 ```
 stellar/
-├─ frontend/  Vue3 + Vite + TS + Pinia + UnoCSS + Naive UI (pnpm)
+├─ frontend/  Vue3 + Vite + TS + Pinia + Tailwind CSS + Reka UI (pnpm)
 ├─ backend/   Spring Boot 3.5 Java21 Maven MyBatis-Plus PG + Sa-Token + Redis
 ├─ docs/      分层文档（本目录）
 ├─ work/      AI 中间态（gitignored，不提交）

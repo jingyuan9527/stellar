@@ -20,7 +20,7 @@ JDK21 禁止动态加载 agent（JEP 451），Mockito/jacoco 需 `-XX:+EnableDyn
 
 ## Layout 高度
 
-`BasicLayout` 用 `100vh`，登录页 `100dvh`，勿改 `100%`（Naive UI provider 链不传高度会坍缩）。
+`BasicLayout` 用 `100vh`，登录页 `100dvh`，勿改 `100%`（滚动容器与移动端地址栏会改变可用高度）。
 
 ## 字体与 CSP
 

@@ -1,15 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
-import { NCard, NSpace, NButton, NInput, NIcon, NAlert, NTag, NGrid, NGridItem, useMessage } from 'naive-ui'
-import BrandEmpty from '@/components/BrandEmpty.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
 import { iconMap } from '@/utils/icons'
 import { askConch, favoriteConch, createConchShare, getMyFavorites, unfavoriteConch } from '@/api/conch'
 import type { ConchAskResult } from '@/types/api'
 import type { ConchFavorite } from '@/api/conch'
 import { useAuthStore } from '@/store/auth'
 
-const message = useMessage()
 const authStore = useAuthStore()
+const notice = ref('')
+let noticeTimer: number | null = null
+
+function showNotice(text: string) {
+  notice.value = text
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = ''
+    noticeTimer = null
+  }, 2400)
+}
 
 const question = ref('')
 const asking = ref(false)
@@ -62,7 +73,7 @@ async function onFavorite() {
   if (!result.value) return
   try {
     await favoriteConch(result.value.answerId)
-    message.success('已收藏')
+    showNotice('已收藏')
     // 收藏成功即刷新「我的收藏」，避免列表停留旧数据
     await loadMyFavorites()
   } catch {
@@ -76,7 +87,7 @@ async function onShare() {
     const token = await createConchShare(result.value.answerId)
     const link = `${location.origin}/game/conch/share/${token}`
     await navigator.clipboard.writeText(link)
-    message.success('分享链接已复制到剪贴板')
+    showNotice('分享链接已复制到剪贴板')
   } catch {
     // 错误已由拦截器提示
   }
@@ -86,7 +97,7 @@ async function removeFav(f: ConchFavorite) {
   try {
     await unfavoriteConch(f.answerId)
     myFavorites.value = myFavorites.value.filter((x) => x.id !== f.id)
-    message.success('已取消收藏')
+    showNotice('已取消收藏')
   } catch {
     // 错误已由拦截器提示
   }
@@ -111,218 +122,66 @@ async function loadMyFavorites() {
 onMounted(loadMyFavorites)
 onBeforeUnmount(() => {
   revokeAudioUrl()
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 </script>
 
 <template>
-  <div class="conch-page">
-    <NCard title="神奇海螺" :bordered="false">
-      <template #header-extra>
-        <NTag size="small" type="warning" round :bordered="false">🐚 占卜</NTag>
-      </template>
-      <NSpace vertical :size="20">
-        <NAlert type="info" :bordered="false">
-          神奇海螺会倾听你的问题，从预设回答中选出最贴切的一条回答你。拉动绳子，等待海螺的启示。
-        </NAlert>
+  <div class="mx-auto flex w-full max-w-5xl flex-col gap-6 pb-8">
+    <p v-if="notice" class="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-ui" role="status">{{ notice }}</p>
+    <header><h1 class="m-0 text-2xl font-semibold text-foreground">神奇海螺</h1><p class="m-0 mt-1 text-sm text-muted-foreground">写下问题，听听海螺怎么回答。</p></header>
 
-        <div class="conch-stage">
-          <div class="conch-shell" :class="{ shaking: asking }">🐚</div>
-          <Transition name="answer-fade">
-            <div v-if="result && !asking" class="conch-answer">
-              <div class="answer-label">海螺说：</div>
-              <div class="answer-text">{{ result.answerText }}</div>
-              <div v-if="authStore.isLogin" class="result-actions">
-                <NButton size="small" @click="onFavorite">收藏</NButton>
-                <NButton size="small" @click="onShare">分享</NButton>
-              </div>
-            </div>
-          </Transition>
-          <BrandEmpty
-            v-if="!result && !asking"
-            size="small"
-            description="先向海螺提个问题吧"
-          />
-          <div v-if="asking" class="asking-hint">
-            <NIcon size="20" class="loading-icon">
-              <component :is="iconMap.refresh" />
-            </NIcon>
-            海螺正在思考...
+    <section class="rounded-lg border border-solid border-warning/30 bg-card p-5 text-card-foreground sm:p-7">
+      <form @submit.prevent="handleAsk">
+        <label for="conch-question" class="text-sm font-medium text-foreground">你的问题</label>
+        <Textarea id="conch-question" v-model="question" class="mt-2 min-h-24" placeholder="向神奇海螺提出你的问题…" maxlength="500" rows="3" />
+        <div class="mt-2 flex justify-end text-xs tabular-nums text-muted-foreground">{{ question.length }} / 500</div>
+        <div class="mt-4 flex flex-wrap gap-2">
+          <Button type="submit" size="lg" :disabled="!canAsk" :aria-busy="asking"><component :is="iconMap.conch" class="size-4" />{{ asking ? '海螺思考中…' : '拉绳' }}</Button>
+          <Button type="button" variant="ghost" size="lg" @click="handleClear"><component :is="iconMap.trash" class="size-4" />清空</Button>
+        </div>
+      </form>
+      <div class="mt-7 flex min-h-60 flex-col items-center justify-center gap-4 rounded-lg border border-solid border-warning/20 bg-warning/10 px-4 py-8 text-center" aria-live="polite">
+        <div class="text-7xl leading-none motion-safe:transition-transform motion-reduce:animate-none" :class="{ 'animate-bounce': asking }" aria-hidden="true">🐚</div>
+        <Transition enter-active-class="fade-up-enter-active motion-reduce:transition-none" enter-from-class="fade-up-enter-from" enter-to-class="fade-up-enter-to">
+          <div v-if="result && !asking" class="max-w-2xl">
+            <p class="m-0 text-xs font-medium text-warning">海螺说</p>
+            <p class="mb-0 mt-2 text-2xl font-semibold leading-relaxed text-foreground sm:text-3xl">{{ result.answerText }}</p>
+            <div v-if="authStore.isLogin" class="mt-5 flex flex-wrap justify-center gap-2"><Button size="sm" variant="outline" @click="onFavorite">收藏</Button><Button size="sm" variant="outline" @click="onShare">分享</Button></div>
           </div>
-        </div>
+        </Transition>
+        <p v-if="asking" class="m-0 text-sm text-muted-foreground">海螺正在挑选回答…</p>
+        <Empty v-else-if="!result" title="先向海螺提个问题吧" class="py-4" />
+      </div>
+      <audio v-if="audioUrl" ref="audioRef" :src="audioUrl" controls class="mt-4 w-full" />
+    </section>
 
-        <div class="form-row">
-          <NInput
-            v-model:value="question"
-            type="textarea"
-            placeholder="向神奇海螺提出你的问题..."
-            :autosize="{ minRows: 3, maxRows: 6 }"
-            maxlength="500"
-            show-count
-            @keyup.enter="handleAsk"
-          />
-        </div>
-
-        <NSpace>
-          <NButton
-            type="primary"
-            size="large"
-            :loading="asking"
-            :disabled="!canAsk"
-            @click="handleAsk"
-          >
-            <template #icon><NIcon><component :is="iconMap.conch" /></NIcon></template>
-            {{ asking ? '拉绳中...' : '拉绳' }}
-          </NButton>
-          <NButton size="large" @click="handleClear">
-            <template #icon><NIcon><component :is="iconMap.trash" /></NIcon></template>
-            清空
-          </NButton>
-        </NSpace>
-
-        <audio v-if="audioUrl" ref="audioRef" :src="audioUrl" controls style="width: 100%" />
-      </NSpace>
-    </NCard>
-
-    <!-- 收藏 + 说明：桌面端并列 -->
-    <NGrid v-if="authStore.isLogin" :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem span="4 m:2 l:1">
-        <NCard title="我的收藏" :bordered="false" class="conch-side-card">
-          <div v-if="myFavorites.length === 0" class="hint">还没有收藏，去占卜后点击「收藏」沉淀喜欢的回答吧。</div>
-          <NSpace v-else vertical :size="12">
-            <div v-for="f in myFavorites" :key="f.id" class="fav-item">
-              <div class="fav-text">{{ f.answerText }}</div>
-              <NSpace size="small">
-                <NButton v-if="f.audioUrl" size="small" @click="playFav(f)">播放</NButton>
-                <NButton size="small" type="error" @click="removeFav(f)">取消收藏</NButton>
-              </NSpace>
-            </div>
-          </NSpace>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="4 m:2 l:1">
-        <NCard title="使用说明" :bordered="false" class="conch-side-card">
-          <ul class="tips">
-            <li v-for="tip in conchTips" :key="tip">{{ tip }}</li>
-          </ul>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <NCard v-else title="使用说明" :bordered="false">
-      <ul class="tips">
-        <li v-for="tip in conchTips" :key="tip">{{ tip }}</li>
-      </ul>
-    </NCard>
+    <div class="grid gap-5 lg:grid-cols-2">
+      <section v-if="authStore.isLogin" class="rounded-lg border border-solid border-border bg-card p-5 text-card-foreground">
+        <h2 class="m-0 text-base font-semibold">我的收藏</h2>
+        <p v-if="!myFavorites.length" class="mb-0 mt-3 text-sm leading-6 text-muted-foreground">还没有收藏。占卜后可以收藏喜欢的回答。</p>
+        <ul v-else class="m-0 mt-3 list-none divide-y divide-solid divide-border p-0">
+          <li v-for="f in myFavorites" :key="f.id" class="flex items-start justify-between gap-4 py-3 first:pt-0 last:pb-0">
+            <p class="m-0 min-w-0 flex-1 text-sm leading-6">{{ f.answerText }}</p>
+            <div class="flex shrink-0 flex-wrap justify-end gap-1.5"><Button v-if="f.audioUrl" size="sm" variant="outline" @click="playFav(f)">播放</Button><Button size="sm" variant="ghost" @click="removeFav(f)">取消收藏</Button></div>
+          </li>
+        </ul>
+      </section>
+      <section class="rounded-lg border border-solid border-border bg-card p-5 text-card-foreground">
+        <h2 class="m-0 text-base font-semibold">使用说明</h2>
+        <ul class="m-0 mt-3 list-disc space-y-2 pl-5 text-sm leading-6 text-muted-foreground"><li v-for="tip in conchTips" :key="tip">{{ tip }}</li></ul>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.conch-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
+.fade-up-enter-active {
+  transition: opacity 0.3s ease-out, transform 0.3s ease-out;
 }
 
-.conch-side-card {
-  height: 100%;
-  border-radius: var(--r-xl);
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.conch-stage {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  min-height: 240px;
-  padding: 24px;
-  border-radius: var(--r-xl);
-  background: var(--n-color, transparent);
-  border: 1px solid var(--c-border);
-}
-
-.conch-shell {
-  font-size: var(--fs-8xl);
-  line-height: 1;
-  filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.15));
-  transition: transform 0.2s;
-}
-
-.conch-shell.shaking {
-  animation: shake 0.4s ease-in-out infinite;
-}
-
-@keyframes shake {
-  0%, 100% { transform: rotate(0deg) scale(1); }
-  25% { transform: rotate(-12deg) scale(1.05); }
-  75% { transform: rotate(12deg) scale(1.05); }
-}
-
-.conch-answer {
-  text-align: center;
-}
-
-.answer-label {
-  font-size: var(--fs-sm);
-  color: var(--c-text-3);
-  margin-bottom: 8px;
-}
-
-.answer-text {
-  font-size: var(--fs-5xl);
-  font-weight: 700;
-  color: var(--c-brand);
-  line-height: 1.4;
-}
-
-.asking-hint {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-md);
-  color: var(--c-text-3);
-}
-
-.loading-icon {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  to { transform: rotate(360deg); }
-}
-
-.answer-fade-enter-active {
-  transition: all 0.4s ease;
-}
-
-.answer-fade-enter-from {
+.fade-up-enter-from {
   opacity: 0;
-  transform: translateY(12px);
-}
-
-.tips {
-  margin: 0;
-  padding-left: 20px;
-  line-height: 1.9;
-  color: var(--n-text-color-3, var(--c-text-3));
-}
-
-@media (max-width: 768px) {
-  .conch-shell {
-    font-size: var(--fs-7xl);
-  }
-  .answer-text {
-    font-size: var(--fs-4xl);
-  }
-  .conch-stage {
-    min-height: 200px;
-    padding: 16px;
-  }
+  transform: translateY(8px);
 }
 </style>

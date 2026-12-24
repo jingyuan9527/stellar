@@ -1,25 +1,24 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
-import {
-  NCard, NForm, NFormItem, NInput, NSelect, NDatePicker, NButton, NSpace,
-  NDataTable, NTag, NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem,
-  NIcon, NPopconfirm, useDialog, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns, SelectOption } from 'naive-ui'
-import { getFilePage, deleteFile, deleteFileBatch } from '@/api/file'
-import type { SysFile, SysFileDeleteResult, SysFileQuery } from '@/types/api'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { iconMap } from '@/utils/icons'
-import { formatTime } from '@/utils/format'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import Select from '@/components/ui/select/Select.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Table from '@/components/ui/table/Table.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
+import { deleteFile, deleteFileBatch, getFilePage } from '@/api/file'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { usePagedTable } from '@/composables/usePagedTable'
+import type { SysFile, SysFileDeleteResult, SysFileQuery } from '@/types/api'
+import { formatTime } from '@/utils/format'
 
-const message = useMessage()
-const dialog = useDialog()
 const isMobile = useIsMobile()
-const drawerWidth = computed(() => (isMobile.value ? '100%' : 560))
-
-// 来源标注 → 展示文案（与后端上传调用方约定一致）
 const SOURCE_LABELS: Record<string, string> = {
   'profile-avatar': '主页头像',
   'conch-audio': '海螺音频',
@@ -29,126 +28,80 @@ const SOURCE_LABELS: Record<string, string> = {
   'ai-video': 'AI 视频',
 }
 function sourceLabel(source?: string | null) {
-  return source ? (SOURCE_LABELS[source] || source) : ''
+  return source ? SOURCE_LABELS[source] || source : ''
 }
-
-const IMAGE_EXTS = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico'])
-const AUDIO_EXTS = new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg'])
-
 function isImage(ext?: string | null) {
-  return !!ext && IMAGE_EXTS.has(ext.toLowerCase())
+  return !!ext && new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico']).has(ext.toLowerCase())
 }
 function isAudio(ext?: string | null) {
-  return !!ext && AUDIO_EXTS.has(ext.toLowerCase())
+  return !!ext && new Set(['mp3', 'wav', 'm4a', 'aac', 'ogg']).has(ext.toLowerCase())
 }
-
 function formatSize(bytes?: number | null): string {
   if (!bytes) return '-'
-  if (bytes < 1024) return bytes + ' B'
-  if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1) + ' KB'
-  return (bytes / 1024 / 1024).toFixed(2) + ' MB'
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
+  return `${(bytes / 1024 / 1024).toFixed(2)} MB`
 }
-
 function fileUrl(id: number) {
   return `/file/${id}`
 }
 
 const query = reactive<SysFileQuery>({
-  originalName: '',
-  fileType: null,
-  userId: null,
-  startTime: null,
-  endTime: null,
-  pageNum: 1,
-  pageSize: 10,
+  originalName: '', fileType: null, userId: null, startTime: null, endTime: null, pageNum: 1, pageSize: 10,
 })
-
-const timeRange = ref<[number, number] | null>(null)
-
+const startInput = ref('')
+const endInput = ref('')
 const loading = ref(false)
 const loadError = ref(false)
 const tableData = ref<SysFile[]>([])
 const total = ref(0)
 const checkedKeys = ref<number[]>([])
-
-const typeOptions: SelectOption[] = [
-  { label: '全部', value: null as unknown as string },
+const detailShow = ref(false)
+const detail = ref<SysFile | null>(null)
+const deleting = ref(false)
+const forceDialog = ref<{ ids: number[]; message: string; run: () => Promise<SysFileDeleteResult> } | null>(null)
+const pendingDelete = ref<{ ids: number[]; message: string; run: () => Promise<void> } | null>(null)
+const typeOptions = [
+  { label: '全部类型', value: 'all' },
   { label: '图片', value: 'image' },
   { label: '音频', value: 'audio' },
 ]
-
-const allColumns: DataTableColumns<SysFile> = [
-  { type: 'selection' },
-  { title: 'ID', key: 'id', width: 70 },
-  {
-    title: '预览', key: 'preview', width: 80,
-    render: (row) => {
-      if (isImage(row.ext)) {
-        return h('img', {
-          src: fileUrl(row.id),
-          alt: row.originalName || '',
-          style: 'width:40px;height:40px;object-fit:cover;border-radius:4px;background:var(--c-fill-2)',
-        })
-      }
-      if (isAudio(row.ext)) {
-        return h(NIcon, { size: 28, color: 'var(--c-brand)' },
-          { default: () => h(iconMap.volume) })
-      }
-      return h('span', { style: 'color:var(--c-text-3)' }, '-')
-    },
+const fileTypeValue = computed({
+  get: () => query.fileType || 'all',
+  set: (value: string | undefined) => {
+    query.fileType = value && value !== 'all' ? value : null
   },
-  { title: '文件名', key: 'originalName', ellipsis: { tooltip: true }, width: 200 },
-  {
-    title: '类型', key: 'ext', width: 80,
-    render: (row) => h(NTag, { size: 'small', type: isImage(row.ext) ? 'success' : 'info' },
-      { default: () => (row.ext || '-').toUpperCase() }),
-  },
-  {
-    title: '大小', key: 'size', width: 100,
-    render: (row) => formatSize(row.size),
-  },
-  {
-    title: '来源', key: 'source', width: 100,
-    render: (row) => sourceLabel(row.source)
-      ? h(NTag, { size: 'small', bordered: false }, { default: () => sourceLabel(row.source) })
-      : h('span', { style: 'color:var(--c-text-3)' }, '-'),
-  },
-  {
-    title: '上传者', key: 'uploaderName', width: 120,
-    render: (row) => row.uploaderName || h('span', { style: 'color:var(--c-text-3)' }, '-'),
-  },
-  { title: '上传时间', key: 'createTime', width: 170, render: (row) => formatTime(row.createTime) },
-  {
-    title: '操作', key: 'actions', width: 130, fixed: 'right',
-    render: (row) => h(NSpace, { size: 0 },
-      {
-        default: () => [
-          h(NButton, { size: 'small', text: true, onClick: () => viewDetail(row) },
-            { icon: () => h(NIcon, null, { default: () => h(iconMap.eye) }), default: () => '查看' }),
-          h(NPopconfirm, { onPositiveClick: () => handleDelete(row.id) },
-            {
-              trigger: () => h(NButton, { size: 'small', text: true, type: 'error' },
-                { icon: () => h(NIcon, null, { default: () => h(iconMap.trash) }), default: () => '删除' }),
-              default: () => `确认删除「${row.originalName || row.id}」？`,
-            }),
-        ],
-      }),
-  },
-]
-
-const columns = useResponsiveColumns<SysFile>(allColumns, new Set(['id', 'uploaderName']), isMobile)
+})
 
 const pagination = usePagedTable(loadData, { query })
+function syncTimeRange() {
+  if (!startInput.value || !endInput.value) {
+    query.startTime = null
+    query.endTime = null
+    return null
+  }
+  const start = new Date(startInput.value)
+  const end = new Date(endInput.value)
+  if (Number.isNaN(start.getTime()) || Number.isNaN(end.getTime())) {
+    window.$message?.warning('请选择有效的开始和结束时间')
+    return null
+  }
+  if (start.getTime() >= end.getTime()) {
+    window.$message?.warning('结束时间需晚于开始时间')
+    return null
+  }
+  query.startTime = start.toISOString()
+  query.endTime = end.toISOString()
+  return [start.getTime(), end.getTime()]
+}
 
 async function loadData() {
   loading.value = true
   try {
-    if (timeRange.value) {
-      query.startTime = new Date(timeRange.value[0]).toISOString()
-      query.endTime = new Date(timeRange.value[1]).toISOString()
-    } else {
-      query.startTime = null
-      query.endTime = null
+    const range = syncTimeRange()
+    if (startInput.value && endInput.value && !range) {
+      loading.value = false
+      return
     }
     const res = await getFilePage(query)
     tableData.value = res.records
@@ -156,7 +109,6 @@ async function loadData() {
     pagination.itemCount = res.total
     loadError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
     loadError.value = true
   } finally {
     loading.value = false
@@ -164,6 +116,8 @@ async function loadData() {
 }
 
 function handleSearch() {
+  const range = syncTimeRange()
+  if (startInput.value && endInput.value && !range) return
   pagination.page = 1
   query.pageNum = 1
   checkedKeys.value = []
@@ -173,68 +127,95 @@ function handleSearch() {
 function handleReset() {
   query.originalName = ''
   query.fileType = null
-  timeRange.value = null
+  startInput.value = ''
+  endInput.value = ''
+  query.startTime = null
+  query.endTime = null
   handleSearch()
+}
+
+function toggleAll(checked: boolean) {
+  checkedKeys.value = checked ? tableData.value.map((row) => row.id) : []
+}
+function toggleOne(id: number, checked: boolean) {
+  checkedKeys.value = checked ? [...new Set([...checkedKeys.value, id])] : checkedKeys.value.filter((key) => key !== id)
+}
+
+function askDelete(ids: number[], message: string, run: () => Promise<void>) {
+  pendingDelete.value = { ids, message, run }
 }
 
 async function handleDelete(id: number) {
   try {
     const res = await deleteFile(id)
     if (!res.deleted) {
-      confirmForceDelete(`文件仍被以下内容引用：${res.references.join('、')}`, () => deleteFile(id, true), [id])
+      forceDialog.value = {
+        ids: [id],
+        message: `文件仍被以下内容引用：${res.references.join('、')}`,
+        run: () => deleteFile(id, true),
+      }
       return
     }
-    message.success('删除成功')
+    window.$message?.success('删除成功')
     if (detail.value?.id === id) detailShow.value = false
-    if (checkedKeys.value.includes(id)) {
-      checkedKeys.value = checkedKeys.value.filter((k) => k !== id)
-    }
+    checkedKeys.value = checkedKeys.value.filter((key) => key !== id)
     loadData()
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误提示。
   }
 }
 
 async function handleBatchDelete() {
-  if (checkedKeys.value.length === 0) return
+  if (!checkedKeys.value.length) return
   const ids = [...checkedKeys.value]
   try {
     const res = await deleteFileBatch(ids)
     if (!res.deleted) {
-      confirmForceDelete(`所选文件仍被以下内容引用：${res.references.join('、')}`, () => deleteFileBatch(ids, true), ids)
+      forceDialog.value = {
+        ids,
+        message: `所选文件仍被以下内容引用：${res.references.join('、')}`,
+        run: () => deleteFileBatch(ids, true),
+      }
       return
     }
-    message.success(`已删除 ${ids.length} 个文件`)
+    window.$message?.success(`已删除 ${ids.length} 个文件`)
     checkedKeys.value = []
     loadData()
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误提示。
   }
 }
 
-/** 引用阻断二次确认：强制删除将导致引用处悬空（裂图/失效） */
-function confirmForceDelete(tip: string, run: () => Promise<SysFileDeleteResult>, ids: number[]) {
-  const d = dialog.warning({
-    title: '文件被引用',
-    content: `${tip}。强制删除将使这些位置裂图/失效，确定强删？`,
-    positiveText: '强制删除',
-    negativeText: '取消',
-    onPositiveClick: async () => {
-      try {
-        await run()
-        message.success('已强制删除')
-        if (detail.value && ids.includes(detail.value.id)) detailShow.value = false
-        checkedKeys.value = checkedKeys.value.filter((k) => !ids.includes(k))
-        loadData()
-      } finally {
-        d.destroy()
-      }
-    },
-  })
+async function confirmForceDelete() {
+  if (!forceDialog.value) return
+  deleting.value = true
+  const { ids, run } = forceDialog.value
+  try {
+    await run()
+    window.$message?.success('已强制删除')
+    if (detail.value && ids.includes(detail.value.id)) detailShow.value = false
+    checkedKeys.value = checkedKeys.value.filter((key) => !ids.includes(key))
+    forceDialog.value = null
+    pendingDelete.value = null
+    loadData()
+  } catch {
+    // 请求拦截器负责即时错误提示。
+  } finally {
+    deleting.value = false
+  }
 }
 
-const detailShow = ref(false)
-const detail = ref<SysFile | null>(null)
+async function confirmDelete() {
+  if (!pendingDelete.value) return
+  const action = pendingDelete.value
+  pendingDelete.value = null
+  deleting.value = true
+  try {
+    await action.run()
+  } finally {
+    deleting.value = false
+  }
+}
 
 function viewDetail(row: SysFile) {
   detail.value = row
@@ -245,137 +226,154 @@ onMounted(loadData)
 </script>
 
 <template>
-  <div class="file-page">
-    <NCard :bordered="false" class="filter-card">
-      <NForm label-placement="left" :show-feedback="false" inline>
-        <NFormItem label="文件名">
-          <NInput v-model:value="query.originalName" placeholder="原始文件名" clearable style="width: 170px" />
-        </NFormItem>
-        <NFormItem label="类型">
-          <NSelect v-model:value="query.fileType" :options="typeOptions" style="width: 120px" />
-        </NFormItem>
-        <NFormItem label="时间范围">
-          <NDatePicker v-model:value="timeRange" type="datetimerange" clearable style="width: 100%; max-width: 360px" />
-        </NFormItem>
-        <NSpace>
-          <NButton type="primary" @click="handleSearch">
-            <template #icon><NIcon><component :is="iconMap.search" /></NIcon></template>
-            搜索
-          </NButton>
-          <NButton @click="handleReset">重置</NButton>
-        </NSpace>
-      </NForm>
-    </NCard>
+  <main class="flex min-w-0 flex-col gap-5">
+    <header class="flex flex-col gap-1">
+      <h1 class="m-0 text-2xl font-semibold text-foreground">文件管理</h1>
+      <p class="m-0 text-sm text-muted-foreground">检索上传文件、查看来源并处理仍被内容引用的文件。</p>
+    </header>
 
-    <NCard :bordered="false">
-      <div class="table-header">
-        <span class="total-text">共 <b>{{ total }}</b> 条</span>
-        <NPopconfirm @positive-click="handleBatchDelete">
-          <template #trigger>
-            <NButton type="error" ghost size="small" :disabled="checkedKeys.length === 0">
-              <template #icon><NIcon><component :is="iconMap.trash" /></NIcon></template>
-              批量删除<template v-if="checkedKeys.length">({{ checkedKeys.length }})</template>
-            </NButton>
-          </template>
-          确认删除选中的 {{ checkedKeys.length }} 个文件？
-        </NPopconfirm>
+    <Card class="p-4">
+      <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(160px,1fr)_minmax(120px,.6fr)_minmax(220px,1fr)_auto]" role="search" @submit.prevent="handleSearch">
+        <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          文件名
+          <Input v-model="query.originalName" placeholder="原始文件名" />
+        </label>
+        <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          类型
+          <Select v-model="fileTypeValue" :options="typeOptions" aria-label="文件类型" />
+        </label>
+        <div class="grid min-w-0 grid-cols-2 gap-2">
+          <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            开始时间
+            <Input v-model="startInput" type="datetime-local" aria-label="开始时间" />
+          </label>
+          <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+            结束时间
+            <Input v-model="endInput" type="datetime-local" aria-label="结束时间" />
+          </label>
+        </div>
+        <div class="flex flex-wrap items-end gap-2">
+          <Button type="submit"><component :is="iconMap.search" class="size-4" aria-hidden="true" />搜索</Button>
+          <Button variant="ghost" @click="handleReset">重置</Button>
+        </div>
+      </form>
+    </Card>
+
+    <Card class="overflow-hidden">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div class="flex items-center gap-3 text-sm text-muted-foreground">
+          <span>共 <b class="text-base text-foreground">{{ total }}</b> 条</span>
+          <label v-if="!isMobile && tableData.length" class="flex items-center gap-1.5 text-xs">
+            <input type="checkbox" :checked="checkedKeys.length > 0 && checkedKeys.length === tableData.length" @change="toggleAll(($event.target as HTMLInputElement).checked)" />
+            选择本页
+          </label>
+        </div>
+        <Button variant="destructive" size="sm" :disabled="!checkedKeys.length" @click="askDelete([...checkedKeys], `确认删除选中的 ${checkedKeys.length} 个文件？`, () => handleBatchDelete())">
+          <component :is="iconMap.trash" class="size-4" aria-hidden="true" />批量删除<template v-if="checkedKeys.length">（{{ checkedKeys.length }}）</template>
+        </Button>
       </div>
-      <StateError v-if="loadError" @retry="loadData" />
-      <NDataTable
-        v-else
-        :columns="columns"
-        :data="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        :row-key="(row: SysFile) => row.id"
-        v-model:checked-row-keys="checkedKeys"
-        :scroll-x="1100"
-        remote
-        striped
-        size="small"
-      >
-        <template #empty>
-          <BrandEmpty size="small" title="暂无文件" description="上传文件后将在此管理" />
-        </template>
-      </NDataTable>
-    </NCard>
 
-    <NDrawer v-model:show="detailShow" :width="drawerWidth" placement="right">
-      <NDrawerContent title="文件详情" :native-scrollbar="false" closable>
-        <template v-if="detail">
-          <div class="preview-box">
-            <img v-if="isImage(detail.ext)" :src="fileUrl(detail.id)" :alt="detail.originalName || ''" />
-            <audio v-else-if="isAudio(detail.ext)" :src="fileUrl(detail.id)" controls style="width: 100%" />
-            <div v-else class="no-preview">无预览</div>
+      <ErrorState v-if="loadError" class="m-4" @retry="loadData" />
+      <div v-else-if="loading" class="space-y-3 p-4" aria-busy="true" aria-label="正在加载文件">
+        <Skeleton v-for="row in 5" :key="row" class="h-12 w-full" />
+      </div>
+      <Empty v-else-if="!tableData.length" class="m-4" title="暂无文件" description="上传文件后将在此管理" />
+      <ul v-else-if="isMobile" class="m-0 list-none divide-y divide-border p-0" aria-label="文件列表">
+        <li v-for="row in tableData" :key="row.id" class="flex gap-3 p-4">
+          <input class="mt-1" type="checkbox" :checked="checkedKeys.includes(row.id)" :aria-label="`选择文件 ${row.originalName || row.id}`" @change="toggleOne(row.id, ($event.target as HTMLInputElement).checked)" />
+          <div class="flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-md bg-muted">
+            <img v-if="isImage(row.ext)" :src="fileUrl(row.id)" class="size-full object-cover" alt="" />
+            <span v-else-if="isAudio(row.ext)" class="text-xs text-muted-foreground">音频</span>
+            <span v-else class="text-xs text-muted-foreground">文件</span>
           </div>
-          <NButton tag="a" :href="fileUrl(detail.id)" :download="detail.originalName || undefined" size="small" type="primary" ghost style="margin-top: 12px">
-            <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
-            下载
-          </NButton>
-          <NDescriptions :column="1" label-placement="left" bordered size="small" style="margin-top: 16px">
-            <NDescriptionsItem label="ID">{{ detail.id }}</NDescriptionsItem>
-            <NDescriptionsItem label="文件名">{{ detail.originalName || '-' }}</NDescriptionsItem>
-            <NDescriptionsItem label="扩展名">{{ (detail.ext || '-').toUpperCase() }}</NDescriptionsItem>
-            <NDescriptionsItem label="MIME">{{ detail.contentType || '-' }}</NDescriptionsItem>
-            <NDescriptionsItem label="大小">{{ formatSize(detail.size) }}</NDescriptionsItem>
-            <NDescriptionsItem label="来源">{{ sourceLabel(detail.source) || '-' }}</NDescriptionsItem>
-            <NDescriptionsItem label="上传者">{{ detail.uploaderName || '-' }}</NDescriptionsItem>
-            <NDescriptionsItem label="上传时间">{{ formatTime(detail.createTime) }}</NDescriptionsItem>
-          </NDescriptions>
-        </template>
-      </NDrawerContent>
-    </NDrawer>
-  </div>
+          <div class="min-w-0 flex-1">
+            <p class="m-0 break-all text-sm font-medium text-foreground">{{ row.originalName || `文件 ${row.id}` }}</p>
+            <div class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+              <Badge :variant="isImage(row.ext) ? 'success' : 'secondary'">{{ (row.ext || '-').toUpperCase() }}</Badge>
+              <span>{{ formatSize(row.size) }}</span>
+              <span v-if="sourceLabel(row.source)">{{ sourceLabel(row.source) }}</span>
+              <span>{{ formatTime(row.createTime) }}</span>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-1">
+              <Button variant="ghost" size="sm" @click="viewDetail(row)"><component :is="iconMap.eye" class="size-4" aria-hidden="true" />查看</Button>
+              <Button variant="ghost" size="sm" class="text-destructive" @click="askDelete([row.id], `确认删除「${row.originalName || row.id}」？`, () => handleDelete(row.id))">删除</Button>
+            </div>
+          </div>
+        </li>
+      </ul>
+      <Table v-else aria-label="文件列表">
+        <thead class="bg-secondary/60 text-xs text-muted-foreground">
+          <tr>
+            <th class="w-10 px-3 py-2.5"><span class="sr-only">选择</span></th>
+            <th class="px-3 py-2.5 font-medium">预览</th>
+            <th class="px-3 py-2.5 font-medium">文件名</th>
+            <th class="px-3 py-2.5 font-medium">类型</th>
+            <th class="px-3 py-2.5 font-medium">大小</th>
+            <th class="px-3 py-2.5 font-medium">来源</th>
+            <th class="px-3 py-2.5 font-medium">上传时间</th>
+            <th class="px-3 py-2.5 text-right font-medium">操作</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-border">
+          <tr v-for="row in tableData" :key="row.id" class="hover:bg-muted/45">
+            <td class="px-3 py-2.5"><input type="checkbox" :checked="checkedKeys.includes(row.id)" :aria-label="`选择文件 ${row.originalName || row.id}`" @change="toggleOne(row.id, ($event.target as HTMLInputElement).checked)" /></td>
+            <td class="px-3 py-2.5">
+              <img v-if="isImage(row.ext)" :src="fileUrl(row.id)" class="size-10 rounded-sm object-cover" alt="" />
+              <span v-else-if="isAudio(row.ext)" class="text-xs text-muted-foreground">音频</span>
+              <span v-else class="text-muted-foreground">-</span>
+            </td>
+            <td class="max-w-56 px-3 py-2.5"><span class="block truncate text-foreground" :title="row.originalName || ''">{{ row.originalName || '-' }}</span></td>
+            <td class="px-3 py-2.5"><Badge :variant="isImage(row.ext) ? 'success' : 'secondary'">{{ (row.ext || '-').toUpperCase() }}</Badge></td>
+            <td class="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{{ formatSize(row.size) }}</td>
+            <td class="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{{ sourceLabel(row.source) || '-' }}</td>
+            <td class="whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+            <td class="whitespace-nowrap px-3 py-2.5 text-right">
+              <Button variant="ghost" size="sm" @click="viewDetail(row)"><component :is="iconMap.eye" class="size-4" aria-hidden="true" />查看</Button>
+              <Button variant="ghost" size="sm" class="text-destructive" @click="askDelete([row.id], `确认删除「${row.originalName || row.id}」？`, () => handleDelete(row.id))">删除</Button>
+            </td>
+          </tr>
+        </tbody>
+      </Table>
+      <TablePagination v-if="!loadError && !loading && tableData.length" :page="pagination.page" :page-size="pagination.pageSize" :total="total" :page-sizes="pagination.pageSizes" @page-change="pagination.onChange" @size-change="pagination.onUpdatePageSize" />
+    </Card>
+
+    <Drawer v-model:open="detailShow" title="文件详情" :class="isMobile ? 'w-full border-l-0' : 'sm:w-[560px]'">
+      <template v-if="detail">
+        <div class="flex min-h-40 items-center justify-center rounded-md bg-muted p-3">
+          <img v-if="isImage(detail.ext)" :src="fileUrl(detail.id)" :alt="detail.originalName || ''" class="max-h-[420px] max-w-full rounded-md object-contain" />
+          <audio v-else-if="isAudio(detail.ext)" :src="fileUrl(detail.id)" controls class="w-full" />
+          <span v-else class="text-sm text-muted-foreground">该文件类型不支持预览</span>
+        </div>
+        <a class="ui-focus mt-3 inline-flex h-8 items-center gap-2 rounded-sm border border-solid border-border bg-card px-3 text-sm text-foreground hover:bg-muted" :href="fileUrl(detail.id)" :download="detail.originalName || undefined">
+          <component :is="iconMap.download" class="size-4" aria-hidden="true" />下载文件
+        </a>
+        <dl class="mt-4 divide-y divide-border text-sm">
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">ID</dt><dd class="m-0 break-all text-foreground">{{ detail.id }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">文件名</dt><dd class="m-0 break-all text-foreground">{{ detail.originalName || '-' }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">扩展名</dt><dd class="m-0 text-foreground">{{ (detail.ext || '-').toUpperCase() }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">MIME</dt><dd class="m-0 break-all text-foreground">{{ detail.contentType || '-' }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">大小</dt><dd class="m-0 text-foreground">{{ formatSize(detail.size) }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">来源</dt><dd class="m-0 text-foreground">{{ sourceLabel(detail.source) || '-' }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">上传者</dt><dd class="m-0 text-foreground">{{ detail.uploaderName || '-' }}</dd></div>
+          <div class="grid grid-cols-[88px_minmax(0,1fr)] gap-3 py-2.5"><dt class="text-muted-foreground">上传时间</dt><dd class="m-0 text-foreground">{{ formatTime(detail.createTime) }}</dd></div>
+        </dl>
+      </template>
+    </Drawer>
+
+    <div v-if="pendingDelete" class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="dialog" aria-modal="true" aria-labelledby="file-delete-title">
+      <div class="w-full max-w-sm rounded-lg border border-solid border-border bg-card p-5 text-card-foreground shadow-ui">
+        <h2 id="file-delete-title" class="m-0 text-base font-semibold">删除文件</h2>
+        <p class="mb-0 mt-2 text-sm text-muted-foreground">{{ pendingDelete.message }}</p>
+        <div class="mt-5 flex justify-end gap-2"><Button variant="ghost" @click="pendingDelete = null">取消</Button><Button variant="destructive" :disabled="deleting" @click="confirmDelete">删除</Button></div>
+      </div>
+    </div>
+
+    <div v-if="forceDialog" class="fixed inset-0 z-50 grid place-items-center bg-black/50 p-4" role="alertdialog" aria-modal="true" aria-labelledby="file-force-title">
+      <div class="w-full max-w-md rounded-lg border border-solid border-border bg-card p-5 text-card-foreground shadow-ui">
+        <h2 id="file-force-title" class="m-0 text-base font-semibold">文件被引用</h2>
+        <p class="mb-0 mt-2 text-sm text-muted-foreground">{{ forceDialog.message }}。强制删除将使这些位置裂图/失效，确定强删？</p>
+        <div class="mt-5 flex justify-end gap-2"><Button variant="ghost" @click="forceDialog = null">取消</Button><Button variant="destructive" :disabled="deleting" @click="confirmForceDelete">强制删除</Button></div>
+      </div>
+    </div>
+  </main>
 </template>
-
-<style scoped>
-.file-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.table-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-
-.total-text {
-  font-size: var(--fs-sm);
-  color: var(--n-text-color-3, var(--c-text-3));
-}
-
-.total-text b {
-  color: var(--c-brand);
-  font-size: var(--fs-lg);
-}
-
-.filter-card :deep(.n-form) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.preview-box {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  background: var(--c-fill-2);
-  border-radius: 8px;
-  padding: 12px;
-  min-height: 160px;
-}
-
-.preview-box img {
-  max-width: 100%;
-  max-height: 420px;
-  border-radius: 6px;
-}
-
-.no-preview {
-  color: var(--c-text-3);
-}
-</style>

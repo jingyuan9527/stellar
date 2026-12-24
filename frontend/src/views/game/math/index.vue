@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { NCard, NButton, NInput, NTag, NIcon, useMessage } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Input from '@/components/ui/input/Input.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
 import { useAuthStore } from '@/store/auth'
 import { submitGameScore, getGameTopScores } from '@/api/game'
 import type { GameScore } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import LeaderboardCard from './LeaderboardCard.vue'
 
-const message = useMessage()
 const authStore = useAuthStore()
+const notice = ref('')
+let noticeTimer: number | null = null
+
+function showNotice(text: string) {
+  notice.value = text
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = ''
+    noticeTimer = null
+  }, 2400)
+}
 
 // ===== 常量 =====
 const TOTAL_QUESTIONS = 30
@@ -54,7 +66,6 @@ const countdown = ref(QUESTION_INTERVAL)
 const feedback = ref<{ message: string; type: '' | 'success' | 'error' }>({ message: '', type: '' })
 const result = ref<GameResult | null>(null)
 const inputAnswer = ref('')
-const inputRef = ref<{ focus: () => void } | null>(null)
 
 // 排行榜
 const leaderboard = ref<GameScore[]>([])
@@ -303,7 +314,7 @@ async function submitToLeaderboard() {
       accuracy: result.value.accuracy,
     })
     submitted.value = true
-    message.success('成绩已提交到排行榜')
+    showNotice('成绩已提交到排行榜')
     await loadLeaderboard()
     showLeaderboard.value = true
   } catch {
@@ -319,7 +330,7 @@ watch(canAnswerQuestionId, async (v) => {
     inputAnswer.value = ''
     feedback.value = { message: '', type: '' }
     await nextTick()
-    inputRef.value?.focus()
+    document.getElementById('math-answer-input')?.focus()
   }
 })
 
@@ -365,395 +376,158 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   stopTimer()
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 </script>
 
 <template>
-  <div class="math-game-page">
-    <!-- 首页 -->
+  <div class="mx-auto flex w-full max-w-5xl flex-col gap-5 pb-8">
+    <p v-if="notice" class="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-ui" role="status">
+      {{ notice }}
+    </p>
+
     <template v-if="phase === 'idle'">
-      <NCard :bordered="false" class="hero-card">
-        <div class="hero">
-          <h1 class="title">🧮 十以内加减法</h1>
-          <div class="rules">
-            <p>每 3 秒出一道题，共 30 题</p>
-            <p>第 6 题开始可以回答第 1 题</p>
-            <p>之后每出新题可答前 5 题</p>
-            <p>30 题出完后进入答题阶段，回答所有未答题目</p>
-          </div>
-          <p class="tip">⚠️ 作答时不显示题目内容，考察记忆力</p>
-          <div class="actions">
-            <NButton type="primary" size="large" @click="startGame">
-              <template #icon><NIcon><component :is="iconMap.play" /></NIcon></template>
+      <section class="grid gap-6 rounded-lg border border-solid border-border bg-card p-6 text-card-foreground sm:p-10 lg:grid-cols-[minmax(0,1fr)_minmax(280px,0.8fr)]">
+        <div class="flex flex-col justify-center">
+          <Badge variant="secondary" class="mb-5 w-fit">30 题记忆挑战</Badge>
+          <h1 class="m-0 text-4xl font-semibold tracking-tight sm:text-5xl">十以内加减法</h1>
+          <p class="mb-0 mt-4 max-w-xl text-base leading-7 text-muted-foreground">
+            题目先出现，稍后再作答。记住你看见的数字，也记住你还欠哪一道题。
+          </p>
+          <div class="mt-6 flex flex-wrap gap-2">
+            <Button size="lg" @click="startGame">
+              <component :is="iconMap.play" class="size-4" />
               开始游戏
-            </NButton>
-            <NButton size="large" @click="showLeaderboard = !showLeaderboard">
-              <template #icon><NIcon><component :is="iconMap.trophy" /></NIcon></template>
+            </Button>
+            <Button variant="outline" size="lg" @click="showLeaderboard = !showLeaderboard">
+              <component :is="iconMap.trophy" class="size-4" />
               {{ showLeaderboard ? '收起排行榜' : '查看排行榜' }}
-            </NButton>
+            </Button>
           </div>
         </div>
-      </NCard>
+
+        <div class="rounded-md border border-solid border-border bg-muted/40 p-5">
+          <h2 class="m-0 text-sm font-semibold">游戏规则</h2>
+          <ol class="m-0 mt-4 list-inside list-decimal space-y-2.5 pl-1 text-sm leading-6 text-muted-foreground">
+            <li>每 3 秒出现一道题，共 30 题。</li>
+            <li>第 6 题出现后，开放第 1 题的作答。</li>
+            <li>此后每出现一道新题，可作答前面的第 5 题。</li>
+            <li>30 题出完后，继续回答所有未答题。</li>
+          </ol>
+          <p class="mb-0 mt-5 border-t border-solid border-border pt-4 text-sm leading-6 text-foreground">
+            作答时不显示题目内容，考察记忆力。
+          </p>
+        </div>
+      </section>
 
       <LeaderboardCard v-if="showLeaderboard" :items="leaderboard" empty-text="暂无数据，快来成为第一名！" />
     </template>
 
-    <!-- 游戏中 -->
     <template v-else-if="phase === 'playing'">
-      <NCard :bordered="false">
-        <div class="game-header">
-          <span class="counter">第 {{ questionCounter }}/{{ TOTAL_QUESTIONS }} 题</span>
-          <span class="score">得分: {{ score }}</span>
-        </div>
-
-        <div class="progress-block">
-          <div class="progress-label">
-            <span>题目进度</span>
-            <span>{{ questionCounter }}/{{ TOTAL_QUESTIONS }}</span>
+      <section class="rounded-lg border border-solid border-border bg-card p-5 text-card-foreground sm:p-7" aria-live="polite">
+        <div class="flex items-baseline justify-between gap-4">
+          <div>
+            <p class="m-0 text-xs font-medium text-muted-foreground">当前进度</p>
+            <p class="m-0 mt-1 text-xl font-semibold">{{ questionCounter }} / {{ TOTAL_QUESTIONS }}</p>
           </div>
-          <div class="progress-bar"><div class="progress-fill" :style="{ width: questionProgress + '%' }"></div></div>
-        </div>
-        <div class="progress-block">
-          <div class="progress-label">
-            <span>回答进度</span>
-            <span>{{ answerCounter }}/{{ TOTAL_QUESTIONS }}</span>
-          </div>
-          <div class="progress-bar"><div class="progress-fill answer" :style="{ width: answerProgress + '%' }"></div></div>
-        </div>
-        <div class="progress-block">
-          <div class="progress-label">
-            <span>距下一题</span>
-            <span>{{ (countdown / 1000).toFixed(1) }}s</span>
-          </div>
-          <div class="progress-bar"><div class="progress-fill countdown" :style="{ width: countdownProgress + '%' }"></div></div>
-        </div>
-
-        <!-- 最新题面 -->
-        <div v-if="showLatestQuestion && latestQuestion" class="latest-question">
-          {{ latestQuestion.questionText }}
-        </div>
-        <div v-else-if="questionCounter === TOTAL_QUESTIONS" class="latest-question placeholder">
-          题目已全部出现，请继续作答未答题目
-        </div>
-
-        <!-- 作答区 -->
-        <div v-if="canAnswerQuestionId" class="answer-area">
-          <p class="answer-hint">请回答第 {{ canAnswerQuestionId }} 题</p>
-          <p class="answer-sub">（考察记忆能力，不显示题目内容）</p>
-          <div class="answer-form">
-            <NInput
-              ref="inputRef"
-              v-model:value="inputAnswer"
-              placeholder="输入答案"
-              size="large"
-              @keyup.enter="submitAnswer"
-            />
-            <NButton type="primary" size="large" @click="submitAnswer">提交答案</NButton>
+          <div class="text-right">
+            <p class="m-0 text-xs font-medium text-muted-foreground">已答对</p>
+            <p class="m-0 mt-1 text-2xl font-semibold text-primary">{{ score }}</p>
           </div>
         </div>
-        <div v-else-if="waitHint" class="wait-hint">{{ waitHint }}</div>
 
-        <!-- 反馈 -->
-        <div v-if="feedback.message" class="feedback" :class="feedback.type">
+        <div class="mt-5 grid gap-4 sm:grid-cols-3">
+          <div>
+            <div class="flex justify-between text-xs text-muted-foreground"><span>题目进度</span><span>{{ questionCounter }}/{{ TOTAL_QUESTIONS }}</span></div>
+            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-300" :style="{ width: questionProgress + '%' }" /></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs text-muted-foreground"><span>回答进度</span><span>{{ answerCounter }}/{{ TOTAL_QUESTIONS }}</span></div>
+            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-primary motion-safe:transition-[width] motion-safe:duration-300" :style="{ width: answerProgress + '%' }" /></div>
+          </div>
+          <div>
+            <div class="flex justify-between text-xs text-muted-foreground"><span>距下一题</span><span class="tabular-nums">{{ (countdown / 1000).toFixed(1) }}s</span></div>
+            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-muted"><div class="h-full rounded-full bg-warning motion-safe:transition-[width] motion-safe:duration-100" :style="{ width: countdownProgress + '%' }" /></div>
+          </div>
+        </div>
+
+        <div class="my-8 flex min-h-36 items-center justify-center rounded-md bg-muted/50 px-4 text-center">
+          <div v-if="showLatestQuestion && latestQuestion" class="text-5xl font-semibold tracking-[0.08em] sm:text-6xl">
+            {{ latestQuestion.questionText }}
+          </div>
+          <p v-else-if="questionCounter === TOTAL_QUESTIONS" class="m-0 max-w-lg text-base leading-7 text-muted-foreground">
+            题目已全部出现，请继续作答未答题目
+          </p>
+        </div>
+
+        <div v-if="canAnswerQuestionId" class="rounded-md border border-solid border-border p-4 sm:p-5">
+          <h2 class="m-0 text-lg font-semibold">请回答第 {{ canAnswerQuestionId }} 题</h2>
+          <p class="mb-0 mt-1 text-sm text-muted-foreground">考察记忆能力，不显示题目内容</p>
+          <form class="mt-4 flex flex-col gap-2 sm:flex-row" @submit.prevent="submitAnswer">
+            <Input id="math-answer-input" v-model="inputAnswer" class="sm:flex-1" inputmode="numeric" placeholder="输入答案" aria-label="输入答案" />
+            <Button type="submit">提交答案</Button>
+          </form>
+        </div>
+        <p v-else-if="waitHint" class="m-0 py-2 text-center text-sm text-muted-foreground">{{ waitHint }}</p>
+
+        <p v-if="feedback.message" class="m-0 mt-4 rounded-md px-3 py-2 text-sm" :class="feedback.type === 'success' ? 'bg-success/10 text-success' : 'bg-destructive/10 text-destructive'" role="status">
           {{ feedback.message }}
-        </div>
-      </NCard>
+        </p>
+      </section>
     </template>
 
-    <!-- 结果 -->
     <template v-else>
-      <NCard :bordered="false" class="result-card">
-        <h1 class="result-title">🎉 游戏结束！</h1>
-
-        <!-- 提交排行榜 -->
-        <div v-if="!submitted" class="submit-area">
-          <span class="submit-label">提交成绩到排行榜：</span>
-          <NInput v-model:value="playerName" placeholder="输入姓名" style="max-width: 200px" />
-          <NButton type="primary" :loading="submitting" :disabled="!playerName.trim()" @click="submitToLeaderboard">
-            提交到排行榜
-          </NButton>
+      <section class="rounded-lg border border-solid border-border bg-card p-5 text-card-foreground sm:p-8">
+        <h1 class="m-0 text-3xl font-semibold">本轮结束</h1>
+        <div v-if="!submitted" class="mt-5 flex flex-col gap-3 rounded-md bg-muted/50 p-4 sm:flex-row sm:items-center">
+          <label for="math-player-name" class="text-sm font-medium">把成绩留在排行榜上</label>
+          <Input id="math-player-name" v-model="playerName" class="sm:w-48" placeholder="输入姓名" />
+          <Button :disabled="!playerName.trim() || submitting" @click="submitToLeaderboard">
+            {{ submitting ? '提交中…' : '提交到排行榜' }}
+          </Button>
         </div>
-        <div v-else class="submitted-tag">
-          <NTag type="success" size="medium">✅ 成绩已提交</NTag>
-        </div>
+        <Badge v-else variant="success" class="mt-5 w-fit">成绩已提交</Badge>
 
-        <div class="stats-grid">
-          <div class="stat-item stat-grad">
-            <span class="stat-label">总得分</span>
-            <span class="stat-value score">{{ result?.score }}/{{ TOTAL_QUESTIONS }}</span>
+        <dl class="mt-6 grid gap-3 sm:grid-cols-3">
+          <div class="rounded-md bg-muted/50 p-4">
+            <dt class="text-xs font-medium text-muted-foreground">总得分</dt>
+            <dd class="m-0 mt-1.5 text-3xl font-semibold">{{ result?.score }}/{{ TOTAL_QUESTIONS }}</dd>
           </div>
-          <div class="stat-item">
-            <span class="stat-label">正确率</span>
-            <span class="stat-value accuracy">{{ result?.accuracy.toFixed(1) }}%</span>
+          <div class="rounded-md bg-muted/50 p-4">
+            <dt class="text-xs font-medium text-muted-foreground">正确率</dt>
+            <dd class="m-0 mt-1.5 text-3xl font-semibold">{{ result?.accuracy.toFixed(1) }}%</dd>
           </div>
-          <div class="stat-item">
-            <span class="stat-label">用时</span>
-            <span class="stat-value time">{{ result ? formatDuration(result.totalTime) : 0 }} 秒</span>
+          <div class="rounded-md bg-muted/50 p-4">
+            <dt class="text-xs font-medium text-muted-foreground">用时</dt>
+            <dd class="m-0 mt-1.5 text-3xl font-semibold">{{ result ? formatDuration(result.totalTime) : 0 }} 秒</dd>
           </div>
-        </div>
+        </dl>
 
-        <div class="details">
-          <h3 class="details-title">答题详情</h3>
-          <div v-for="d in result?.questionDetails" :key="d.question.id" class="detail-item">
-            <span class="detail-q">第 {{ d.question.id }} 题: {{ d.question.questionText.replace('?', '') }}</span>
-            <span class="detail-a">
-              <template v-if="d.userAnswer !== null">{{ d.userAnswer }}</template>
-              <template v-else>未答</template>
-            </span>
-            <span v-if="d.isCorrect === false" class="detail-correct">(正确: {{ d.question.correctAnswer }})</span>
-            <span class="detail-icon">
-              <span v-if="d.isCorrect === true">✅</span>
-              <span v-else-if="d.isCorrect === false">❌</span>
-              <span v-else>—</span>
-            </span>
+        <div class="mt-7">
+          <h2 class="m-0 text-base font-semibold">答题详情</h2>
+          <div class="mt-3 divide-y divide-solid divide-border rounded-md border border-solid border-border">
+            <div v-for="d in result?.questionDetails" :key="d.question.id" class="grid grid-cols-[minmax(0,1fr)_auto_auto] items-center gap-3 px-3 py-2.5 text-sm sm:grid-cols-[minmax(0,1fr)_6rem_8rem_auto]">
+              <span>第 {{ d.question.id }} 题　{{ d.question.questionText.replace('?', '') }}</span>
+              <span class="text-muted-foreground">{{ d.userAnswer !== null ? d.userAnswer : '未答' }}</span>
+              <span v-if="d.isCorrect === false" class="text-xs text-destructive">正确答案 {{ d.question.correctAnswer }}</span>
+              <span v-else class="hidden sm:inline" />
+              <span :class="d.isCorrect === true ? 'text-success' : d.isCorrect === false ? 'text-destructive' : 'text-muted-foreground'">
+                {{ d.isCorrect === true ? '正确' : d.isCorrect === false ? '错误' : '—' }}
+              </span>
+            </div>
           </div>
         </div>
 
-        <div class="actions">
-          <NButton type="primary" size="large" @click="startGame">
-            <template #icon><NIcon><component :is="iconMap.refresh" /></NIcon></template>
-            重新开始
-          </NButton>
-          <NButton size="large" @click="backHome">
-            <template #icon><NIcon><component :is="iconMap.home" /></NIcon></template>
-            回到首页
-          </NButton>
-          <NButton size="large" @click="showLeaderboard = !showLeaderboard">
-            <template #icon><NIcon><component :is="iconMap.trophy" /></NIcon></template>
-            {{ showLeaderboard ? '收起排行榜' : '查看排行榜' }}
-          </NButton>
+        <div class="mt-7 flex flex-wrap gap-2">
+          <Button @click="startGame"><component :is="iconMap.refresh" class="size-4" />重新开始</Button>
+          <Button variant="outline" @click="backHome"><component :is="iconMap.home" class="size-4" />回到首页</Button>
+          <Button variant="outline" @click="showLeaderboard = !showLeaderboard">
+            <component :is="iconMap.trophy" class="size-4" />{{ showLeaderboard ? '收起排行榜' : '查看排行榜' }}
+          </Button>
         </div>
-      </NCard>
+      </section>
 
       <LeaderboardCard v-if="showLeaderboard" :items="leaderboard" empty-text="暂无数据" />
     </template>
   </div>
 </template>
-
-<style scoped>
-.math-game-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 16px;
-  text-align: center;
-}
-
-.title {
-  font-size: var(--fs-5xl);
-  font-weight: 800;
-  margin: 0;
-}
-
-.rules {
-  color: var(--c-text-2);
-  line-height: 1.9;
-  font-size: var(--fs-md);
-}
-.rules p { margin: 0; }
-
-.tip {
-  color: var(--c-warning-text);
-  font-size: var(--fs-sm);
-  margin: 0;
-}
-
-.actions {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-  justify-content: center;
-}
-
-/* 游戏中 */
-.game-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 16px;
-  font-size: var(--fs-xl);
-  font-weight: 600;
-}
-.score { color: var(--c-brand); }
-
-.progress-block { margin-bottom: 12px; }
-.progress-label {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  margin-bottom: 4px;
-}
-.progress-bar {
-  height: 8px;
-  background: var(--c-fill-2);
-  border-radius: 999px;
-  overflow: hidden;
-}
-.progress-fill {
-  height: 100%;
-  background: var(--c-brand);
-  border-radius: 999px;
-  transition: width 0.3s ease;
-}
-.progress-fill.answer { background: var(--c-brand); }
-.progress-fill.countdown { background: var(--c-warning); }
-
-.latest-question {
-  text-align: center;
-  font-size: var(--fs-6xl);
-  font-weight: 800;
-  padding: 32px 0;
-  letter-spacing: 2px;
-}
-.latest-question.placeholder {
-  font-size: var(--fs-xl);
-  font-weight: 400;
-  color: var(--c-text-3);
-}
-
-.answer-area {
-  margin-top: 16px;
-  padding: 16px;
-  border-radius: var(--r-lg);
-  background: var(--c-brand-bg);
-  text-align: center;
-}
-.answer-hint { font-size: var(--fs-xl); font-weight: 600; margin: 0 0 4px; }
-.answer-sub { font-size: var(--fs-xs); color: var(--c-text-3); margin: 0 0 12px; }
-.answer-form {
-  display: flex;
-  gap: 8px;
-  justify-content: center;
-  max-width: 400px;
-  margin: 0 auto;
-}
-
-.wait-hint {
-  text-align: center;
-  padding: 24px;
-  color: var(--c-text-3);
-  font-size: var(--fs-md);
-}
-
-.feedback {
-  margin-top: 16px;
-  padding: 10px 16px;
-  border-radius: var(--r-md);
-  font-size: var(--fs-md);
-  text-align: center;
-}
-.feedback.success { background: var(--c-success-bg); color: var(--c-success); }
-.feedback.error {
-  background: var(--c-error-bg);
-  color: var(--c-error);
-  animation: shake 0.4s;
-}
-@keyframes shake {
-  0%, 100% { transform: translateX(0); }
-  25% { transform: translateX(-6px); }
-  75% { transform: translateX(6px); }
-}
-
-/* 结果 */
-.result-title {
-  text-align: center;
-  font-size: var(--fs-5xl);
-  font-weight: 800;
-  margin: 0 0 20px;
-}
-.submit-area {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-  justify-content: center;
-  margin-bottom: 20px;
-}
-.submit-label { font-size: var(--fs-md); }
-.submitted-tag { text-align: center; margin-bottom: 20px; }
-
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: 12px;
-  margin-bottom: 24px;
-}
-
-@media (min-width: 768px) {
-  .stats-grid {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-  /* Bento：主得分卡跨 2 列 */
-  .stats-grid .stat-grad {
-    grid-column: span 2;
-  }
-}
-
-.stat-item {
-  text-align: center;
-  padding: 16px;
-  border-radius: var(--r-xl);
-  background: var(--c-fill-2);
-}
-
-/* Bento 渐变主卡：总得分突出 */
-.stat-item.stat-grad {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-}
-
-.stat-item.stat-grad .stat-label,
-.stat-item.stat-grad .stat-value {
-  color: #fff;
-}
-
-.stat-item.stat-grad .stat-label {
-  color: rgba(255, 255, 255, 0.75);
-}
-
-.stat-label { display: block; font-size: var(--fs-xs); color: var(--c-text-3); margin-bottom: 4px; }
-.stat-value { font-size: var(--fs-4xl); font-weight:  800; }
-.stat-value.score { color: var(--c-brand); }
-.stat-value.accuracy { color: var(--c-info); }
-.stat-value.time { color: var(--c-warning-text); }
-
-.details { margin-bottom: 20px; }
-.details-title { font-size: var(--fs-xl); font-weight: 700; margin: 0 0 12px; }
-.detail-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 0;
-  font-size: var(--fs-sm);
-  border-bottom: 1px solid var(--c-border);
-}
-.detail-q { flex: 1; }
-.detail-a { font-weight: 600; }
-.detail-correct { color: var(--c-text-3); font-size: var(--fs-xs); }
-.detail-icon { font-size: var(--fs-xl); }
-
-@media (max-width: 768px) {
-  .title { font-size: var(--fs-4xl); }
-  .latest-question { font-size: var(--fs-5xl); padding: 20px 0; }
-  .stats-grid { grid-template-columns: 1fr; }
-  .answer-form { flex-direction: column; }
-  .rank-item {
-    grid-template-columns: 32px minmax(0, 1fr) auto auto;
-    font-size: var(--fs-xs);
-    gap: 8px;
-    padding: 6px 8px;
-  }
-  .rank-acc, .rank-date { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .rank-item { animation: none; }
-  .feedback.error { animation: none; }
-}
-</style>

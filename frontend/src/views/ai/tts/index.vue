@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  NCard, NSpace, NButton, NIcon, NSelect, NInput, NSlider, NTag,
-  NDivider, NEmpty, NAlert, NTabs, NTabPane, NPopconfirm, useMessage,
-} from 'naive-ui'
-import type { SelectGroupOption, SelectOption } from 'naive-ui'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import Input from '@/components/ui/input/Input.vue'
+import Tabs from '@/components/ui/tabs/Tabs.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { iconMap } from '@/utils/icons'
 import { useAuthStore } from '@/store/auth'
 import {
@@ -16,13 +19,17 @@ import type { TtsPlaylistDetail } from '@/api/tts'
 import { getAiModelsByType } from '@/api/ai'
 import type { AiModel, TtsRecord } from '@/types/api'
 import { formatTime } from '@/utils/format'
-import { ttsVoiceOptions, mimoVoiceOptions, getVoiceLabel } from '@/constants/tts-voices'
+import { mimoVoiceGroups, ttsVoiceGroups, getVoiceLabel } from '@/constants/tts-voices'
 
 const router = useRouter()
-const message = useMessage()
 const authStore = useAuthStore()
 
-const activeTab = ref<'edge' | 'ai'>('edge')
+const activeTab = ref('edge')
+const tabItems = [
+  { value: 'edge', label: 'Edge TTS' },
+  { value: 'ai', label: 'AI TTS' },
+  { value: 'playlist', label: '批量与播放列表' },
+]
 
 // ===== Edge TTS =====
 const edgeText = ref('欢迎使用 Edge 语音合成，输入文本后选择发音人即可生成高质量神经网络语音。')
@@ -45,20 +52,45 @@ const modelsLoading = ref(false)
 const audioUrl = ref<string | null>(null)
 const recentRecords = ref<TtsRecord[]>([])
 const historyLoadingId = ref<number | null>(null)
+const notice = ref<{ text: string; tone: 'neutral' | 'warning' | 'error' } | null>(null)
+const confirmAction = ref<'record' | 'playlist' | null>(null)
+const confirmRecord = ref<TtsRecord | null>(null)
+let noticeTimer: number | null = null
 
-const edgeVoiceOptions: Array<SelectGroupOption | SelectOption> = ttsVoiceOptions
-const aiVoiceOptions: Array<SelectGroupOption | SelectOption> = mimoVoiceOptions
+function showNotice(text: string, tone: 'neutral' | 'warning' | 'error' = 'neutral') {
+  notice.value = { text, tone }
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = null
+    noticeTimer = null
+  }, 2800)
+}
+
+const confirmVisible = computed({
+  get: () => confirmAction.value !== null,
+  set: (open: boolean) => {
+    if (!open) {
+      confirmAction.value = null
+      confirmRecord.value = null
+    }
+  },
+})
+
+const confirmTitle = computed(() =>
+  confirmAction.value === 'playlist' ? '删除这个播放列表？' : '删除这条合成记录？',
+)
+const confirmDescription = computed(() =>
+  confirmAction.value === 'playlist'
+    ? '播放列表及其中的音轨将被移除，此操作无法撤销。'
+    : '这条合成记录及对应音频将被移除，此操作无法撤销。',
+)
 
 const edgeCanSynthesize = computed(() => edgeText.value.trim().length > 0 && !edgeSynthesizing.value)
 const aiCanGenerate = computed(() => aiText.value.trim().length > 0 && aiModelId.value !== null && !aiGenerating.value)
 const hasModel = computed(() => models.value.length > 0)
 
-const modelOptions = computed<SelectOption[]>(() =>
-  models.value.map((m) => ({
-    label: m.providerName ? `${m.model}（${m.providerName}）` : m.model,
-    value: m.id,
-  })),
-)
+const modelLabel = (model: AiModel) =>
+  model.providerName ? `${model.model}（${model.providerName}）` : model.model
 
 function formatFileSize(bytes?: number): string {
   if (!bytes) return '-'
@@ -106,7 +138,7 @@ async function handleEdgeSynthesize() {
       volume: edgeVolume.value,
     })
     audioUrl.value = URL.createObjectURL(blob)
-    message.success('语音合成成功')
+    showNotice('语音合成成功')
     loadRecentRecords()
   } catch { /* interceptor handles */ } finally {
     edgeSynthesizing.value = false
@@ -116,7 +148,7 @@ async function handleEdgeSynthesize() {
 async function handleAiGenerate() {
   if (!aiCanGenerate.value) return
   if (!authStore.isLogin) {
-    message.warning('AI 语音合成需登录后使用')
+    showNotice('AI 语音合成需登录后使用', 'warning')
     return
   }
   revokeAudioUrl()
@@ -129,7 +161,7 @@ async function handleAiGenerate() {
       style: aiStyle.value.trim() || undefined,
     })
     audioUrl.value = URL.createObjectURL(blob)
-    message.success('AI 语音合成成功')
+    showNotice('AI 语音合成成功')
     loadRecentRecords()
   } catch { /* interceptor handles */ } finally {
     aiGenerating.value = false
@@ -148,10 +180,12 @@ async function handlePlayFromHistory(row: TtsRecord) {
 }
 
 async function handleDeleteRecord(row: TtsRecord) {
+  confirmAction.value = null
+  confirmRecord.value = null
   try {
     await deleteTtsRecord(row.id)
     recentRecords.value = recentRecords.value.filter((r) => r.id !== row.id)
-    message.success('已删除')
+    showNotice('已删除')
   } catch { /* interceptor handles */ }
 }
 
@@ -219,12 +253,12 @@ async function loadPlaylists() {
 
 async function handleBatchSynthesize() {
   if (!authStore.isLogin) {
-    message.warning('请先登录')
+    showNotice('请先登录', 'warning')
     return
   }
   const texts = batchTexts.value.split('\n').map((t) => t.trim()).filter(Boolean)
   if (!texts.length) {
-    message.warning('请至少输入一段文本')
+    showNotice('请至少输入一段文本', 'warning')
     return
   }
   batchSynthesizing.value = true
@@ -237,7 +271,7 @@ async function handleBatchSynthesize() {
       pitch: edgePitch.value,
       volume: edgeVolume.value,
     })
-    message.success('批量合成完成，已生成播放列表')
+    showNotice('批量合成完成，已生成播放列表')
     batchTexts.value = ''
     await loadPlaylists()
     if (playlists.value.length) {
@@ -289,7 +323,7 @@ async function handleDeletePlaylist() {
   if (!selectedPlaylistId.value) return
   try {
     await deleteTtsPlaylist(selectedPlaylistId.value)
-    message.success('已删除播放列表')
+    showNotice('已删除播放列表')
     currentDetail.value = null
     selectedPlaylistId.value = null
     if (playlistAudioUrl.value) {
@@ -299,348 +333,408 @@ async function handleDeletePlaylist() {
     await loadPlaylists()
   } catch {
     // 拦截器已提示
+  } finally {
+    confirmAction.value = null
   }
 }
 
+function requestDeleteRecord(row: TtsRecord) {
+  confirmRecord.value = row
+  confirmAction.value = 'record'
+}
+
+async function confirmDangerAction() {
+  if (confirmAction.value === 'record' && confirmRecord.value) {
+    await handleDeleteRecord(confirmRecord.value)
+    return
+  }
+  if (confirmAction.value === 'playlist') await handleDeletePlaylist()
+}
+
 onBeforeUnmount(() => {
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
   revokeAudioUrl()
   if (playlistAudioUrl.value) URL.revokeObjectURL(playlistAudioUrl.value)
 })
 </script>
 
 <template>
-  <div class="tts-page">
-    <NCard title="语音合成" :bordered="false">
-      <NTabs v-model:value="activeTab" type="segment" animated>
-        <NTabPane name="edge" tab="Edge TTS">
-          <NSpace vertical :size="16" style="padding-top: 12px">
-            <NAlert type="info" :bordered="false">
-              基于 Microsoft Edge 在线神经网络语音合成，支持多种中文发音人，合成 MP3 音频。
-            </NAlert>
+  <main class="mx-auto flex w-full max-w-7xl min-w-0 flex-col gap-6 pb-8">
+    <header class="flex flex-col gap-1.5">
+      <h1 class="m-0 text-2xl font-semibold tracking-normal text-foreground">语音合成</h1>
+      <p class="m-0 text-sm leading-7 text-muted-foreground">
+        使用 Edge 或 AI 合成语音，并将结果保存为音频。
+      </p>
+    </header>
 
-            <div class="form-row">
-              <span class="form-label">合成文本</span>
-              <NInput
-                v-model:value="edgeText"
-                type="textarea"
-                placeholder="请输入需要合成语音的文本"
-                :autosize="{ minRows: 4, maxRows: 10 }"
-                maxlength="2000"
-                show-count
-              />
-            </div>
+    <div
+      v-if="notice"
+      class="flex items-center justify-between gap-3 rounded-md border border-solid px-3 py-2 text-sm"
+      :class="notice.tone === 'error'
+        ? 'border-destructive/30 bg-destructive/10 text-destructive'
+        : notice.tone === 'warning'
+          ? 'border-warning/30 bg-warning/10 text-warning'
+          : 'border-border bg-muted text-foreground'"
+      role="status"
+      aria-live="polite"
+    >
+      <span>{{ notice.text }}</span>
+      <button type="button" class="ui-focus rounded-sm px-1 text-current" aria-label="关闭提示" @click="notice = null">
+        ×
+      </button>
+    </div>
 
-            <div class="form-row">
-              <span class="form-label">发音人</span>
-              <NSelect
-                v-model:value="edgeVoice"
-                :options="edgeVoiceOptions"
-                placeholder="选择发音人"
-                filterable
-                style="max-width: 420px"
-              />
-            </div>
+    <div class="grid min-w-0 gap-5 lg:grid-cols-[minmax(0,1.25fr)_minmax(18rem,0.75fr)] lg:items-start">
+      <Card class="min-w-0 p-5 sm:p-6">
+        <Tabs v-model="activeTab" :items="tabItems">
+          <template #content-edge>
+            <div class="flex flex-col gap-5">
+              <p class="m-0 text-sm leading-6 text-muted-foreground">
+                基于 Microsoft Edge 在线神经网络语音合成，支持多种中文发音人，输出 MP3 音频。
+              </p>
 
-            <NDivider style="margin: 4px 0" />
-
-            <div class="params">
-              <div class="param-item">
-                <div class="param-head">
-                  <span>语速</span>
-                  <NTag size="small" :bordered="false">{{ edgeRate.toFixed(1) }}x</NTag>
-                </div>
-                <NSlider v-model:value="edgeRate" :min="0.5" :max="2" :step="0.1" />
-              </div>
-              <div class="param-item">
-                <div class="param-head">
-                  <span>音调</span>
-                  <NTag size="small" :bordered="false">{{ edgePitch.toFixed(1) }}</NTag>
-                </div>
-                <NSlider v-model:value="edgePitch" :min="0" :max="2" :step="0.1" />
-              </div>
-              <div class="param-item">
-                <div class="param-head">
-                  <span>音量</span>
-                  <NTag size="small" :bordered="false">{{ Math.round(edgeVolume * 100) }}%</NTag>
-                </div>
-                <NSlider v-model:value="edgeVolume" :min="0" :max="1" :step="0.1" />
-              </div>
-            </div>
-
-            <NSpace>
-              <NButton type="primary" :loading="edgeSynthesizing" :disabled="!edgeCanSynthesize" @click="handleEdgeSynthesize">
-                <template #icon><NIcon><component :is="iconMap.sparkles" /></NIcon></template>
-                {{ edgeSynthesizing ? '合成中...' : '合成语音' }}
-              </NButton>
-              <NButton :disabled="!audioUrl" @click="handleDownload">
-                <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
-                下载 MP3
-              </NButton>
-            </NSpace>
-          </NSpace>
-        </NTabPane>
-
-        <NTabPane name="ai" tab="AI TTS">
-          <NSpace vertical :size="16" style="padding-top: 12px">
-            <NAlert type="info" :bordered="false">
-              基于 MiMo-V2.5-TTS 神经网络语音合成，支持预置音色与自然语言风格控制，生成 WAV 音频。需登录。
-            </NAlert>
-
-            <NAlert v-if="!hasModel && !modelsLoading" type="warning" :bordered="false">
-              暂无可用 AUDIO 类型模型，请先在
-              <NButton text type="primary" @click="goToAiConfig">AI 配置</NButton>
-              中添加。
-            </NAlert>
-
-            <div class="form-row">
-              <span class="form-label">合成文本</span>
-              <NInput
-                v-model:value="aiText"
-                type="textarea"
-                placeholder="请输入需要合成语音的文本"
-                :autosize="{ minRows: 4, maxRows: 10 }"
-                maxlength="2000"
-                show-count
-              />
-            </div>
-
-            <div class="form-grid">
-              <div class="form-row">
-                <span class="form-label">AI 模型</span>
-                <NSelect
-                  v-model:value="aiModelId"
-                  :options="modelOptions"
-                  :loading="modelsLoading"
-                  placeholder="选择 AUDIO 类型模型"
-                  filterable
+              <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                合成文本
+                <Textarea
+                  v-model="edgeText"
+                  rows="7"
+                  maxlength="2000"
+                  placeholder="请输入需要合成语音的文本"
+                  class="min-h-40 resize-y"
                 />
-              </div>
-              <div class="form-row">
-                <span class="form-label">预置音色</span>
-                <NSelect
-                  v-model:value="aiVoice"
-                  :options="aiVoiceOptions"
-                  placeholder="选择音色"
-                  filterable
-                />
-              </div>
-            </div>
+                <span class="self-end text-xs font-normal text-muted-foreground">
+                  {{ edgeText.length }} / 2000
+                </span>
+              </label>
 
-            <div class="form-row">
-              <span class="form-label">风格指令（可选）</span>
-              <NInput
-                v-model:value="aiStyle"
-                type="textarea"
-                placeholder="用自然语言描述风格，如：用轻快上扬的语调，语速稍快。也可留空。"
-                :autosize="{ minRows: 2, maxRows: 4 }"
-                maxlength="500"
-              />
-            </div>
-
-            <NSpace>
-              <NButton type="primary" :loading="aiGenerating" :disabled="!aiCanGenerate" @click="handleAiGenerate">
-                <template #icon><NIcon><component :is="iconMap.sparkles" /></NIcon></template>
-                {{ aiGenerating ? '合成中...' : '生成语音' }}
-              </NButton>
-              <NButton :disabled="!audioUrl" @click="handleDownload">
-                <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
-                下载 WAV
-              </NButton>
-            </NSpace>
-          </NSpace>
-        </NTabPane>
-
-        <NTabPane name="playlist" tab="批量 / 播放列表">
-          <NSpace vertical :size="16" style="padding-top: 12px">
-            <NAlert type="info" :bordered="false">
-              多段文本逐条合成（Edge 引擎），自动归入一个播放列表，可顺序连续播放。需登录。
-            </NAlert>
-            <div class="form-row">
-              <span class="form-label">播放列表标题（可空）</span>
-              <NInput v-model:value="batchTitle" placeholder="如：晨间播客" maxlength="200" style="max-width: 360px" />
-            </div>
-            <div class="form-row">
-              <span class="form-label">多段文本（每行一段）</span>
-              <NInput v-model:value="batchTexts" type="textarea" placeholder="第一行&#10;第二行&#10;第三行" :autosize="{ minRows: 5, maxRows: 12 }" />
-            </div>
-            <NAlert type="warning" :bordered="false">
-              将使用当前 Edge 发音人「{{ getVoiceLabel(edgeVoice) }}」与语速/音调/音量逐段合成。
-            </NAlert>
-            <NSpace>
-              <NButton type="primary" :loading="batchSynthesizing" :disabled="!authStore.isLogin" @click="handleBatchSynthesize">
-                {{ batchSynthesizing ? '合成中...' : '批量合成' }}
-              </NButton>
-              <NButton v-if="!authStore.isLogin" @click="message.warning('请先登录')">登录后可用</NButton>
-            </NSpace>
-
-            <NDivider />
-
-            <div class="form-row">
-              <span class="form-label">我的播放列表</span>
-              <NSelect v-model:value="selectedPlaylistId" :options="playlistOptions" placeholder="选择播放列表" @update:value="onPlaylistChange" style="max-width: 420px" />
-            </div>
-
-            <div v-if="currentDetail" style="display: flex; flex-direction: column; gap: 12px">
-              <div style="display: flex; align-items: center; gap: 12px">
-                <strong>{{ currentDetail.title }}</strong>
-                <span class="recent-meta">{{ currentDetail.tracks.length }} 段</span>
-                <NButton size="tiny" text type="error" @click="handleDeletePlaylist">删除</NButton>
-              </div>
-              <NSpace vertical :size="6">
-                <div
-                  v-for="(t, i) in currentDetail.tracks"
-                  :key="t.id"
-                  :class="{ active: currentTrackIndex === i }"
-                  style="display: flex; align-items: center; gap: 8px"
+              <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                发音人
+                <select
+                  v-model="edgeVoice"
+                  class="ui-focus h-10 w-full rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground"
+                  aria-label="发音人"
                 >
-                  <span class="track-idx">{{ i + 1 }}</span>
-                  <span class="track-title">{{ t.title }}</span>
-                  <NButton size="tiny" :type="currentTrackIndex === i ? 'primary' : 'default'" @click="playTrack(i)">
-                    {{ currentTrackIndex === i ? '播放中' : '播放' }}
-                  </NButton>
-                </div>
-              </NSpace>
-              <audio v-if="playlistAudioUrl" :src="playlistAudioUrl" controls autoplay style="width: 100%" @ended="onTrackEnded" />
+                  <optgroup v-for="group in ttsVoiceGroups" :key="group.key" :label="group.label">
+                    <option v-for="voice in group.children" :key="voice.value" :value="voice.value">
+                      {{ voice.label }}
+                    </option>
+                  </optgroup>
+                </select>
+              </label>
+
+              <div class="grid gap-4 border-t border-solid border-border/80 pt-5 sm:grid-cols-3">
+                <label class="flex min-w-0 flex-col gap-2 text-sm">
+                  <span class="flex items-center justify-between gap-2 font-medium text-foreground">
+                    语速
+                    <Badge variant="secondary">{{ edgeRate.toFixed(1) }}x</Badge>
+                  </span>
+                  <input
+                    v-model.number="edgeRate"
+                    class="ui-focus w-full accent-primary"
+                    type="range"
+                    min="0.5"
+                    max="2"
+                    step="0.1"
+                    aria-label="语速"
+                  />
+                </label>
+                <label class="flex min-w-0 flex-col gap-2 text-sm">
+                  <span class="flex items-center justify-between gap-2 font-medium text-foreground">
+                    音调
+                    <Badge variant="secondary">{{ edgePitch.toFixed(1) }}</Badge>
+                  </span>
+                  <input
+                    v-model.number="edgePitch"
+                    class="ui-focus w-full accent-primary"
+                    type="range"
+                    min="0"
+                    max="2"
+                    step="0.1"
+                    aria-label="音调"
+                  />
+                </label>
+                <label class="flex min-w-0 flex-col gap-2 text-sm">
+                  <span class="flex items-center justify-between gap-2 font-medium text-foreground">
+                    音量
+                    <Badge variant="secondary">{{ Math.round(edgeVolume * 100) }}%</Badge>
+                  </span>
+                  <input
+                    v-model.number="edgeVolume"
+                    class="ui-focus w-full accent-primary"
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.1"
+                    aria-label="音量"
+                  />
+                </label>
+              </div>
+
+              <div class="flex flex-wrap gap-2 border-t border-solid border-border/80 pt-5">
+                <Button :disabled="!edgeCanSynthesize" :aria-busy="edgeSynthesizing" @click="handleEdgeSynthesize">
+                  <component :is="iconMap.sparkles" class="size-4" />
+                  {{ edgeSynthesizing ? '合成中…' : '合成语音' }}
+                </Button>
+                <Button variant="outline" :disabled="!audioUrl" @click="handleDownload">
+                  <component :is="iconMap.download" class="size-4" />
+                  下载 MP3
+                </Button>
+              </div>
             </div>
-            <NEmpty v-else description="暂无播放列表，先批量合成一个吧" size="small" />
-          </NSpace>
-        </NTabPane>
-      </NTabs>
-    </NCard>
+          </template>
 
-    <NCard title="音频预览" :bordered="false">
-      <div v-if="audioUrl" class="audio-player">
-        <audio :src="audioUrl" controls style="width: 100%" />
-      </div>
-      <NEmpty v-else description="合成后将在此处播放音频">
-        <template #icon>
-          <NIcon size="48" color="var(--c-text-3)"><component :is="iconMap.volume" /></NIcon>
-        </template>
-      </NEmpty>
-    </NCard>
+          <template #content-ai>
+            <div class="flex flex-col gap-5">
+              <p class="m-0 text-sm leading-6 text-muted-foreground">
+                基于 MiMo-V2.5-TTS 神经网络语音合成，支持预置音色与自然语言风格控制，输出 WAV 音频，需登录。
+              </p>
 
-    <NCard title="最近合成" :bordered="false">
-      <NEmpty v-if="!recentRecords.length" description="暂无合成记录" size="small" />
-      <NSpace v-else vertical :size="8">
-        <div v-for="row in recentRecords" :key="row.id" class="recent-item">
-          <div class="recent-info">
-            <span class="recent-text">{{ row.text.length > 40 ? row.text.slice(0, 40) + '...' : row.text }}</span>
-            <NSpace size="small" align="center" style="margin-top: 4px">
-              <NTag size="tiny" :type="row.audioFormat === 'wav' ? 'info' : 'success'" :bordered="false">
-                {{ row.audioFormat === 'wav' ? 'AI' : 'Edge' }}
-              </NTag>
-              <NTag size="tiny" type="info" :bordered="false">{{ getVoiceLabel(row.voice) }}</NTag>
-              <span class="recent-meta">{{ formatTime(row.createTime) }}</span>
-              <span class="recent-meta">{{ formatFileSize(row.fileSize) }}</span>
-            </NSpace>
+              <div
+                v-if="!hasModel && !modelsLoading"
+                class="flex flex-wrap items-center gap-2 rounded-md border border-solid border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning"
+              >
+                暂无可用 AUDIO 类型模型，请先添加模型。
+                <button type="button" class="ui-focus rounded-sm font-medium underline underline-offset-2" @click="goToAiConfig">
+                  前往 AI 配置
+                </button>
+              </div>
+
+              <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                合成文本
+                <Textarea
+                  v-model="aiText"
+                  rows="7"
+                  maxlength="2000"
+                  placeholder="请输入需要合成语音的文本"
+                  class="min-h-40 resize-y"
+                />
+                <span class="self-end text-xs font-normal text-muted-foreground">
+                  {{ aiText.length }} / 2000
+                </span>
+              </label>
+
+              <div class="grid gap-4 sm:grid-cols-2">
+                <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                  AI 模型
+                  <select
+                    v-model="aiModelId"
+                    class="ui-focus h-10 w-full rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground disabled:cursor-not-allowed disabled:opacity-50"
+                    :disabled="modelsLoading"
+                    aria-label="AI 模型"
+                  >
+                    <option :value="null">{{ modelsLoading ? '模型加载中…' : '选择 AUDIO 类型模型' }}</option>
+                    <option v-for="model in models" :key="model.id" :value="model.id">
+                      {{ modelLabel(model) }}
+                    </option>
+                  </select>
+                </label>
+                <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                  预置音色
+                  <select
+                    v-model="aiVoice"
+                    class="ui-focus h-10 w-full rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground"
+                    aria-label="预置音色"
+                  >
+                    <optgroup v-for="group in mimoVoiceGroups" :key="group.key" :label="group.label">
+                      <option v-for="voice in group.children" :key="voice.value" :value="voice.value">
+                        {{ voice.label }}
+                      </option>
+                    </optgroup>
+                  </select>
+                </label>
+              </div>
+
+              <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                风格指令（可选）
+                <Textarea
+                  v-model="aiStyle"
+                  rows="3"
+                  maxlength="500"
+                  placeholder="用自然语言描述风格，如：轻快上扬，语速稍快。可留空。"
+                />
+              </label>
+
+              <div class="flex flex-wrap gap-2 border-t border-solid border-border pt-4">
+                <Button :disabled="!aiCanGenerate" :aria-busy="aiGenerating" @click="handleAiGenerate">
+                  <component :is="iconMap.sparkles" class="size-4" />
+                  {{ aiGenerating ? '合成中…' : '生成语音' }}
+                </Button>
+                <Button variant="outline" :disabled="!audioUrl" @click="handleDownload">
+                  <component :is="iconMap.download" class="size-4" />
+                  下载 WAV
+                </Button>
+              </div>
+            </div>
+          </template>
+
+          <template #content-playlist>
+            <div class="flex flex-col gap-5">
+              <p class="m-0 text-sm leading-6 text-muted-foreground">
+                多段文本逐条合成，自动归入一个播放列表，可顺序连续播放，需登录。
+              </p>
+
+              <label class="flex max-w-md flex-col gap-2 text-sm font-medium text-foreground">
+                播放列表标题（可选）
+                <Input v-model="batchTitle" maxlength="200" placeholder="如：晨间播客" />
+              </label>
+
+              <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                多段文本（每行一段）
+                <Textarea
+                  v-model="batchTexts"
+                  rows="7"
+                  placeholder="第一行&#10;第二行&#10;第三行"
+                  class="min-h-40 resize-y"
+                />
+              </label>
+
+              <p class="m-0 rounded-md border border-solid border-warning/30 bg-warning/10 px-3 py-2 text-sm leading-6 text-warning">
+                将使用当前 Edge 发音人「{{ getVoiceLabel(edgeVoice) }}」与语速、音调、音量逐段合成。
+              </p>
+
+              <div class="flex flex-wrap gap-2 border-t border-solid border-border pt-4">
+                <Button :disabled="!authStore.isLogin" :aria-busy="batchSynthesizing" @click="handleBatchSynthesize">
+                  {{ batchSynthesizing ? '合成中…' : '批量合成' }}
+                </Button>
+                <Button v-if="!authStore.isLogin" variant="outline" @click="showNotice('请先登录', 'warning')">
+                  登录后可用
+                </Button>
+              </div>
+
+              <div class="border-t border-solid border-border pt-4">
+                <label class="flex flex-col gap-2 text-sm font-medium text-foreground">
+                  我的播放列表
+                  <select
+                    :value="selectedPlaylistId ?? ''"
+                    class="ui-focus h-10 w-full max-w-md rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground"
+                    aria-label="我的播放列表"
+                    @change="onPlaylistChange(Number(($event.target as HTMLSelectElement).value))"
+                  >
+                    <option value="">选择播放列表</option>
+                    <option v-for="playlist in playlists" :key="playlist.id" :value="playlist.id">
+                      {{ playlist.title }}
+                    </option>
+                  </select>
+                </label>
+              </div>
+
+              <div v-if="currentDetail" class="flex flex-col gap-3">
+                <div class="flex flex-wrap items-center gap-2">
+                  <h2 class="m-0 text-base font-semibold text-foreground">{{ currentDetail.title }}</h2>
+                  <Badge variant="secondary">{{ currentDetail.tracks.length }} 段</Badge>
+                  <Button variant="ghost" size="sm" class="ml-auto text-destructive" @click="confirmAction = 'playlist'">
+                    删除播放列表
+                  </Button>
+                </div>
+                <ol class="m-0 flex list-none flex-col gap-1 p-0">
+                  <li
+                    v-for="(track, index) in currentDetail.tracks"
+                    :key="track.id"
+                    class="flex min-w-0 items-center gap-3 rounded-md px-2 py-2"
+                    :class="currentTrackIndex === index ? 'bg-accent text-accent-foreground' : 'text-foreground'"
+                  >
+                    <span class="w-5 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{{ index + 1 }}</span>
+                    <span class="min-w-0 flex-1 truncate text-sm">{{ track.title || '未命名音轨' }}</span>
+                    <Button size="sm" :variant="currentTrackIndex === index ? 'default' : 'outline'" @click="playTrack(index)">
+                      {{ currentTrackIndex === index ? '播放中' : '播放' }}
+                    </Button>
+                  </li>
+                </ol>
+                <audio
+                  v-if="playlistAudioUrl"
+                  :src="playlistAudioUrl"
+                  controls
+                  autoplay
+                  class="w-full"
+                  aria-label="播放列表音轨"
+                  @ended="onTrackEnded"
+                />
+              </div>
+              <Empty v-else title="暂无播放列表" description="先批量合成一个播放列表。" />
+            </div>
+          </template>
+        </Tabs>
+      </Card>
+
+      <aside class="flex min-w-0 flex-col gap-5 lg:sticky lg:top-4">
+        <Card class="p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="m-0 text-base font-semibold text-foreground">音频预览</h2>
+            <Badge v-if="audioUrl" variant="success">可播放</Badge>
           </div>
-          <NSpace size="small">
-            <NButton size="tiny" text type="primary" :loading="historyLoadingId === row.id" @click="handlePlayFromHistory(row)">
-              <template #icon><NIcon><component :is="iconMap.play" /></NIcon></template>
-              试听
-            </NButton>
-            <NButton size="tiny" text type="info" :disabled="historyLoadingId === row.id" @click="handleDownloadFromHistory(row)">
-              <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
-              下载
-            </NButton>
-            <NPopconfirm v-if="authStore.isAdmin" @positive-click="handleDeleteRecord(row)">
-              <template #trigger>
-                <NButton size="tiny" text type="error">
-                  <template #icon><NIcon><component :is="iconMap.trash" /></NIcon></template>
+          <audio v-if="audioUrl" :src="audioUrl" controls class="mt-4 w-full" aria-label="合成音频预览" />
+          <Empty v-else class="mt-4" title="还没有音频" description="合成后将在这里播放，可试听并下载。" />
+        </Card>
+
+        <Card class="min-w-0 p-4 sm:p-5">
+          <div class="flex items-center justify-between gap-3">
+            <h2 class="m-0 text-base font-semibold text-foreground">最近合成</h2>
+            <span class="text-xs text-muted-foreground">{{ recentRecords.length }} 条</span>
+          </div>
+          <Empty v-if="!recentRecords.length" class="mt-4" title="暂无合成记录" />
+          <ul v-else class="m-0 mt-3 flex list-none flex-col p-0">
+            <li
+              v-for="record in recentRecords"
+              :key="record.id"
+              class="flex min-w-0 flex-col gap-2 border-t border-solid border-border py-3 first:border-t-0 first:pt-0"
+            >
+              <p class="m-0 line-clamp-2 text-sm leading-6 text-foreground">{{ record.text }}</p>
+              <div class="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                <Badge :variant="record.audioFormat === 'wav' ? 'secondary' : 'success'">
+                  {{ record.audioFormat === 'wav' ? 'AI' : 'Edge' }}
+                </Badge>
+                <span>{{ getVoiceLabel(record.voice) }}</span>
+                <span aria-hidden="true">·</span>
+                <span>{{ formatFileSize(record.fileSize) }}</span>
+                <span aria-hidden="true">·</span>
+                <time>{{ formatTime(record.createTime) }}</time>
+              </div>
+              <div class="flex flex-wrap gap-1">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  :disabled="historyLoadingId === record.id"
+                  @click="handlePlayFromHistory(record)"
+                >
+                  <component :is="iconMap.play" class="size-4" />
+                  {{ historyLoadingId === record.id ? '加载中…' : '试听' }}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  :disabled="historyLoadingId === record.id"
+                  @click="handleDownloadFromHistory(record)"
+                >
+                  <component :is="iconMap.download" class="size-4" />
+                  下载
+                </Button>
+                <Button
+                  v-if="authStore.isAdmin"
+                  size="sm"
+                  variant="ghost"
+                  class="text-destructive"
+                  @click="requestDeleteRecord(record)"
+                >
+                  <component :is="iconMap.trash" class="size-4" />
                   删除
-                </NButton>
-              </template>
-              删除该条合成记录？
-            </NPopconfirm>
-          </NSpace>
-        </div>
-      </NSpace>
-    </NCard>
-  </div>
+                </Button>
+              </div>
+            </li>
+          </ul>
+        </Card>
+      </aside>
+    </div>
+
+    <Dialog
+      v-model:open="confirmVisible"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      class="max-w-md"
+    >
+      <template #footer>
+        <Button variant="outline" @click="confirmVisible = false">取消</Button>
+        <Button variant="destructive" @click="confirmDangerAction">确认删除</Button>
+      </template>
+    </Dialog>
+  </main>
 </template>
-
-<style scoped>
-.tts-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.form-label {
-  font-size: var(--fs-md);
-  font-weight: 500;
-}
-
-.form-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 16px;
-}
-
-.params {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 24px;
-}
-
-.param-item {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.param-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: var(--fs-sm);
-}
-
-.audio-player {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-
-.recent-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.recent-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.recent-text {
-  font-size: var(--fs-md);
-  line-height: 1.5;
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.recent-meta {
-  font-size: var(--fs-xs);
-  color: var(--n-text-color-3, var(--c-text-3));
-}
-
-@media (max-width: 768px) {
-  .params {
-    grid-template-columns: 1fr;
-    gap: 16px;
-  }
-  .form-grid {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

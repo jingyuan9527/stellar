@@ -17,6 +17,23 @@ body {
   box-sizing: border-box;
 }
 
+/* Tailwind 的 transform 工具类依赖 preflight 初始化的变量；本项目为兼容既有布局关闭了 preflight。 */
+*,
+*::before,
+*::after {
+  --tw-translate-x: 0;
+  --tw-translate-y: 0;
+  --tw-rotate: 0;
+  --tw-skew-x: 0;
+  --tw-skew-y: 0;
+  --tw-scale-x: 1;
+  --tw-scale-y: 1;
+  /* Tailwind 单边 border 工具类需要先有 0 宽边框；与上面的 transform 初始化同因。 */
+  border-width: 0;
+  border-style: solid;
+  border-color: rgb(var(--ui-border));
+}
+
 a {
   color: inherit;
   text-decoration: none;
@@ -26,160 +43,6 @@ a {
 :focus-visible {
   outline: 2px solid var(--c-info, #2080f0);
   outline-offset: 2px;
-}
-
-/* 区块标题：全站统一基类（品牌方块标记 + 粗标题，与 PageHeader/首页 group-title 同语言），
-   各页仅保留间距覆盖 */
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--c-text-1);
-  margin: 0;
-}
-
-/* 标题前品牌方块标记（bento 图标 logo 同源，非色条） */
-.section-title::before {
-  content: '';
-  flex-shrink: 0;
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-  box-shadow: var(--sh-card);
-}
-
-/* 卡片标题/元信息：全局工具类，各卡页面仅调用 */
-.card-title {
-  font-size: var(--card-title-size);
-  font-weight: var(--card-title-weight);
-  color: var(--c-text-1);
-  margin: 0;
-}
-.card-meta {
-  font-size: var(--card-meta-size);
-  color: var(--c-text-2);
-  line-height: 1.6;
-}
-/* 卡密钥/码等宽展示：统一等宽字体 + 文本色，避免各页重复定义且裸 monospace 不跟随字体栈 */
-.card-code {
-  font-family: var(--mono-font);
-  font-size: var(--fs-sm);
-  color: var(--c-text-1);
-}
-
-/* 弹窗/抽屉样式统一：圆角对齐 --r-lg，标题对齐 .section-title 语言 */
-.n-modal .n-card {
-  border-radius: var(--r-lg);
-}
-.n-modal .n-card-header__title {
-  font-size: var(--fs-xl);
-  font-weight: 700;
-  color: var(--c-text-1);
-}
-.n-drawer .n-card,
-.n-drawer {
-  border-radius: var(--r-lg);
-}
-
-/* ===== Naive NCard Bento 手感兜底（全站卡片统一，替代逐页 :deep hover）=====
-   圆角由 themeOverrides 定为 --r-xl；此处统一配合 hover 上浮 + 阴影扩散。 */
-.n-card {
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
-}
-.n-card:hover {
-  box-shadow: var(--sh-hover);
-}
-/* 数据大卡内部禁 hover 上浮（如嵌套在 .no-lift 容器，避免图表区位移） */
-
-/* 区块标题容器常配 NGrid 间隙，bento 网格间隙一致 */
-.n-grid {
-  --n-grid-gap: var(--sp-4);
-}
-
-/* 错误提示条（收敛自各页自造 .alert/.bubble.error）：随语义色自适应深浅主题 */
-.alert-error {
-  background: var(--c-error-bg);
-  color: var(--c-error);
-  border: 1px solid color-mix(in srgb, var(--c-error) 25%, transparent);
-  border-radius: var(--r-md);
-  padding: 10px 14px;
-  font-size: var(--fs-sm);
-  line-height: 1.6;
-}
-
-/* 链接健康指示（书签管理页/密藏页共用）：圆点 + 文字标签，绿=正常 黄=检测中或未检测 红=失效 */
-.health-dot {
-  display: inline-block;
-  flex-shrink: 0;
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--c-text-3);
-  transition: background 0.2s ease;
-}
-.health-text {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  flex-shrink: 0;
-  white-space: nowrap;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-.health-dot.is-ok,
-.health-text.is-ok {
-  color: var(--c-success);
-}
-.health-dot.is-ok {
-  background: var(--c-success);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-success) 18%, transparent);
-}
-.health-dot.is-pending,
-.health-text.is-pending {
-  color: var(--c-warning-text);
-}
-.health-dot.is-pending {
-  background: var(--c-warning);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-warning) 18%, transparent);
-  animation: health-pulse 1.5s ease-out infinite;
-}
-@keyframes health-pulse {
-  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-warning) 50%, transparent); }
-  70% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--c-warning) 0%, transparent); }
-  100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--c-warning) 0%, transparent); }
-}
-.health-dot.is-bad,
-.health-text.is-bad {
-  color: var(--c-error);
-}
-.health-dot.is-bad {
-  background: var(--c-error);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-error) 18%, transparent);
-}
-
-/* 骨架屏：渐变 sweep 动效，配合 SkeletonList 使用（prefers-reduced-motion 下关停，见底部 media 查询） */
-@keyframes skeleton-shimmer {
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-.skeleton-line {
-  border-radius: var(--r-sm);
-  /* 混合基色用 --c-fill 而非硬编码 #fff：暗色下 #fff 会把骨架提亮成刺眼灰块 */
-  background: linear-gradient(90deg,
-    var(--c-fill-2) 25%,
-    color-mix(in srgb, var(--c-fill-2) 60%, var(--c-fill)) 50%,
-    var(--c-fill-2) 75%);
-  background-size: 200% 100%;
-  animation: skeleton-shimmer 1.2s ease-in-out infinite;
-}
-
-/* 列表 stagger 入场：子项依次淡入上浮 */
-@keyframes list-in {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
 }
 
 ::-webkit-scrollbar {
@@ -194,150 +57,4 @@ a {
 
 ::-webkit-scrollbar-track {
   background: transparent;
-}
-
-/* 页面切换过渡（BasicLayout RouterView 包裹的 Transition） */
-.page-enter-active,
-.page-leave-active {
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.page-enter-from {
-  opacity: 0;
-  transform: translateY(8px);
-}
-.page-leave-to {
-  opacity: 0;
-  transform: translateY(-4px);
-}
-
-/* ===== Bento Grid 工具类（对齐 stylekit bento-grid 规范）=====
-   用法：外层 `.bento-grid` 定列与间隙；卡片用 `.bento-card` / `.bento-card-grad`；
-   桌面四列、大卡跨 2 列（`.bento-span-2`）、内部图标 `.bento-icon` group-hover 联动。 */
-.bento-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-.bento-card {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--card-pad);
-  background: var(--c-fill);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-xl);
-  box-shadow: var(--sh-card);
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
-}
-.bento-card:hover {
-  transform: translateY(-4px) scale(1.01);
-  box-shadow: var(--sh-hover);
-}
-/* Bento 强调渐变卡：蓝紫默认，暗色提亮 */
-.bento-card-grad {
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-  color: #fff;
-}
-.bento-card-grad .card-title,
-.bento-card-grad .card-meta {
-  color: rgba(255, 255, 255, 0.92);
-}
-.bento-card-grad .card-meta {
-  color: rgba(255, 255, 255, 0.72);
-}
-/* 卡片内图标：hover 时独立变色 + 放大（group-hover 联动） */
-.bento-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 40px;
-  height: 40px;
-  flex-shrink: 0;
-  border-radius: var(--r-lg);
-  background: var(--c-fill-2);
-  color: var(--c-brand);
-  transition: transform 0.2s ease-out, color 0.2s ease-out, background 0.2s ease-out;
-}
-.bento-card:hover .bento-icon {
-  transform: scale(1.1);
-  color: var(--c-brand);
-  background: var(--c-brand-bg);
-}
-.bento-card-grad .bento-icon {
-  background: rgba(255, 255, 255, 0.2);
-  color: #fff;
-}
-.bento-card-grad:hover .bento-icon {
-  background: rgba(255, 255, 255, 0.3);
-  transform: scale(1.1);
-}
-/* 大卡跨两行两列（hero 级），小卡 1x1 填剩余 */
-.bento-span-2 {
-  grid-column: span 1;
-}
-.bento-span-row-2 {
-  grid-row: span 1;
-}
-
-@media (min-width: 768px) {
-  .bento-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: var(--sp-5);
-  }
-  .bento-span-2 {
-    grid-column: span 2;
-  }
-}
-
-@media (min-width: 1025px) {
-  .bento-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: var(--sp-5);
-  }
-  .bento-span-2 {
-    grid-column: span 2;
-  }
-  .bento-span-row-2 {
-    grid-row: span 2;
-  }
-}
-
-/* Bento hero 渐变背景（公开落地页） */
-.bento-hero {
-  position: relative;
-  border-radius: var(--r-2xl);
-  background: linear-gradient(135deg, var(--c-grad-a), var(--c-grad-b));
-  color: #fff;
-  overflow: hidden;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .skeleton-line {
-    animation: none;
-  }
-  .health-dot.is-pending {
-    animation: none;
-  }
-  .page-enter-active,
-  .page-leave-active {
-    transition: none;
-  }
-  .page-enter-from,
-  .page-leave-to {
-    opacity: 1;
-    transform: none;
-  }
-  .bento-card,
-  .bento-card-grad {
-    transition: none;
-  }
-  .bento-card:hover,
-  .bento-card-grad:hover {
-    transform: none;
-  }
-  .bento-card:hover .bento-icon,
-  .bento-card-grad:hover .bento-icon {
-    transform: none;
-  }
 }

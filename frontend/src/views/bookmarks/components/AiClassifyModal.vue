@@ -1,16 +1,14 @@
 <script setup lang="ts">
-// AI 智能分类弹窗：对勾选书签生成分类方案（建议→人工确认→执行）。
-// 方案生成与执行 API 自持；执行成功后由父页清勾选并刷新。
 import { ref, watch } from 'vue'
-import { NButton, NModal, NSpace, NSpin, NTag, useMessage } from 'naive-ui'
-import { bookmarkClassifySuggest, bookmarkClassifyApply } from '@/api/bookmarks'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import { bookmarkClassifyApply, bookmarkClassifySuggest } from '@/api/bookmarks'
 import type { Bookmark, BookmarkCategory, BookmarkClassifyPlan, BookmarkPlanAction } from '@/types/api'
 
 const props = defineProps<{
   show: boolean
-  /** 参与分类的书签 id（≤50 条，入口已拦截） */
   ids: number[]
-  /** 当前页书签：方案预览里把书签 id 显示为标题 */
   bookmarks: Bookmark[]
   categories: BookmarkCategory[]
 }>()
@@ -20,7 +18,6 @@ const emit = defineEmits<{
   (e: 'applied'): void
 }>()
 
-const message = useMessage()
 const loading = ref(false)
 const applying = ref(false)
 const plan = ref<BookmarkClassifyPlan | null>(null)
@@ -46,14 +43,14 @@ async function runSuggest() {
 async function submit() {
   if (!plan.value) return
   if (!plan.value.actions.some((a) => a.status !== 'invalid')) {
-    message.warning('方案无可执行动作')
+    window.$message?.warning('方案无可执行动作')
     return
   }
   applying.value = true
   try {
     const res = await bookmarkClassifyApply(plan.value)
     const invalid = res.actions.filter((a) => a.status === 'invalid').length
-    message.success(invalid > 0
+    window.$message?.success(invalid > 0
       ? `执行完成 ${res.executed} 个动作，${invalid} 个无效已跳过`
       : `执行完成 ${res.executed} 个动作`)
     emit('update:show', false)
@@ -102,74 +99,40 @@ function actionPreview(a: BookmarkPlanAction): string {
 </script>
 
 <template>
-  <n-modal
-    :show="show"
-    preset="card"
+  <Dialog
+    :open="show"
     title="AI 智能分类"
-    style="width: min(92vw, 640px)"
-    @update:show="(v: boolean) => emit('update:show', v)"
+    :description="`分析选中的 ${ids.length} 条书签，先审阅方案再执行。`"
+    class="max-w-2xl"
+    @update:open="(v) => { if (v !== undefined) emit('update:show', v) }"
   >
-    <div v-if="loading" class="classify-loading">
-      <n-spin size="large" />
-      <span class="classify-loading-text">AI 正在分析 {{ ids.length }} 条书签并生成分类方案…</span>
+    <div v-if="loading" class="flex flex-col items-center gap-3 py-10 text-sm text-muted-foreground">
+      <span class="size-6 animate-spin rounded-full border-2 border-solid border-border border-t-primary motion-reduce:animate-none" aria-hidden="true" />
+      AI 正在分析书签并生成分类方案…
     </div>
-    <div v-else-if="plan" class="classify-plan">
+    <div v-else-if="plan" class="flex flex-col gap-2">
       <div
         v-for="(a, i) in plan.actions"
         :key="i"
-        class="plan-action"
-        :class="{ 'plan-action-invalid': a.status === 'invalid' }"
+        class="flex flex-wrap items-center gap-2 rounded-md border border-solid border-border bg-muted/40 px-3 py-2"
+        :class="{ 'opacity-70': a.status === 'invalid' }"
       >
-        <n-tag size="small" :bordered="false" :type="a.status === 'invalid' ? 'error' : 'primary'" class="plan-tag">
+        <Badge :variant="a.status === 'invalid' ? 'destructive' : 'secondary'">
           {{ actionTypeLabels[a.type] || a.type }}
-        </n-tag>
-        <span class="plan-text">{{ actionSummary(a) }}</span>
-        <span v-if="a.status === 'invalid'" class="plan-invalid">将被忽略（{{ a.reason }}）</span>
-        <span v-if="actionPreview(a)" class="plan-preview">{{ actionPreview(a) }}</span>
+        </Badge>
+        <span class="text-sm text-foreground">{{ actionSummary(a) }}</span>
+        <span v-if="a.status === 'invalid'" class="text-xs text-destructive">将被忽略（{{ a.reason }}）</span>
+        <span v-if="actionPreview(a)" class="w-full pl-1 text-xs text-muted-foreground">
+          {{ actionPreview(a) }}
+        </span>
       </div>
-      <div class="plan-stats">共 {{ plan.bookmarkCount }} 条书签将移动分类</div>
+      <p class="m-0 mt-1 text-xs text-muted-foreground">共 {{ plan.bookmarkCount }} 条书签将移动分类</p>
     </div>
-    <div v-else class="classify-empty">未能生成方案，请重新生成或稍后重试</div>
+    <div v-else class="py-10 text-center text-sm text-muted-foreground">未能生成方案，请重新生成或稍后重试</div>
     <template #footer>
-      <n-space justify="end">
-        <n-button :disabled="loading" @click="emit('update:show', false)">取消</n-button>
-        <n-button secondary :disabled="loading" :loading="loading" @click="runSuggest">重新生成</n-button>
-        <n-button type="primary" :disabled="!plan || loading" :loading="applying" @click="submit">确认执行</n-button>
-      </n-space>
+      <Button variant="outline" :disabled="loading" @click="emit('update:show', false)">取消</Button>
+      <Button variant="secondary" :disabled="loading" @click="runSuggest">{{ loading ? '生成中…' : '重新生成' }}</Button>
+      <Button :disabled="!plan || loading || applying" @click="submit">{{ applying ? '执行中…' : '确认执行' }}</Button>
     </template>
-  </n-modal>
+  </Dialog>
 </template>
-
-<style scoped>
-.classify-loading {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: 40px 0;
-}
-.classify-loading-text { font-size: var(--fs-sm); color: var(--c-text-2); }
-.classify-plan { display: flex; flex-direction: column; gap: var(--sp-2); }
-.classify-empty { text-align: center; color: var(--c-text-3); padding: 40px 0; font-size: var(--fs-sm); }
-.plan-action {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
-  background: var(--c-fill);
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-}
-.plan-action-invalid { opacity: 0.7; }
-.plan-tag { flex-shrink: 0; }
-.plan-text { font-size: var(--fs-sm); color: var(--c-text-1); }
-.plan-invalid { font-size: var(--fs-xs); color: var(--c-error, #d03050); }
-.plan-preview {
-  width: 100%;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  padding-left: calc(var(--fs-sm) + var(--sp-2));
-}
-.plan-stats { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: var(--sp-1); }
-</style>

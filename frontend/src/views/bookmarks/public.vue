@@ -1,28 +1,21 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue'
-import { NInput, NIcon, NTag, NButton, NPagination, NSpin } from 'naive-ui'
-import BrandEmpty from '@/components/BrandEmpty.vue'
-import StateError from '@/components/StateError.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
 import { getPublicBookmarks } from '@/api/bookmarks'
 import type { Bookmark } from '@/types/api'
-import { iconMap } from '@/utils/icons'
 import { useBookmarkFavicon } from '@/utils/bookmarkFavicon'
-import { useIsMobile } from '@/composables/useBreakpoint'
+import { iconMap } from '@/utils/icons'
 
-const isMobile = useIsMobile()
-
-const query = reactive({
-  pageNum: 1,
-  pageSize: 12,
-  keyword: '',
-  categoryId: undefined as number | undefined,
-})
+const query = reactive({ pageNum: 1, pageSize: 12, keyword: '' })
 const list = ref<Bookmark[]>([])
 const total = ref(0)
 const loading = ref(false)
 const loadError = ref(false)
-
-// favicon 多源降级（与书签管理/密藏页共用）
 const { faviconUrl, onFaviconError } = useBookmarkFavicon()
 
 async function load() {
@@ -33,7 +26,6 @@ async function load() {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       keyword: query.keyword || undefined,
-      categoryId: query.categoryId,
     })
     list.value = res.records
     total.value = res.total
@@ -64,189 +56,78 @@ function onPageChange(page: number) {
   load()
 }
 
+function onPageSizeChange(pageSize: number) {
+  query.pageSize = pageSize
+  query.pageNum = 1
+  load()
+}
+
 onMounted(load)
 </script>
 
 <template>
-  <div class="public-page">
-    <div class="public-header">
-      <h1 class="public-title">公开书签</h1>
-      <p class="public-sub">站主收藏的公开书签，点击卡片直达原站</p>
-    </div>
+  <main class="mx-auto flex w-full max-w-6xl flex-col gap-7 pb-10">
+    <header class="flex flex-col gap-3 border-b border-solid border-border pb-7 pt-4 sm:flex-row sm:items-end sm:justify-between">
+      <div>
+        <p class="m-0 text-xs font-medium uppercase tracking-[0.16em] text-primary/70">A public shelf</p>
+        <h1 class="m-0 mt-2 text-4xl font-semibold tracking-[-0.045em] text-foreground">公开书签</h1>
+        <p class="mb-0 mt-2 text-sm leading-7 text-muted-foreground">站主收藏的公开书签，点击卡片直达原站</p>
+      </div>
+      <label class="relative w-full sm:w-80">
+        <span class="sr-only">搜索公开书签</span>
+        <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+        <Input v-model="query.keyword" type="search" placeholder="搜索标题 / 网址 / 简介" class="pl-9" @input="onSearch" @keydown.esc="clearSearch" />
+      </label>
+    </header>
 
-    <div class="toolbar">
-      <n-input
-        v-model:value="query.keyword"
-        placeholder="搜索标题 / 网址 / 简介"
-        clearable
-        class="search-input"
-        @update:value="onSearch"
-        @clear="clearSearch"
-      >
-        <template #prefix>
-          <n-icon><component :is="iconMap.search" /></n-icon>
-        </template>
-      </n-input>
-    </div>
+    <ErrorState v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
+    <Empty v-else-if="!loading && list.length === 0 && !query.keyword" title="暂无公开书签" description="站主还没有公开任何书签" />
+    <Empty v-else-if="!loading && list.length === 0 && query.keyword" title="没有匹配的书签" description="换个关键词试试">
+      <div class="flex flex-col items-center gap-3">
+        <p class="m-0 font-medium text-foreground">没有匹配的书签</p>
+        <p class="m-0 text-sm text-muted-foreground">换个关键词试试</p>
+        <Button size="sm" variant="outline" @click="clearSearch">清空搜索</Button>
+      </div>
+    </Empty>
 
-    <StateError v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
-
-    <BrandEmpty
-      v-else-if="!loading && list.length === 0 && !query.keyword"
-      title="暂无公开书签"
-      description="站主还没有公开任何书签"
-    />
-
-    <BrandEmpty
-      v-else-if="!loading && list.length === 0 && query.keyword"
-      title="没有匹配的书签"
-      description="换个关键词试试"
-      show-action
-      action-text="清空搜索"
-      @action="clearSearch"
-    />
-
-    <div v-else-if="loading" class="grid-loading">
-      <n-spin size="large" />
+    <div v-else-if="loading" class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3" aria-label="正在加载书签">
+      <div v-for="i in 6" :key="i" class="h-44 animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none" />
     </div>
 
     <template v-else>
-      <div class="cards-grid">
+      <div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
         <a
           v-for="b in list"
           :key="b.id"
-          class="bookmark-card"
+          class="group flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-border bg-card p-5 text-inherit no-underline shadow-none transition-colors duration-ui hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           :href="b.url"
           target="_blank"
           rel="noopener noreferrer"
         >
-          <div class="card-head">
-            <img
-              v-if="faviconUrl(b.url)"
-              :src="faviconUrl(b.url)"
-              class="favicon"
-              alt=""
-              @error="onFaviconError(b.url)"
-            />
-            <div v-else class="favicon favicon-fallback">{{ (b.title || b.url).slice(0, 1) }}</div>
-            <div class="card-title">{{ b.title || b.url }}</div>
+          <div class="flex min-w-0 items-center gap-3">
+            <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="size-7 shrink-0 rounded-sm" alt="" @error="onFaviconError(b.url)" />
+            <span v-else class="flex size-7 shrink-0 items-center justify-center rounded-sm bg-secondary text-xs font-semibold text-muted-foreground" aria-hidden="true">
+              {{ (b.title || b.url).slice(0, 1) }}
+            </span>
+            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground group-hover:text-primary">{{ b.title || b.url }}</span>
           </div>
-          <div class="card-summary">{{ b.summary || '暂无简介' }}</div>
-          <div class="card-meta">
-            <span class="card-url">{{ b.url }}</span>
-            <n-tag v-if="b.categoryId" size="small" :bordered="false">{{ b.categoryName || '未分类' }}</n-tag>
+          <p class="m-0 line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{{ b.summary || '暂无简介' }}</p>
+          <div class="mt-auto flex min-w-0 items-center gap-2">
+            <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ b.url }}</span>
+            <Badge v-if="b.categoryId" variant="secondary">{{ b.categoryName || '未分类' }}</Badge>
           </div>
         </a>
       </div>
-
-      <div class="pagination">
-        <n-pagination
+      <div class="overflow-hidden rounded-lg border border-solid border-border bg-card">
+        <TablePagination
           :page="query.pageNum"
           :page-size="query.pageSize"
-          :item-count="total"
-          @update:page="onPageChange"
+          :total="total"
+          :page-sizes="[12, 24, 48]"
+          @page-change="onPageChange"
+          @size-change="onPageSizeChange"
         />
       </div>
     </template>
-  </div>
+  </main>
 </template>
-
-<style scoped>
-.public-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.public-header { text-align: center; padding: var(--sp-4) 0; }
-.public-title { font-size: var(--fs-4xl); font-weight: 700; margin: 0 0 var(--sp-2); }
-.public-sub { font-size: var(--fs-md); color: var(--c-text-3); margin: 0; }
-
-.toolbar { display: flex; justify-content: center; }
-.search-input { width: 100%; max-width: 480px; }
-
-.grid-loading { display: flex; justify-content: center; padding: 60px 0; }
-
-.cards-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-
-@media (min-width: 768px) {
-  .cards-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (min-width: 1025px) {
-  .cards-grid {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
-.bookmark-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-4);
-  border-radius: var(--r-xl);
-  background: var(--c-fill);
-  border: 1px solid var(--c-border);
-  box-shadow: var(--sh-card);
-  text-decoration: none;
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
-  animation: list-in 0.5s ease both;
-}
-.bookmark-card:hover {
-  transform: translateY(-4px) scale(1.01);
-  box-shadow: var(--sh-hover);
-  border-color: var(--c-brand);
-}
-
-.card-head { display: flex; align-items: center; gap: var(--sp-2); }
-.favicon { width: 24px; height: 24px; border-radius: var(--r-xs); flex-shrink: 0; }
-.favicon-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--c-fill-2);
-  font-size: var(--fs-sm);
-  color: var(--c-brand);
-  font-weight: 600;
-}
-.card-title {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--c-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.card-summary {
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  line-height: var(--lh-snug);
-  min-height: 40px;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.card-meta { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-2); }
-.card-url {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
-</style>

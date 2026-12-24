@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
-import { CopyOutline, DocumentTextOutline, KeyOutline, ChevronDownOutline, ChevronForwardOutline, CheckmarkOutline } from '@vicons/ionicons5'
+import { iconMap } from '@/utils/icons'
 
 const props = defineProps<{
   value: unknown
@@ -64,17 +64,15 @@ const truncated = computed(() => {
   return t.length > 200 ? `${t.slice(0, 200)}…` : t
 })
 
-const typeClass = computed(
-  () =>
-    (
-      {
-        string: 'v-str',
-        number: 'v-num',
-        boolean: 'v-bool',
-        null: 'v-null',
-      } as Record<string, string>
-    )[typeOf.value] ?? 'v-other',
-)
+const typeClass = computed(() => {
+  const classes: Record<string, string> = {
+    string: 'text-[var(--code-string)]',
+    number: 'font-semibold text-[var(--code-number)]',
+    boolean: 'font-semibold text-[var(--code-boolean)]',
+    null: 'italic text-[var(--code-null)]',
+  }
+  return classes[typeOf.value] ?? 'text-[var(--json-other)]'
+})
 
 const copyAction = ref<'value' | 'pair' | 'key' | ''>('')
 let copyTimer: ReturnType<typeof setTimeout> | null = null
@@ -119,56 +117,68 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="json-node">
-    <div class="row" :class="{ container: isContainer, 'no-toggle': !isContainer }" :title="path">
-      <span v-if="isContainer" class="toggle" @click.stop="toggle">
-        <ChevronDownOutline v-if="!collapsed" class="arrow" :size="14" />
-        <ChevronForwardOutline v-else class="arrow" :size="14" />
+  <div class="font-mono text-sm leading-7">
+    <div
+      class="group flex min-h-6 items-baseline gap-1 rounded-sm px-2 hover:bg-[var(--code-row-hover)]"
+      :title="path"
+    >
+      <button
+        v-if="isContainer"
+        type="button"
+        class="ui-focus inline-flex self-center rounded-sm text-[var(--code-punct)]"
+        :aria-label="collapsed ? '展开节点' : '折叠节点'"
+        :aria-expanded="!collapsed"
+        @click.stop="toggle"
+      >
+        <component :is="iconMap.arrowDown" v-if="!collapsed" class="size-3.5" />
+        <component :is="iconMap.arrow" v-else class="size-3.5 rotate-90 motion-reduce:transform-none" />
+      </button>
+      <span v-else class="inline-block size-3.5 shrink-0" aria-hidden="true" />
+      <span v-if="name" :class="isArray ? 'font-normal text-[var(--code-array-key)]' : 'font-semibold text-[var(--code-key)]'">
+        {{ name }}<span class="text-[var(--code-punct)]">:</span>
       </span>
-      <span v-if="name" class="key" :class="{ 'arr-index': isArray }">{{ name }}<span class="punct">:</span></span>
-      <template v-if="!isContainer">
-        <span :class="typeClass" class="value">{{ truncated }}</span>
-      </template>
+      <span v-if="!isContainer" :class="typeClass" class="select-text whitespace-pre-wrap break-all">{{ truncated }}</span>
       <template v-else-if="collapsed">
-        <span class="punct">…</span>
-        <span class="size-label">{{ sizeLabel }}</span>
+        <span class="text-[var(--code-punct)]">…</span>
+        <span class="ml-0.5 text-xs text-[var(--code-array-key)]">{{ sizeLabel }}</span>
       </template>
 
-      <span class="actions" @click.stop>
-        <span
-          v-if="copyAction === 'value'"
-          class="act-btn copied"
-          title="已复制"
+      <span class="ml-2 inline-flex items-center gap-0.5 self-center opacity-0 transition-opacity duration-ui group-focus-within:opacity-100 group-hover:opacity-100 motion-reduce:transition-none">
+        <button
+          type="button"
+          class="ui-focus inline-flex size-4.5 items-center justify-center rounded-sm text-[var(--code-punct)] hover:bg-[var(--code-row-hover)] hover:text-[var(--code-accent)]"
+          :title="copyAction === 'value' ? '已复制' : '复制值'"
+          :aria-label="copyAction === 'value' ? '已复制值' : '复制值'"
           @click.stop="copyValue"
         >
-          <CheckmarkOutline :size="14" />
-        </span>
-        <span v-else class="act-btn" title="复制值" @click.stop="copyValue">
-          <CopyOutline :size="14" />
-        </span>
-        <span
+          <component :is="copyAction === 'value' ? iconMap.checkmark : iconMap.copy" class="size-3.5" />
+        </button>
+        <button
           v-if="name && !isArray"
-          class="act-btn"
-          :class="{ copied: copyAction === 'pair' }"
-          :title="'复制键+值'"
+          type="button"
+          class="ui-focus inline-flex size-4.5 items-center justify-center rounded-sm text-[var(--code-punct)] hover:bg-[var(--code-row-hover)] hover:text-[var(--code-accent)]"
+          :title="copyAction === 'pair' ? '已复制' : '复制键+值'"
+          :aria-label="copyAction === 'pair' ? '已复制键和值' : '复制键和值'"
           @click.stop="copyPair"
         >
-          <CheckmarkOutline v-if="copyAction === 'pair'" :size="14" />
-          <DocumentTextOutline v-else :size="14" />
-        </span>
-        <span
+          <component :is="copyAction === 'pair' ? iconMap.checkmark : iconMap.log" class="size-3.5" />
+        </button>
+        <button
           v-if="name"
-          class="act-btn"
-          :class="{ copied: copyAction === 'key' }"
-          title="复制键名"
+          type="button"
+          class="ui-focus inline-flex size-4.5 items-center justify-center rounded-sm text-[var(--code-punct)] hover:bg-[var(--code-row-hover)] hover:text-[var(--code-accent)]"
+          :title="copyAction === 'key' ? '已复制' : '复制键名'"
+          :aria-label="copyAction === 'key' ? '已复制键名' : '复制键名'"
           @click.stop="copyKey"
         >
-          <CheckmarkOutline v-if="copyAction === 'key'" :size="14" />
-          <KeyOutline v-else :size="14" />
-        </span>
+          <component :is="copyAction === 'key' ? iconMap.checkmark : iconMap.key" class="size-3.5" />
+        </button>
       </span>
     </div>
-    <div v-if="isContainer && !collapsed" class="children">
+    <div
+      v-if="isContainer && !collapsed"
+      class="ml-0.5 border-l border-dashed border-[var(--code-punct)] pl-3"
+    >
       <JsonNode
         v-for="item in entries"
         :key="item.key"
@@ -179,128 +189,7 @@ onBeforeUnmount(() => {
         :expand-signal="expandSignal"
         :collapse-signal="collapseSignal"
       />
-      <div class="row closer">
-        <span class="punct">{{ isArray ? ']' : '}' }}</span>
-      </div>
+      <div class="px-2 text-[var(--code-punct)]">{{ isArray ? ']' : '}' }}</div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.json-node {
-  font-family: var(--mono-font);
-  font-size: var(--fs-sm);
-  line-height: 1.7;
-}
-
-.row {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: 4px;
-  white-space: pre-wrap;
-  word-break: break-all;
-  cursor: default;
-  user-select: text;
-  min-height: 24px;
-}
-.row:hover {
-  background-color: var(--code-row-hover);
-}
-.row.no-toggle {
-  padding-left: 8px;
-}
-
-.toggle {
-  cursor: pointer;
-  user-select: none;
-  color: var(--code-punct);
-  display: inline-flex;
-  align-self: center;
-}
-.arrow {
-  display: inline-block;
-  width: 16px;
-  color: var(--code-punct);
-}
-
-.key {
-  color: var(--code-key);
-  font-weight: 600;
-}
-.arr-index {
-  color: var(--code-array-key);
-  font-weight: 400;
-}
-.punct {
-  color: var(--code-punct);
-}
-.size-label {
-  color: var(--code-array-key);
-  font-size: var(--fs-xs);
-  margin-left: 2px;
-}
-.value {
-  user-select: text;
-}
-.children {
-  margin-left: 2px;
-  border-left: 1px dashed var(--code-punct);
-  padding-left: 12px;
-}
-.closer {
-  padding-left: 8px;
-  color: var(--code-punct);
-}
-
-.actions {
-  display: inline-flex;
-  gap: 1px;
-  align-items: center;
-  align-self: center;
-  margin-left: 8px;
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-.row:hover .actions {
-  opacity: 1;
-}
-.act-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 4px;
-  color: var(--code-punct);
-  cursor: pointer;
-  user-select: none;
-}
-.act-btn:hover {
-  background-color: var(--code-row-hover);
-  color: var(--code-accent);
-}
-.act-btn.copied {
-  color: var(--code-accent);
-}
-
-.v-str {
-  color: var(--code-string);
-}
-.v-num {
-  color: var(--code-number);
-  font-weight: 600;
-}
-.v-bool {
-  color: var(--code-boolean);
-  font-weight: 600;
-}
-.v-null {
-  color: var(--code-null);
-  font-style: italic;
-}
-.v-other {
-  color: var(--json-other);
-}
-</style>

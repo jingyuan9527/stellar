@@ -35,25 +35,25 @@ export const routes: RouteRecordRaw[] = [
         path: 'home',
         name: 'Home',
         component: () => import('@/views/home/index.vue'),
-        meta: { title: '首页', icon: 'home', order: 0, requiresAuth: false },
+        meta: { title: '首页', icon: 'home', order: 0, requiresAuth: false, navGroup: '总览', navTitle: '首页', navOrder: 0 },
       },
       {
         path: 'about',
         name: 'About',
         component: () => import('@/views/about/index.vue'),
-        meta: { title: '关于我', icon: 'about', order: 100, requiresAuth: false },
+        meta: { title: '关于我', icon: 'about', order: 100, requiresAuth: false, navGroup: '总览', navTitle: '关于我', navOrder: 2 },
       },
       {
         path: 'dashboard',
         name: 'Dashboard',
         component: () => import('@/views/dashboard/index.vue'),
-        meta: { title: '仪表盘', icon: 'grid', order: 1, affix: true },
+        meta: { title: '仪表盘', icon: 'dashboard', order: 1, affix: true, navGroup: '总览', navTitle: '工作台', navOrder: 1 },
       },
       {
         path: 'ai',
         name: 'AI',
         redirect: '/ai/chat',
-        meta: { title: 'AI创作', icon: 'sparkles', order: 3 },
+        meta: { title: 'AI创作', icon: 'create', order: 3, navGroup: '创作', navTitle: 'AI 创作', navOrder: 1 },
         children: [
           {
             path: '/ai/chat',
@@ -89,49 +89,49 @@ export const routes: RouteRecordRaw[] = [
             path: '/ai/template',
             name: 'AiTemplate',
             component: () => import('@/views/ai/template/index.vue'),
-            meta: { title: '模板管理', icon: 'palette', order: 6, group: '管理' },
+            meta: { title: '模板管理', icon: 'palette', order: 6, group: '管理', navGroup: '系统', navParent: 'AI 管理', navOrder: 1 },
           },
           {
             path: '/ai/sessions',
             name: 'AiSessions',
             component: () => import('@/views/ai/sessions/index.vue'),
-            meta: { title: '会话管理', icon: 'timer', order: 7, group: '管理', requiresAdmin: true },
+            meta: { title: '会话管理', icon: 'timer', order: 7, group: '管理', requiresAdmin: true, navGroup: '系统', navParent: 'AI 管理', navOrder: 2 },
           },
           {
             path: '/ai/memory',
             name: 'AiMemory',
             component: () => import('@/views/ai/memory/index.vue'),
-            meta: { title: '长期记忆', icon: 'bulb', order: 8, group: '管理', requiresAdmin: true },
+            meta: { title: '长期记忆', icon: 'bulb', order: 8, group: '管理', requiresAdmin: true, navGroup: '知识', navParent: '知识图谱', navOrder: 2 },
           },
           {
             path: '/ai/knowledge',
             name: 'AiKnowledge',
             component: () => import('@/views/ai/knowledge/index.vue'),
-            meta: { title: '知识库', icon: 'book', order: 9, group: '管理', requiresAdmin: true },
+            meta: { title: '知识库', icon: 'book', order: 9, group: '管理', requiresAdmin: true, navGroup: '知识', navParent: '知识图谱', navOrder: 1 },
           },
           {
             path: '/ai/persona',
             name: 'AiPersona',
             component: () => import('@/views/ai/persona/index.vue'),
-            meta: { title: '人设管理', icon: 'persona', order: 10, group: '管理', requiresAdmin: true },
+            meta: { title: '人设管理', icon: 'persona', order: 10, group: '管理', requiresAdmin: true, navGroup: '系统', navParent: 'AI 管理', navOrder: 4 },
           },
           {
             path: '/ai/rag-eval',
             name: 'AiRagEval',
             component: () => import('@/views/ai/rag-eval/index.vue'),
-            meta: { title: 'RAG 评估', icon: 'trophy', order: 11, group: '管理', requiresAdmin: true },
+            meta: { title: 'RAG 评估', icon: 'trophy', order: 11, group: '管理', requiresAdmin: true, navGroup: '知识', navParent: '知识图谱', navOrder: 3 },
           },
           {
             path: '/ai/config',
             name: 'AiConfig',
             component: () => import('@/views/ai/config/index.vue'),
-            meta: { title: '模型配置', icon: 'sparkles', order: 12, group: '管理', requiresAdmin: true },
+            meta: { title: '模型配置', icon: 'sparkles', order: 12, group: '管理', requiresAdmin: true, navGroup: '系统', navParent: 'AI 管理', navOrder: 5 },
           },
           {
             path: '/ai/vector',
             name: 'AiVectorStore',
             component: () => import('@/views/ai/vector/index.vue'),
-            meta: { title: '向量库', icon: 'server', order: 13, group: '管理', requiresAdmin: true },
+            meta: { title: '向量库', icon: 'server', order: 13, group: '管理', requiresAdmin: true, navGroup: '系统', navParent: 'AI 管理', navOrder: 6 },
           },
         ],
       },
@@ -139,19 +139,19 @@ export const routes: RouteRecordRaw[] = [
         path: 'weekly',
         name: 'Weekly',
         component: () => import('@/views/weekly/index.vue'),
-        meta: { title: '周报', icon: 'calendar', order: 4, description: '工作速记，每周五自动总结周报' },
+        meta: { title: '周报', icon: 'calendar', order: 4, description: '工作速记，每周五自动总结周报', navGroup: '知识', navParent: '笔记与收集', navOrder: 3 },
       },
       {
         path: 'tools',
         name: 'Tools',
         redirect: '/tools/cover',
-        meta: { title: '实用工具', icon: 'build', order: 5 },
+        meta: { title: '实用工具', icon: 'tools', order: 5, navGroup: '工具', navTitle: '效率工具', navOrder: 1 },
         children: [
           {
             path: 'cover',
             name: 'ToolsCover',
             component: () => import('@/views/tools/cover/index.vue'),
-            meta: { title: '封面工具', icon: 'image', order: 1, description: '在线封面设计与草稿' },
+            meta: { title: '封面工具', icon: 'image', order: 1, description: '在线封面设计与草稿', navGroup: '创作', navTitle: '封面工具', navOrder: 2 },
           },
           {
             path: 'json',
@@ -165,7 +165,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'game',
         name: 'Game',
         redirect: '/game/math',
-        meta: { title: '游戏', icon: 'game', order: 6 },
+        meta: { title: '游戏', icon: 'game', order: 6, navGroup: '工具', navParent: '效率工具', navOrder: 3 },
         children: [
           {
             path: 'math',
@@ -197,7 +197,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'shop',
         name: 'Shop',
         redirect: '/shop/products',
-        meta: { title: '虚拟商品', icon: 'cart', order: 8 },
+        meta: { title: '虚拟商品', icon: 'shop', order: 8, navGroup: '工具', navTitle: '商品与兑换', navOrder: 2 },
         children: [
           {
             path: 'products',
@@ -229,19 +229,19 @@ export const routes: RouteRecordRaw[] = [
         path: 'memos',
         name: 'Memos',
         component: () => import('@/views/memos/index.vue'),
-        meta: { title: 'Memos', icon: 'sync', order: 7, requiresAdmin: true },
+        meta: { title: 'Memos', icon: 'sync', order: 7, requiresAdmin: true, navGroup: '知识', navParent: '笔记与收集', navOrder: 2, navTitle: 'Memos 同步' },
       },
       {
         path: 'inbox',
         name: 'Inbox',
         component: () => import('@/views/inbox/index.vue'),
-        meta: { title: '收集箱', icon: 'inbox', order: 7.5, requiresAdmin: true, description: '随手丢入链接或文字，AI 整理成笔记推送 Memos' },
+        meta: { title: '收集箱', icon: 'inbox', order: 7.5, requiresAdmin: true, description: '随手丢入链接或文字，AI 整理成笔记推送 Memos', navGroup: '知识', navParent: '笔记与收集', navOrder: 1 },
       },
       {
         path: 'bookmarks',
         name: 'Bookmarks',
         redirect: '/bookmarks/manage',
-        meta: { title: '书签', icon: 'bookmark', order: 9 },
+        meta: { title: '书签', icon: 'bookmark', order: 9, navGroup: '知识', navTitle: '书签', navOrder: 3 },
         children: [
           {
             path: 'manage',
@@ -261,7 +261,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'system',
         name: 'System',
         redirect: '/system/user-profile',
-        meta: { title: '系统管理', icon: 'settings', order: 99 },
+        meta: { title: '系统管理', icon: 'system', order: 99, navGroup: '系统', navTitle: '管理中心', navOrder: 1 },
         children: [
           {
             path: 'user-profile',

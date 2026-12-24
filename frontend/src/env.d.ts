@@ -16,10 +16,7 @@ declare module '*.vue' {
 
 declare global {
   interface Window {
-    $message: import('naive-ui').MessageApiInjection
-    $dialog: import('naive-ui').DialogApiInjection
-    $notification: import('naive-ui').NotificationApiInjection
-    $loadingBar: import('naive-ui').LoadingBarApiInjection
+    $message: import('@/utils/feedback').FeedbackApi
   }
 }
 

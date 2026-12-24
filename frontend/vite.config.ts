@@ -1,21 +1,17 @@
 import { defineConfig } from 'vite'
 import vue from '@vitejs/plugin-vue'
-import UnoCSS from 'unocss/vite'
 import AutoImport from 'unplugin-auto-import/vite'
 import Components from 'unplugin-vue-components/vite'
-import { NaiveUiResolver } from 'unplugin-vue-components/resolvers'
 import { fileURLToPath, URL } from 'node:url'
 
 export default defineConfig({
   plugins: [
     vue(),
-    UnoCSS(),
     AutoImport({
       imports: ['vue', 'vue-router', 'pinia'],
       dts: 'src/types/auto-imports.d.ts',
     }),
     Components({
-      resolvers: [NaiveUiResolver()],
       dts: 'src/types/components.d.ts',
     }),
   ],
@@ -27,10 +23,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        // 大依赖独立分包：echarts 仅图表页加载，naive-ui 版本内迭代不使业务 chunk 全量失效
+        // 图表库只在有图表的路由按需加载。
         manualChunks: {
           echarts: ['echarts'],
-          'naive-ui': ['naive-ui'],
         },
       },
     },

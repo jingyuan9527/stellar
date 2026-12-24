@@ -1,23 +1,59 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
-import {
-  NCard, NFormItem, NInput, NButton, NUpload, NImage, NSpace,
-  NDataTable, NModal, NPopconfirm, NIcon, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns, UploadCustomRequestOptions, FormInst, FormRules } from 'naive-ui'
-import { getProfile, updateProfile, getProfileProjects, createProfileProject, updateProfileProject, deleteProfileProject } from '@/api/profile'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Table from '@/components/ui/table/Table.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
 import { uploadFile } from '@/api/file'
+import {
+  createProfileProject,
+  deleteProfileProject,
+  getProfile,
+  getProfileProjects,
+  updateProfile,
+  updateProfileProject,
+} from '@/api/profile'
 import type { Profile, ProfileProject } from '@/types/api'
 import { iconMap } from '@/utils/icons'
 import { sanitizeHtml } from '@/utils/sanitize'
 
 const router = useRouter()
-const message = useMessage()
 const saving = ref(false)
 const form = ref<Partial<Profile>>({})
 
-/** 新标签打开公开 about 预览，闭环编辑与展示 */
+function textField(key: 'nickname' | 'title' | 'location' | 'skills' | 'bio' | 'about' | 'links') {
+  return computed({
+    get: () => form.value[key] ?? '',
+    set: (value: string) => {
+      form.value = { ...form.value, [key]: value }
+    },
+  })
+}
+
+const nickname = textField('nickname')
+const title = textField('title')
+const location = textField('location')
+const skills = textField('skills')
+const bio = textField('bio')
+const about = textField('about')
+const links = textField('links')
+const notice = ref<{ text: string; tone: 'neutral' | 'error' } | null>(null)
+let noticeTimer: number | null = null
+
+function showNotice(text: string, tone: 'neutral' | 'error' = 'neutral') {
+  notice.value = { text, tone }
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = null
+    noticeTimer = null
+  }, 2800)
+}
+
 function openAboutPreview() {
   const url = router.resolve('/about').href
   window.open(url, '_blank')
@@ -25,14 +61,14 @@ function openAboutPreview() {
 
 const aboutPreview = computed(() => Boolean(form.value.about))
 
-// 预览与公开页同走 sanitize，保证「所见即所渲染」且无 XSS
+// 预览与公开页同走 sanitize，保证所见即所渲染且无 XSS。
 const safeAboutPreview = computed(() => (form.value.about ? sanitizeHtml(form.value.about) : ''))
 
 async function load() {
   try {
     form.value = await getProfile()
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责展示错误。
   }
 }
 
@@ -40,31 +76,34 @@ async function handleSave() {
   saving.value = true
   try {
     await updateProfile(form.value)
-    message.success('已保存')
+    showNotice('已保存')
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责展示错误。
   } finally {
     saving.value = false
   }
 }
 
-async function customUpload({ file, onFinish, onError }: UploadCustomRequestOptions) {
-  const f = file.file as File
-  if (!f) {
-    onError()
-    return
-  }
+const avatarInput = ref<HTMLInputElement | null>(null)
+const avatarUploading = ref(false)
+
+async function onAvatarSelected(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  avatarUploading.value = true
   try {
-    // 头像在落地页对游客展示，需标记公开
-    form.value.avatar = await uploadFile(f, true, 'profile-avatar')
-    message.success('头像上传成功')
-    onFinish()
+    // 头像在落地页对游客展示，必须保持公开标记。
+    form.value.avatar = await uploadFile(file, true, 'profile-avatar')
+    showNotice('头像上传成功')
   } catch {
-    onError()
+    // 请求拦截器负责展示错误。
+  } finally {
+    avatarUploading.value = false
   }
 }
 
-// ============== 项目展示管理 ==============
 const projects = ref<ProfileProject[]>([])
 const projectLoading = ref(false)
 const projectError = ref(false)
@@ -75,81 +114,46 @@ async function loadProjects() {
     projects.value = await getProfileProjects()
     projectError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
     projectError.value = true
   } finally {
     projectLoading.value = false
   }
 }
 
-const projectColumns: DataTableColumns<ProfileProject> = [
-  { title: '项目名', key: 'name', width: 160, ellipsis: { tooltip: true } },
-  {
-    title: '线上地址', key: 'siteUrl', width: 220, ellipsis: { tooltip: true },
-    render: (row) => row.siteUrl
-      ? h(NButton, { text: true, tag: 'a', href: row.siteUrl, target: '_blank', type: 'primary' },
-          { default: () => row.siteUrl })
-      : h('span', { style: 'color:var(--c-text-3)' }, '-'),
-  },
-  {
-    title: '源码地址', key: 'sourceUrl', width: 220, ellipsis: { tooltip: true },
-    render: (row) => row.sourceUrl
-      ? h(NButton, { text: true, tag: 'a', href: row.sourceUrl, target: '_blank', type: 'primary' },
-          { default: () => row.sourceUrl })
-      : h('span', { style: 'color:var(--c-text-3)' }, '-'),
-  },
-  { title: '简介', key: 'description', ellipsis: { tooltip: true }, render: (row) => row.description || '-' },
-  {
-    title: '操作', key: 'actions', width: 120, fixed: 'right',
-    render: (row) => h(NSpace, { size: 0 },
-      {
-        default: () => [
-          h(NButton, { size: 'small', text: true, onClick: () => openEditProject(row) },
-            { default: () => '编辑' }),
-          h(NPopconfirm, { onPositiveClick: () => handleDeleteProject(row.id) },
-            {
-              trigger: () => h(NButton, { size: 'small', text: true, type: 'error' },
-                { icon: () => h(NIcon, null, { default: () => h(iconMap.trash) }), default: () => '删除' }),
-              default: () => `确认删除「${row.name}」？`,
-            }),
-        ],
-      }),
-  },
-]
-
 const showProjectModal = ref(false)
-const projectFormRef = ref<FormInst | null>(null)
-const projectFormRules: FormRules = {
-  name: [{ required: true, whitespace: true, message: '请输入项目名', trigger: ['blur', 'input'] }],
-}
 const projectSaving = ref(false)
-const projectForm = reactive<{ id: number | null; name: string; siteUrl: string; sourceUrl: string; description: string }>({
-  id: null, name: '', siteUrl: '', sourceUrl: '', description: '',
+const projectForm = reactive({
+  id: null as number | null,
+  name: '',
+  siteUrl: '',
+  sourceUrl: '',
+  description: '',
 })
+const projectNameError = ref('')
 const isEditProject = computed(() => projectForm.id !== null)
 
 function openCreateProject() {
-  projectForm.id = null
-  projectForm.name = ''
-  projectForm.siteUrl = ''
-  projectForm.sourceUrl = ''
-  projectForm.description = ''
+  Object.assign(projectForm, { id: null, name: '', siteUrl: '', sourceUrl: '', description: '' })
+  projectNameError.value = ''
   showProjectModal.value = true
 }
 
 function openEditProject(row: ProfileProject) {
-  projectForm.id = row.id
-  projectForm.name = row.name
-  projectForm.siteUrl = row.siteUrl || ''
-  projectForm.sourceUrl = row.sourceUrl || ''
-  projectForm.description = row.description || ''
+  Object.assign(projectForm, {
+    id: row.id,
+    name: row.name,
+    siteUrl: row.siteUrl || '',
+    sourceUrl: row.sourceUrl || '',
+    description: row.description || '',
+  })
+  projectNameError.value = ''
   showProjectModal.value = true
 }
 
 async function handleSaveProject() {
-  try {
-    await projectFormRef.value?.validate()
-  } catch {
+  projectNameError.value = ''
+  if (!projectForm.name.trim()) {
+    projectNameError.value = '请输入项目名'
     return
   }
   projectSaving.value = true
@@ -163,229 +167,208 @@ async function handleSaveProject() {
   try {
     if (isEditProject.value) {
       await updateProfileProject(payload)
-      message.success('已更新')
+      showNotice('已更新')
     } else {
       await createProfileProject(payload)
-      message.success('已新增')
+      showNotice('已新增')
     }
     showProjectModal.value = false
-    loadProjects()
+    await loadProjects()
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责展示错误。
   } finally {
     projectSaving.value = false
   }
 }
 
-async function handleDeleteProject(id: number) {
+const deleteTarget = ref<ProfileProject | null>(null)
+const deleting = ref(false)
+
+async function handleDeleteProject() {
+  if (!deleteTarget.value) return
+  deleting.value = true
   try {
-    await deleteProfileProject(id)
-    message.success('删除成功')
-    loadProjects()
+    await deleteProfileProject(deleteTarget.value.id)
+    showNotice('删除成功')
+    deleteTarget.value = null
+    await loadProjects()
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责展示错误。
+  } finally {
+    deleting.value = false
   }
 }
 
 onMounted(() => {
-  load()
-  loadProjects()
+  void load()
+  void loadProjects()
+})
+onBeforeUnmount(() => {
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 </script>
 
 <template>
-  <div class="profile-admin-page">
-    <NCard title="个人主页" :bordered="false">
-      <div class="card-toolbar">
-        <span class="card-tip">编辑内容，实时预览下方项目区与公开页</span>
-        <NButton secondary size="small" @click="openAboutPreview">
-          <template #icon><NIcon><component :is="iconMap.open" /></NIcon></template>
-          查看公开主页
-        </NButton>
+  <div class="flex min-w-0 flex-col gap-5">
+    <header class="flex flex-wrap items-end justify-between gap-3">
+      <div>
+        <h1 class="m-0 text-2xl font-semibold text-foreground">个人主页</h1>
+        <p class="mb-0 mt-1 text-sm text-muted-foreground">维护公开资料展示与项目履历。</p>
       </div>
-      <div class="profile-form">
-        <NFormItem label="昵称">
-          <NInput v-model:value="form.nickname" placeholder="展示昵称" />
-        </NFormItem>
-        <NFormItem label="头衔">
-          <NInput v-model:value="form.title" placeholder="如：全栈开发 / 运维" />
-        </NFormItem>
-        <NFormItem label="所在地">
-          <NInput v-model:value="form.location" placeholder="如：杭州" />
-        </NFormItem>
-        <NFormItem label="技能标签">
-          <NInput v-model:value="form.skills" placeholder="逗号分隔，如 Java,Vue,运维" />
-        </NFormItem>
-        <NFormItem label="头像" class="span-2">
-          <NSpace align="center" :size="12">
-            <NUpload :custom-request="customUpload" :show-file-list="false" accept="image/*">
-              <NButton>上传头像</NButton>
-            </NUpload>
-            <NImage
-              v-if="form.avatar"
-              :src="form.avatar"
-              width="80"
-              height="80"
-              object-fit="cover"
-              round
-            />
-          </NSpace>
-        </NFormItem>
-        <NFormItem label="一句话简介" class="span-all">
-          <NInput v-model:value="form.bio" type="textarea" :autosize="{ minRows: 2 }" placeholder="首页 / about 的 hero 简介一句话" />
-        </NFormItem>
-        <NFormItem label="关于我（富文本 HTML）" class="span-all">
-          <div class="about-editor">
-            <NInput
-              v-model:value="form.about"
-              type="textarea"
-              :autosize="{ minRows: 6, maxRows: 20 }"
-              placeholder="支持 HTML 标签，如 &lt;p&gt;段落&lt;/p&gt;、&lt;h3&gt;小标题&lt;/h3&gt;、&lt;ul&gt;&lt;li&gt;列表&lt;/li&gt;&lt;/ul&gt;；前端 v-html 渲染"
-            />
-            <div v-if="aboutPreview" class="about-preview">
-              <div class="about-preview-label">预览</div>
-              <div class="about-preview-body" v-html="safeAboutPreview"></div>
-            </div>
+      <Button variant="outline" size="sm" @click="openAboutPreview">
+        <component :is="iconMap.open" class="size-4" />
+        查看公开主页
+      </Button>
+    </header>
+
+    <div v-if="notice" role="status" class="rounded-md border border-solid px-3 py-2 text-sm" :class="notice.tone === 'error' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'">
+      {{ notice.text }}
+    </div>
+
+    <section class="rounded-lg border border-solid border-border bg-card p-5 shadow-ui">
+      <div class="mb-5">
+        <h2 class="m-0 text-base font-semibold text-foreground">公开资料</h2>
+        <p class="mb-0 mt-1 text-sm text-muted-foreground">编辑下方内容后保存，公开页将使用最新资料。</p>
+      </div>
+      <div class="grid gap-x-4 gap-y-4 md:grid-cols-2 xl:grid-cols-3">
+        <label class="grid gap-1.5 text-sm font-medium">
+          昵称
+          <Input v-model="nickname" placeholder="展示昵称" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          头衔
+          <Input v-model="title" placeholder="如：全栈开发 / 运维" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          所在地
+          <Input v-model="location" placeholder="如：杭州" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium md:col-span-2">
+          技能标签
+          <Input v-model="skills" placeholder="逗号分隔，如 Java,Vue,运维" />
+        </label>
+        <div class="grid gap-1.5 md:col-span-2 xl:col-span-3">
+          <span class="text-sm font-medium">头像</span>
+          <div class="flex flex-wrap items-center gap-3">
+            <input ref="avatarInput" class="hidden" type="file" accept="image/*" @change="onAvatarSelected" />
+            <Button variant="outline" :disabled="avatarUploading" @click="avatarInput?.click()">{{ avatarUploading ? '上传中...' : '上传头像' }}</Button>
+            <img v-if="form.avatar" :src="form.avatar" alt="当前头像" class="size-16 rounded-full border border-solid border-border object-cover" />
           </div>
-        </NFormItem>
-        <NFormItem label="外链 JSON" class="span-all">
-          <NInput
-            v-model:value="form.links"
-            type="textarea"
-            :autosize="{ minRows: 3 }"
-            placeholder='如 {"github":"https://github.com/xxx","email":"x@x.com","site":"https://xxx.com"}'
-          />
-        </NFormItem>
-        <div class="form-actions">
-          <NButton type="primary" :loading="saving" @click="handleSave">保存</NButton>
         </div>
+        <label class="grid gap-1.5 text-sm font-medium md:col-span-2 xl:col-span-3">
+          一句话简介
+          <Textarea v-model="bio" class="min-h-20" placeholder="首页和关于页使用的简介" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium md:col-span-2 xl:col-span-3">
+          关于我（富文本 HTML）
+          <Textarea v-model="about" class="min-h-36 font-mono text-xs" placeholder="支持 HTML 标签，例如 &lt;p&gt;段落&lt;/p&gt;、&lt;h3&gt;小标题&lt;/h3&gt;。" />
+        </label>
+        <div v-if="aboutPreview" class="md:col-span-2 xl:col-span-3">
+          <p class="mb-2 mt-0 text-xs text-muted-foreground">渲染预览</p>
+          <div class="about-preview-body rounded-md border border-solid border-border bg-background p-4 text-sm leading-7 text-foreground" v-html="safeAboutPreview" />
+        </div>
+        <label class="grid gap-1.5 text-sm font-medium md:col-span-2 xl:col-span-3">
+          外链 JSON
+          <Textarea v-model="links" class="min-h-24 font-mono text-xs" placeholder='如 {"github":"https://github.com/xxx","email":"x@x.com","site":"https://xxx.com"}' />
+        </label>
       </div>
-    </NCard>
+      <div class="mt-5 flex justify-end">
+        <Button :disabled="saving" @click="handleSave">{{ saving ? '保存中...' : '保存' }}</Button>
+      </div>
+    </section>
 
-    <NCard title="项目展示" :bordered="false">
-      <template #header-extra>
-        <NButton size="small" type="primary" @click="openCreateProject">新增项目</NButton>
+    <section class="overflow-hidden rounded-lg border border-solid border-border bg-card shadow-ui">
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-solid border-border px-5 py-4">
+        <div>
+          <h2 class="m-0 text-base font-semibold text-foreground">项目展示</h2>
+          <p class="mb-0 mt-1 text-sm text-muted-foreground">管理公开页中的作品与链接。</p>
+        </div>
+        <Button size="sm" @click="openCreateProject"><component :is="iconMap.add" class="size-4" />新增项目</Button>
+      </div>
+      <ErrorState v-if="projectError" class="m-4" @retry="loadProjects" />
+      <div v-else-if="projectLoading" class="space-y-2 p-4" aria-label="正在加载项目">
+        <Skeleton v-for="index in 4" :key="index" class="h-10 w-full" />
+      </div>
+      <Empty v-else-if="!projects.length" class="m-4" title="暂无项目" description="点击右上角新增项目展示作品。" />
+      <template v-else>
+        <div class="hidden overflow-x-auto md:block">
+          <Table>
+            <thead>
+              <tr class="border-b border-solid border-border text-xs text-muted-foreground">
+                <th class="px-4 py-3 font-medium">项目名</th>
+                <th class="px-4 py-3 font-medium">线上地址</th>
+                <th class="px-4 py-3 font-medium">源码地址</th>
+                <th class="px-4 py-3 font-medium">简介</th>
+                <th class="px-4 py-3 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="project in projects" :key="project.id" class="border-b border-solid border-border last:border-0">
+                <td class="px-4 py-3 font-medium text-foreground">{{ project.name }}</td>
+                <td class="max-w-52 truncate px-4 py-3"><a v-if="project.siteUrl" :href="project.siteUrl" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ project.siteUrl }}</a><span v-else class="text-muted-foreground">-</span></td>
+                <td class="max-w-52 truncate px-4 py-3"><a v-if="project.sourceUrl" :href="project.sourceUrl" target="_blank" rel="noopener noreferrer" class="text-primary hover:underline">{{ project.sourceUrl }}</a><span v-else class="text-muted-foreground">-</span></td>
+                <td class="max-w-64 truncate px-4 py-3 text-muted-foreground">{{ project.description || '-' }}</td>
+                <td class="px-4 py-3">
+                  <div class="flex justify-end gap-1">
+                    <Button variant="ghost" size="sm" @click="openEditProject(project)">编辑</Button>
+                    <Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" @click="deleteTarget = project"><component :is="iconMap.trash" class="size-4" />删除</Button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </Table>
+        </div>
+        <ul class="m-0 list-none divide-y divide-border p-0 md:hidden">
+          <li v-for="project in projects" :key="project.id" class="flex flex-col gap-3 p-4">
+            <div>
+              <p class="m-0 font-medium text-foreground">{{ project.name }}</p>
+              <p class="mb-0 mt-1 text-sm text-muted-foreground">{{ project.description || '暂无简介' }}</p>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              <Button variant="outline" size="sm" @click="openEditProject(project)">编辑</Button>
+              <Button variant="outline" size="sm" class="text-destructive" @click="deleteTarget = project">删除</Button>
+            </div>
+          </li>
+        </ul>
       </template>
-      <StateError v-if="projectError" @retry="loadProjects" />
-      <NDataTable
-        v-else
-        :columns="projectColumns"
-        :data="projects"
-        :loading="projectLoading"
-        :row-key="(row: ProfileProject) => row.id"
-        :scroll-x="760"
-        size="small"
-      >
-        <template #empty>
-          <BrandEmpty size="small" title="暂无项目" description="点击右上角「新增项目」展示你的作品" show-action action-text="新增项目" @action="openCreateProject" />
-        </template>
-      </NDataTable>
-    </NCard>
+    </section>
 
-    <NModal v-model:show="showProjectModal" preset="card" :title="isEditProject ? '编辑项目' : '新增项目'" style="width: var(--modal-md); max-width: 90vw">
-      <NForm ref="projectFormRef" :model="projectForm" :rules="projectFormRules" label-placement="left" label-width="80">
-        <NFormItem label="项目名" path="name">
-          <NInput v-model:value="projectForm.name" placeholder="如：数学游戏" :maxlength="100" />
-        </NFormItem>
-        <NFormItem label="线上地址" path="siteUrl">
-          <NInput v-model:value="projectForm.siteUrl" placeholder="https://example.com" :maxlength="500" />
-        </NFormItem>
-        <NFormItem label="源码地址" path="sourceUrl">
-          <NInput v-model:value="projectForm.sourceUrl" placeholder="https://github.com/xxx/xxx" :maxlength="500" />
-        </NFormItem>
-        <NFormItem label="简介" path="description">
-          <NInput
-            v-model:value="projectForm.description"
-            type="textarea"
-            :autosize="{ minRows: 2, maxRows: 5 }"
-            placeholder="1-2 句项目简介"
-            :maxlength="500"
-          />
-        </NFormItem>
-      </NForm>
+    <Dialog v-model:open="showProjectModal" :title="isEditProject ? '编辑项目' : '新增项目'" description="展示项目名称、地址与简短说明。">
+      <form class="grid gap-5" novalidate @submit.prevent="handleSaveProject">
+        <label class="grid gap-1.5 text-sm font-medium">
+          项目名
+          <Input v-model="projectForm.name" placeholder="如：数学游戏" maxlength="100" />
+          <span v-if="projectNameError" class="text-xs font-normal text-destructive">{{ projectNameError }}</span>
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          线上地址
+          <Input v-model="projectForm.siteUrl" placeholder="https://example.com" maxlength="500" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          源码地址
+          <Input v-model="projectForm.sourceUrl" placeholder="https://github.com/xxx/xxx" maxlength="500" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          简介
+          <Textarea v-model="projectForm.description" class="min-h-20" maxlength="500" placeholder="1-2 句项目简介" />
+        </label>
+        <div class="flex justify-end gap-2 pt-1">
+          <Button variant="outline" :disabled="projectSaving" @click="showProjectModal = false">取消</Button>
+          <Button type="submit" :disabled="projectSaving">{{ projectSaving ? '保存中...' : '保存' }}</Button>
+        </div>
+      </form>
+    </Dialog>
+
+    <Dialog :open="Boolean(deleteTarget)" title="删除项目" :description="deleteTarget ? `确认删除「${deleteTarget.name}」？` : ''" @update:open="(value) => { if (!value && !deleting) deleteTarget = null }">
       <template #footer>
-        <NSpace justify="end">
-          <NButton @click="showProjectModal = false">取消</NButton>
-          <NButton type="primary" :loading="projectSaving" @click="handleSaveProject">保存</NButton>
-        </NSpace>
+        <Button variant="outline" :disabled="deleting" @click="deleteTarget = null">取消</Button>
+        <Button variant="destructive" :disabled="deleting" @click="handleDeleteProject">{{ deleting ? '删除中...' : '删除' }}</Button>
       </template>
-    </NModal>
+    </Dialog>
   </div>
 </template>
 
 <style scoped>
-.profile-admin-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.card-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 16px;
-}
-
-.card-tip {
-  font-size: var(--fs-sm);
-  color: var(--c-text-3);
-}
-
-/* 表单网格：短字段并排（桌面 3 列），长文本域整行 */
-.profile-form {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  column-gap: 16px;
-}
-
-.profile-form .span-2 {
-  grid-column: span 2;
-}
-
-.profile-form .span-all {
-  grid-column: 1 / -1;
-}
-
-.form-actions {
-  grid-column: 1 / -1;
-}
-
-@media (max-width: 768px) {
-  .profile-form {
-    grid-template-columns: 1fr;
-  }
-
-  .profile-form .span-2 {
-    grid-column: auto;
-  }
-}
-
-.about-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-}
-
-.about-preview {
-  border: 1px solid var(--c-border);
-  border-radius: 6px;
-  padding: 12px 16px;
-}
-
-.about-preview-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  margin-bottom: 8px;
-}
-
-.about-preview-body {
-  line-height: 1.8;
-  font-size: var(--fs-md);
-}
-
 .about-preview-body :deep(p) {
   margin: 0 0 12px;
 }

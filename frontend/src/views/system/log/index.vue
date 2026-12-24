@@ -1,23 +1,25 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
-import {
-  NCard, NForm, NFormItem, NInput, NSelect, NDatePicker, NButton, NSpace,
-  NDataTable, NTag, NDrawer, NDrawerContent, NDescriptions, NDescriptionsItem,
-  NIcon, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns, SelectOption } from 'naive-ui'
-import { getLogPage, getLogDetail, exportLogs } from '@/api/log'
-import type { SysLog, SysLogQuery } from '@/types/api'
-import { iconMap } from '@/utils/icons'
-import { formatTime } from '@/utils/format'
+import { computed, onMounted, reactive, ref } from 'vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import Select from '@/components/ui/select/Select.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Table from '@/components/ui/table/Table.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
+import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
+import { getLogDetail, getLogPage, exportLogs } from '@/api/log'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { usePagedTable } from '@/composables/usePagedTable'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
+import type { SysLog, SysLogQuery } from '@/types/api'
+import { formatTime } from '@/utils/format'
+import { iconMap } from '@/utils/icons'
 
-const message = useMessage()
 const isMobile = useIsMobile()
-const drawerWidth = computed(() => (isMobile.value ? '100%' : 520))
-
 const query = reactive<SysLogQuery>({
   module: '',
   operator: '',
@@ -29,82 +31,82 @@ const query = reactive<SysLogQuery>({
 })
 
 const timeRange = ref<[number, number] | null>(null)
-
+const startInput = ref('')
+const endInput = ref('')
 const loading = ref(false)
 const loadError = ref(false)
 const tableData = ref<SysLog[]>([])
 const total = ref(0)
+const exporting = ref(false)
 
-const statusOptions: SelectOption[] = [
-  { label: '全部', value: -1 },
-  { label: '成功', value: 1 },
-  { label: '失败', value: 0 },
+const statusOptions = [
+  { label: '全部状态', value: '-1' },
+  { label: '成功', value: '1' },
+  { label: '失败', value: '0' },
 ]
+
+const statusValue = computed({
+  get: () => String(query.status ?? -1),
+  set: (value: string | undefined) => {
+    query.status = value === undefined ? -1 : Number(value)
+  },
+})
 
 const opTypeText: Record<string, string> = {
-  LOGIN: '登录', LOGOUT: '登出', INSERT: '新增', UPDATE: '修改',
-  DELETE: '删除', QUERY: '查询', EXPORT: '导出', OTHER: '其他',
+  LOGIN: '登录',
+  LOGOUT: '登出',
+  INSERT: '新增',
+  UPDATE: '修改',
+  DELETE: '删除',
+  QUERY: '查询',
+  EXPORT: '导出',
+  OTHER: '其他',
 }
 
-const opTypeColor: Record<string, string> = {
-  LOGIN: 'success', LOGOUT: 'warning', INSERT: 'success', UPDATE: 'info',
-  DELETE: 'error', QUERY: 'default', EXPORT: 'info', OTHER: 'default',
+const opTypeVariant: Record<string, 'default' | 'secondary' | 'outline' | 'success' | 'warning' | 'destructive'> = {
+  LOGIN: 'success',
+  LOGOUT: 'warning',
+  INSERT: 'success',
+  UPDATE: 'secondary',
+  DELETE: 'destructive',
+  QUERY: 'outline',
+  EXPORT: 'secondary',
+  OTHER: 'outline',
 }
 
+function syncTimeRangeToQuery() {
+  if (timeRange.value) {
+    query.startTime = new Date(timeRange.value[0]).toISOString()
+    query.endTime = new Date(timeRange.value[1]).toISOString()
+  } else {
+    query.startTime = null
+    query.endTime = null
+  }
+}
 
+function onTimeChange() {
+  const start = startInput.value ? new Date(startInput.value).getTime() : Number.NaN
+  const end = endInput.value ? new Date(endInput.value).getTime() : Number.NaN
+  timeRange.value = Number.isFinite(start) && Number.isFinite(end) ? [start, end] : null
+  syncTimeRangeToQuery()
+}
 
-const allColumns: DataTableColumns<SysLog> = [
-  { title: 'ID', key: 'id', width: 70 },
-  { title: '模块', key: 'module', width: 120 },
-  {
-    title: '操作类型', key: 'operationType', width: 90,
-    render: (row) => h(NTag, { type: (opTypeColor[row.operationType] || 'default') as never, size: 'small' },
-      { default: () => opTypeText[row.operationType] || row.operationType }),
-  },
-  { title: '操作人', key: 'operator', width: 110 },
-  { title: '请求方法', key: 'requestMethod', width: 90 },
-  { title: '请求URL', key: 'requestUrl', ellipsis: { tooltip: true }, width: 200 },
-  {
-    title: '状态', key: 'status', width: 80,
-    render: (row) => h(NTag, { type: row.status === 1 ? 'success' : 'error', size: 'small' },
-      { default: () => (row.status === 1 ? '成功' : '失败') }),
-  },
-  { title: 'IP', key: 'ip', width: 130 },
-  { title: '耗时(ms)', key: 'duration', width: 90 },
-  { title: '操作时间', key: 'createTime', width: 170, render: (row) => formatTime(row.createTime) },
-  {
-    title: '操作', key: 'actions', width: 80, fixed: 'right',
-    render: (row) => h(NButton, { size: 'small', text: true, onClick: () => viewDetail(row.id) },
-      { icon: () => h(NIcon, null, { default: () => h(iconMap.eye) }), default: () => '详情' }),
-  },
-]
-
-const columns = useResponsiveColumns(allColumns, new Set(['id', 'requestMethod', 'ip', 'duration']), isMobile)
-
-const pagination = usePagedTable(loadData, { query })
-
-/** -1 为「全部」哨兵值，提交时转回 null */
 function buildQuery(): SysLogQuery {
   return { ...query, status: query.status === -1 ? null : query.status }
 }
 
+const pagination = usePagedTable(loadData, { query })
+
 async function loadData() {
   loading.value = true
   try {
-    if (timeRange.value) {
-      query.startTime = new Date(timeRange.value[0]).toISOString()
-      query.endTime = new Date(timeRange.value[1]).toISOString()
-    } else {
-      query.startTime = null
-      query.endTime = null
-    }
+    syncTimeRangeToQuery()
     const res = await getLogPage(buildQuery())
     tableData.value = res.records
     total.value = res.total
     pagination.itemCount = res.total
     loadError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
     loadError.value = true
   } finally {
     loading.value = false
@@ -122,6 +124,8 @@ function handleReset() {
   query.operator = ''
   query.status = -1
   timeRange.value = null
+  startInput.value = ''
+  endInput.value = ''
   handleSearch()
 }
 
@@ -135,24 +139,16 @@ async function viewDetail(id: number) {
   try {
     detail.value = await getLogDetail(id)
   } catch {
-    // 错误已由拦截器提示
+    detail.value = null
   } finally {
     detailLoading.value = false
   }
 }
 
-const exporting = ref(false)
-
 async function handleExport() {
   exporting.value = true
   try {
-    if (timeRange.value) {
-      query.startTime = new Date(timeRange.value[0]).toISOString()
-      query.endTime = new Date(timeRange.value[1]).toISOString()
-    } else {
-      query.startTime = null
-      query.endTime = null
-    }
+    syncTimeRangeToQuery()
     const blob = await exportLogs(buildQuery())
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
@@ -162,9 +158,9 @@ async function handleExport() {
     a.click()
     document.body.removeChild(a)
     URL.revokeObjectURL(url)
-    message.success('导出成功')
+    window.$message?.success('导出成功')
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误反馈。
   } finally {
     exporting.value = false
   }
@@ -174,130 +170,224 @@ onMounted(loadData)
 </script>
 
 <template>
-  <div class="log-page">
-    <NCard :bordered="false" class="filter-card">
-      <NForm label-placement="left" :show-feedback="false" inline>
-        <NFormItem label="模块">
-          <NInput v-model:value="query.module" placeholder="模块名称" clearable style="width: 150px" />
-        </NFormItem>
-        <NFormItem label="操作人">
-          <NInput v-model:value="query.operator" placeholder="用户名" clearable style="width: 150px" />
-        </NFormItem>
-        <NFormItem label="状态">
-          <NSelect v-model:value="query.status" :options="statusOptions" style="width: 110px" />
-        </NFormItem>
-        <NFormItem label="时间范围">
-          <NDatePicker v-model:value="timeRange" type="datetimerange" clearable style="width: 100%; max-width: 360px" />
-        </NFormItem>
-        <NSpace>
-          <NButton type="primary" @click="handleSearch">
-            <template #icon><NIcon><component :is="iconMap.search" /></NIcon></template>
+  <div class="flex min-w-0 flex-col gap-5">
+    <header class="flex flex-col gap-1">
+      <h1 class="m-0 text-2xl font-semibold text-foreground">操作日志</h1>
+      <p class="m-0 text-sm text-muted-foreground">按操作人、模块和时间筛选系统审计记录。</p>
+    </header>
+
+    <Card class="p-4">
+      <form class="grid gap-3 md:grid-cols-2 xl:grid-cols-[minmax(150px,1fr)_minmax(150px,1fr)_minmax(110px,0.7fr)_minmax(180px,1.2fr)_auto]" role="search" @submit.prevent="handleSearch">
+        <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          模块
+          <Input v-model="query.module" placeholder="模块名称" aria-label="模块名称" />
+        </label>
+        <label class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          操作人
+          <Input v-model="query.operator" placeholder="用户名" aria-label="操作人" />
+        </label>
+        <div class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          <span>状态</span>
+          <Select v-model="statusValue" :options="statusOptions" placeholder="全部状态" />
+        </div>
+        <div class="flex min-w-0 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
+          <span>时间范围</span>
+          <div class="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
+            <label class="min-w-0">
+              <span class="sr-only">开始时间</span>
+              <Input v-model="startInput" type="datetime-local" aria-label="开始时间" class="text-xs" @change="onTimeChange" />
+            </label>
+            <label class="min-w-0">
+              <span class="sr-only">结束时间</span>
+              <Input v-model="endInput" type="datetime-local" aria-label="结束时间" class="text-xs" @change="onTimeChange" />
+            </label>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-end gap-2 md:col-span-2 xl:col-span-1">
+          <Button type="submit" :disabled="loading">
+            <component :is="iconMap.search" class="size-4" aria-hidden="true" />
             搜索
-          </NButton>
-          <NButton @click="handleReset">重置</NButton>
-          <NButton type="primary" ghost :loading="exporting" @click="handleExport">
-            <template #icon><NIcon><component :is="iconMap.download" /></NIcon></template>
-            导出
-          </NButton>
-        </NSpace>
-      </NForm>
-    </NCard>
+          </Button>
+          <Button variant="ghost" :disabled="loading" @click="handleReset">重置</Button>
+          <Button variant="outline" :disabled="exporting" @click="handleExport">
+            <component :is="iconMap.download" class="size-4" aria-hidden="true" />
+            {{ exporting ? '导出中…' : '导出' }}
+          </Button>
+        </div>
+      </form>
+    </Card>
 
-    <NCard :bordered="false">
-      <div class="table-header">
-        <span class="total-text">共 <b>{{ total }}</b> 条</span>
+    <Card class="overflow-hidden">
+      <div class="flex items-center justify-between gap-3 border-b border-border px-4 py-3">
+        <div>
+          <h2 class="m-0 text-sm font-semibold text-foreground">日志记录</h2>
+          <p class="m-0 mt-0.5 text-xs text-muted-foreground">当前筛选结果</p>
+        </div>
+        <Badge variant="secondary">{{ total }} 条记录</Badge>
       </div>
-      <StateError v-if="loadError" @retry="loadData" />
-      <NDataTable
-        v-else
-        :columns="columns"
-        :data="tableData"
-        :loading="loading"
-        :pagination="pagination"
-        :scroll-x="1200"
-        remote
-        striped
-        size="small"
-      >
-        <template #empty>
-          <BrandEmpty size="small" title="暂无操作日志" description="系统操作产生日志后将在此展示" />
-        </template>
-      </NDataTable>
-    </NCard>
 
-    <NDrawer v-model:show="detailShow" :width="drawerWidth" placement="right">
-      <NDrawerContent title="日志详情" :native-scrollbar="false" closable>
-        <NDescriptions v-if="detail" :column="1" label-placement="left" bordered size="small">
-          <NDescriptionsItem label="ID">{{ detail.id }}</NDescriptionsItem>
-          <NDescriptionsItem label="模块">{{ detail.module }}</NDescriptionsItem>
-          <NDescriptionsItem label="操作类型">{{ opTypeText[detail.operationType] || detail.operationType }}</NDescriptionsItem>
-          <NDescriptionsItem label="操作人">{{ detail.operator }}</NDescriptionsItem>
-          <NDescriptionsItem label="请求方法">{{ detail.requestMethod }}</NDescriptionsItem>
-          <NDescriptionsItem label="请求URL">{{ detail.requestUrl }}</NDescriptionsItem>
-          <NDescriptionsItem label="Java方法">{{ detail.javaMethod }}</NDescriptionsItem>
-          <NDescriptionsItem label="状态">
-            <NTag :type="detail.status === 1 ? 'success' : 'error'" size="small">
-              {{ detail.status === 1 ? '成功' : '失败' }}
-            </NTag>
-          </NDescriptionsItem>
-          <NDescriptionsItem label="IP">{{ detail.ip }}</NDescriptionsItem>
-          <NDescriptionsItem label="耗时">{{ detail.duration }} ms</NDescriptionsItem>
-          <NDescriptionsItem label="操作时间">{{ formatTime(detail.createTime) }}</NDescriptionsItem>
-          <NDescriptionsItem label="请求参数">
-            <pre class="log-pre">{{ detail.params }}</pre>
-          </NDescriptionsItem>
-          <NDescriptionsItem v-if="detail.errorMsg" label="异常信息">
-            <pre class="log-pre">{{ detail.errorMsg }}</pre>
-          </NDescriptionsItem>
-        </NDescriptions>
-        <NSpace v-else-if="detailLoading" justify="center" style="padding: 40px">
-          <NButton loading text>加载中...</NButton>
-        </NSpace>
-      </NDrawerContent>
-    </NDrawer>
+      <ErrorState v-if="loadError" class="m-4" @retry="loadData" />
+      <template v-else>
+        <div v-if="loading" class="space-y-3 p-4" aria-busy="true" aria-label="正在加载日志">
+          <Skeleton v-for="row in 5" :key="row" class="h-10 w-full" />
+        </div>
+        <Empty
+          v-else-if="tableData.length === 0"
+          class="m-4"
+          title="暂无操作日志"
+          description="系统操作产生日志后将在此展示"
+        />
+        <ul v-else-if="isMobile" class="m-0 list-none divide-y divide-border p-0" aria-label="操作日志列表">
+          <li v-for="row in tableData" :key="row.id" class="p-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                  <span class="break-words font-medium text-foreground">{{ row.module }}</span>
+                  <Badge :variant="opTypeVariant[row.operationType] ?? 'outline'">
+                    {{ opTypeText[row.operationType] || row.operationType }}
+                  </Badge>
+                </div>
+                <p class="mb-0 mt-1 text-xs text-muted-foreground">
+                  {{ row.operator }} · {{ formatTime(row.createTime) }}
+                </p>
+              </div>
+              <Badge class="shrink-0" :variant="row.status === 1 ? 'success' : 'destructive'">
+                {{ row.status === 1 ? '成功' : '失败' }}
+              </Badge>
+            </div>
+            <p class="mb-0 mt-2 break-all text-xs text-muted-foreground">
+              <span class="mr-1.5 font-mono">{{ row.requestMethod }}</span>{{ row.requestUrl }}
+            </p>
+            <div class="mt-3 flex justify-end">
+              <Button variant="ghost" size="sm" :aria-label="`查看日志 ${row.id} 详情`" @click="viewDetail(row.id)">
+                <component :is="iconMap.eye" class="size-4" aria-hidden="true" />
+                查看详情
+              </Button>
+            </div>
+          </li>
+        </ul>
+        <Table v-else aria-label="操作日志列表">
+          <thead class="bg-secondary/60 text-xs text-muted-foreground">
+            <tr>
+              <th class="px-3 py-2.5 font-medium">ID</th>
+              <th class="px-3 py-2.5 font-medium">模块</th>
+              <th class="px-3 py-2.5 font-medium">类型</th>
+              <th class="px-3 py-2.5 font-medium">操作人</th>
+              <th class="px-3 py-2.5 font-medium">请求方法</th>
+              <th class="px-3 py-2.5 font-medium">请求地址</th>
+              <th class="px-3 py-2.5 font-medium">状态</th>
+              <th class="px-3 py-2.5 font-medium">IP</th>
+              <th class="px-3 py-2.5 font-medium">耗时</th>
+              <th class="px-3 py-2.5 font-medium">时间</th>
+              <th class="px-3 py-2.5 text-right font-medium">操作</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-border">
+            <tr v-for="row in tableData" :key="row.id" class="align-middle hover:bg-muted/45">
+              <td class="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{{ row.id }}</td>
+              <td class="max-w-36 px-3 py-2.5 font-medium text-foreground"><span class="block truncate" :title="row.module">{{ row.module }}</span></td>
+              <td class="whitespace-nowrap px-3 py-2.5">
+                <Badge :variant="opTypeVariant[row.operationType] ?? 'outline'">
+                  {{ opTypeText[row.operationType] || row.operationType }}
+                </Badge>
+              </td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-muted-foreground">{{ row.operator }}</td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground">{{ row.requestMethod }}</td>
+              <td class="max-w-64 px-3 py-2.5 text-xs text-muted-foreground">
+                <span class="block truncate" :title="row.requestUrl">{{ row.requestUrl }}</span>
+              </td>
+              <td class="whitespace-nowrap px-3 py-2.5">
+                <Badge :variant="row.status === 1 ? 'success' : 'destructive'">{{ row.status === 1 ? '成功' : '失败' }}</Badge>
+              </td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{{ row.ip }}</td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-xs tabular-nums text-muted-foreground">{{ row.duration }} ms</td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+              <td class="whitespace-nowrap px-3 py-2.5 text-right">
+                <Tooltip content="查看日志详情">
+                  <Button variant="ghost" size="icon" class="size-8" :aria-label="`查看日志 ${row.id} 详情`" @click="viewDetail(row.id)">
+                    <component :is="iconMap.eye" class="size-4" aria-hidden="true" />
+                  </Button>
+                </Tooltip>
+              </td>
+            </tr>
+          </tbody>
+        </Table>
+
+        <TablePagination
+          v-if="!loadError && !loading"
+          :page="pagination.page"
+          :page-size="pagination.pageSize"
+          :total="total"
+          :page-sizes="pagination.pageSizes"
+          @page-change="pagination.onChange"
+          @size-change="pagination.onUpdatePageSize"
+        />
+      </template>
+    </Card>
+
+    <Drawer v-model:open="detailShow" title="日志详情" :class="isMobile ? 'w-full border-l-0' : 'sm:w-[520px]'">
+      <div v-if="detailLoading" class="space-y-4" aria-busy="true" aria-label="正在加载日志详情">
+        <Skeleton v-for="row in 6" :key="row" class="h-5 w-full" />
+      </div>
+      <dl v-else-if="detail" class="m-0 divide-y divide-border text-sm">
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">ID</dt>
+          <dd class="m-0 tabular-nums text-foreground">{{ detail.id }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">模块</dt>
+          <dd class="m-0 break-words text-foreground">{{ detail.module }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">操作类型</dt>
+          <dd class="m-0 text-foreground">{{ opTypeText[detail.operationType] || detail.operationType }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">操作人</dt>
+          <dd class="m-0 break-words text-foreground">{{ detail.operator }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">请求方法</dt>
+          <dd class="m-0 text-foreground">{{ detail.requestMethod }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">请求 URL</dt>
+          <dd class="m-0 break-all text-foreground">{{ detail.requestUrl }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">Java 方法</dt>
+          <dd class="m-0 break-all text-foreground">{{ detail.javaMethod }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">状态</dt>
+          <dd class="m-0"><Badge :variant="detail.status === 1 ? 'success' : 'destructive'">{{ detail.status === 1 ? '成功' : '失败' }}</Badge></dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">IP</dt>
+          <dd class="m-0 tabular-nums text-foreground">{{ detail.ip }}</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">耗时</dt>
+          <dd class="m-0 tabular-nums text-foreground">{{ detail.duration }} ms</dd>
+        </div>
+        <div class="grid grid-cols-[92px_minmax(0,1fr)] gap-3 py-3">
+          <dt class="text-muted-foreground">操作时间</dt>
+          <dd class="m-0 tabular-nums text-foreground">{{ formatTime(detail.createTime) }}</dd>
+        </div>
+        <div class="py-3">
+          <dt class="mb-2 text-muted-foreground">请求参数</dt>
+          <dd class="m-0">
+            <pre class="ui-scrollbar m-0 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded-md bg-muted p-3 font-mono text-xs text-foreground">{{ detail.params }}</pre>
+          </dd>
+        </div>
+        <div v-if="detail.errorMsg" class="py-3">
+          <dt class="mb-2 text-muted-foreground">异常信息</dt>
+          <dd class="m-0">
+            <pre class="ui-scrollbar m-0 max-h-52 overflow-auto whitespace-pre-wrap break-all rounded-md bg-destructive/10 p-3 font-mono text-xs text-destructive">{{ detail.errorMsg }}</pre>
+          </dd>
+        </div>
+      </dl>
+      <Empty v-else title="详情暂不可用" description="请关闭后重试" />
+    </Drawer>
   </div>
 </template>
-
-<style scoped>
-.log-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.table-header {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  margin-bottom: 12px;
-}
-
-.total-text {
-  font-size: var(--fs-sm);
-  color: var(--n-text-color-3, var(--c-text-3));
-}
-
-.total-text b {
-  color: var(--c-brand);
-  font-size: var(--fs-lg);
-}
-
-.filter-card :deep(.n-form) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.log-pre {
-  margin: 0;
-  max-height: 200px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-  font-size: var(--fs-xs);
-  background: var(--c-fill-2);
-  padding: 8px;
-  border-radius: 4px;
-}
-</style>

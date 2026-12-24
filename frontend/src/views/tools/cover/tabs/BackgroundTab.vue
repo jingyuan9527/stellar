@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NSpace, useMessage } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
 import { useCoverStore } from '../store/cover'
 import { gradients, getGradient } from '../lib/gradients'
 import type { Gradient } from '../types'
 
 const coverStore = useCoverStore()
 const s = computed(() => coverStore.state)
-const message = useMessage()
 const fileInput = ref<HTMLInputElement | null>(null)
 
 function update(patch: Partial<typeof s.value>) {
@@ -36,7 +35,7 @@ function random() {
 function swap() {
   const g = getGradient(s.value.gradientId)
   if (!g.titleColor) {
-    message.info('仅纯色配对支持互换')
+    window.$message?.info('仅纯色配对支持互换')
     return
   }
   const currentBg = s.value.backgroundOverride || g.value
@@ -56,7 +55,7 @@ function onFile(e: Event) {
   const reader = new FileReader()
   reader.onload = () => {
     update({ backgroundImage: reader.result as string })
-    message.success('背景图片已上传')
+    window.$message?.success('背景图片已上传')
   }
   reader.readAsDataURL(file)
   target.value = ''
@@ -67,49 +66,51 @@ const solidItems = computed(() => gradients.filter((g) => g.titleColor))
 </script>
 
 <template>
-  <div class="tab-content">
-    <NSpace>
-      <NButton size="small" @click="random">随机</NButton>
-      <NButton size="small" @click="swap">互换 A⇌B</NButton>
-    </NSpace>
+  <div class="flex flex-col gap-5">
+    <div class="flex gap-2">
+      <Button size="sm" variant="outline" @click="random">随机</Button>
+      <Button size="sm" variant="outline" @click="swap">互换 A⇌B</Button>
+    </div>
 
     <div>
-      <div class="section-title">渐变</div>
-      <div class="swatch-grid">
+      <h3 class="mb-2 text-sm font-medium">渐变</h3>
+      <div class="grid grid-cols-3 gap-2">
         <button
           v-for="g in gradientItems"
           :key="g.id"
           type="button"
-          class="swatch"
-          :class="{ active: s.gradientId === g.id }"
+          class="ui-focus rounded-md border border-solid p-1.5 text-left transition-colors duration-ui"
+          :class="s.gradientId === g.id ? 'border-primary bg-accent' : 'border-border hover:bg-muted'"
+          :aria-pressed="s.gradientId === g.id"
           @click="selectGradient(g.id)"
         >
-          <div class="swatch-preview" :style="{ background: g.value }" />
-          <div class="swatch-name">{{ g.name }}</div>
+          <div class="h-10 w-full rounded-sm border border-solid border-border" :style="{ background: g.value }" />
+          <div class="mt-1.5 text-xs text-muted-foreground">{{ g.name }}</div>
         </button>
       </div>
     </div>
 
     <div>
-      <div class="section-title">纯色配对 · 背景 + 文字</div>
-      <div class="swatch-grid">
+      <h3 class="mb-2 text-sm font-medium">纯色配对 · 背景 + 文字</h3>
+      <div class="grid grid-cols-3 gap-2">
         <button
           v-for="g in solidItems"
           :key="g.id"
           type="button"
-          class="swatch"
-          :class="{ active: s.gradientId === g.id }"
+          class="ui-focus rounded-md border border-solid p-1.5 text-left transition-colors duration-ui"
+          :class="s.gradientId === g.id ? 'border-primary bg-accent' : 'border-border hover:bg-muted'"
+          :aria-pressed="s.gradientId === g.id"
           @click="selectGradient(g.id)"
         >
-          <div class="swatch-preview" :style="{ background: g.value }" />
-          <div class="swatch-name">{{ g.name }}</div>
+          <div class="h-10 w-full rounded-sm border border-solid border-border" :style="{ background: g.value }" />
+          <div class="mt-1.5 text-xs text-muted-foreground">{{ g.name }}</div>
         </button>
       </div>
     </div>
 
-    <div>
-      <div class="section-title">背景图片</div>
-      <NSpace vertical :size="8">
+    <div class="border-t border-border pt-4">
+      <h3 class="mb-2 text-sm font-medium">背景图片</h3>
+      <div class="flex flex-col items-start gap-2">
         <input
           ref="fileInput"
           type="file"
@@ -117,66 +118,14 @@ const solidItems = computed(() => gradients.filter((g) => g.titleColor))
           hidden
           @change="onFile"
         />
-        <NButton size="small" @click="fileInput?.click()">上传背景图片</NButton>
-        <NButton v-if="s.backgroundImage" size="small" type="error" @click="update({ backgroundImage: '' })">
+        <Button size="sm" variant="outline" @click="fileInput?.click()">上传背景图片</Button>
+        <Button v-if="s.backgroundImage" size="sm" variant="destructive" @click="update({ backgroundImage: '' })">
           移除背景图片
-        </NButton>
-        <span class="hint">
+        </Button>
+        <span class="text-xs leading-5 text-muted-foreground">
           {{ s.backgroundImage ? '已使用背景图片（覆盖渐变）' : '当前未使用背景图片（不持久化）' }}
         </span>
-      </NSpace>
+      </div>
     </div>
   </div>
 </template>
-
-<style scoped>
-.tab-content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.section-title {
-  margin-bottom: 8px;
-}
-
-.swatch-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 8px;
-}
-
-.swatch {
-  cursor: pointer;
-  border-radius: var(--r-md);
-  border: 1px solid var(--c-border);
-  background: transparent;
-  padding: 6px;
-  text-align: left;
-  width: 100%;
-  color: inherit;
-  transition: border-color 0.2s;
-}
-
-.swatch.active {
-  border-color: var(--n-color-primary, var(--c-brand));
-}
-
-.swatch-preview {
-  height: 40px;
-  width: 100%;
-  border-radius: var(--r-sm);
-  border: 1px solid var(--c-border);
-}
-
-.swatch-name {
-  font-size: var(--fs-xs);
-  margin-top: 4px;
-  color: var(--c-text-2);
-}
-
-.hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-</style>
