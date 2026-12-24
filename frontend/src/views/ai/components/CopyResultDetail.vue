@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { NSpace, NButton, NTag } from 'naive-ui'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
 import type { CopyResultData } from '@/types/api'
 
 defineProps<{
@@ -18,99 +19,58 @@ function formatTag(t: string) {
 </script>
 
 <template>
-  <div class="result-wrap">
-    <div v-if="metaTime" class="result-meta">{{ metaTime }}</div>
+  <div class="flex flex-col gap-5">
+    <p v-if="metaTime" class="m-0 text-xs text-muted-foreground">{{ metaTime }}</p>
 
-    <div class="result-section">
-      <div class="section-header">
-        <span class="section-label">标题</span>
+    <section>
+      <div class="mb-2 flex items-center justify-between">
+        <h3 class="m-0 text-sm font-semibold text-foreground">标题</h3>
+        <span class="text-xs text-muted-foreground">{{ data.titles.length }} 个方案</span>
       </div>
-      <NSpace vertical :size="8" style="margin-top: 8px">
-        <div v-for="(t, i) in data.titles" :key="i" class="title-row">
-          <span class="title-text">{{ t }}</span>
-          <NSpace size="small">
-            <NButton size="small" @click="emit('copy', t)">复制</NButton>
-            <NButton size="small" type="primary" @click="emit('sendCover', t)">发送到封面</NButton>
-          </NSpace>
-        </div>
-      </NSpace>
-    </div>
-
-    <div class="result-section">
-      <div class="section-header">
-        <span class="section-label">简介</span>
-        <NButton size="tiny" text type="primary" @click="emit('copy', data.description)">复制</NButton>
-      </div>
-      <p class="section-text">{{ data.description }}</p>
-    </div>
-
-    <div class="result-section">
-      <div class="section-header">
-        <span class="section-label">标签</span>
-        <NButton
-          size="tiny"
-          text
-          type="primary"
-          @click="emit('copy', data.tags.map(formatTag).join(' '))"
+      <ul class="m-0 flex list-none flex-col gap-2 p-0">
+        <li
+          v-for="(title, index) in data.titles"
+          :key="index"
+          class="flex flex-col gap-3 rounded-lg border border-solid border-border/90 bg-card p-4 sm:flex-row sm:items-start"
         >
+          <span class="min-w-0 flex-1 break-words text-sm leading-6 text-foreground">{{ title }}</span>
+          <span class="flex flex-shrink-0 flex-wrap gap-2">
+            <Button size="sm" variant="ghost" @click="emit('copy', title)">复制</Button>
+            <Button size="sm" variant="outline" @click="emit('sendCover', title)">发送到封面</Button>
+          </span>
+        </li>
+      </ul>
+    </section>
+
+    <section>
+      <div class="mb-2 flex items-center justify-between gap-3">
+        <h3 class="m-0 text-sm font-semibold text-foreground">简介</h3>
+        <Button size="sm" variant="ghost" @click="emit('copy', data.description)">复制</Button>
+      </div>
+      <p class="m-0 whitespace-pre-wrap break-words text-sm leading-7 text-muted-foreground">{{ data.description }}</p>
+    </section>
+
+    <section>
+      <div class="mb-2 flex items-center justify-between gap-3">
+        <h3 class="m-0 text-sm font-semibold text-foreground">标签</h3>
+        <Button size="sm" variant="ghost" @click="emit('copy', data.tags.map(formatTag).join(' '))">
           复制全部
-        </NButton>
+        </Button>
       </div>
-      <NSpace :size="8" style="margin-top: 8px">
-        <NTag
-          v-for="(t, i) in data.tags"
-          :key="i"
-          :bordered="false"
-          style="cursor: pointer"
-          @click="emit('copy', formatTag(t))"
+      <div class="flex flex-wrap gap-2">
+        <Badge
+          v-for="(tag, index) in data.tags"
+          :key="index"
+          variant="secondary"
+          class="cursor-pointer"
+          role="button"
+          tabindex="0"
+          @click="emit('copy', formatTag(tag))"
+          @keydown.enter="emit('copy', formatTag(tag))"
         >
-          {{ formatTag(t) }}
-        </NTag>
-      </NSpace>
-    </div>
+          {{ formatTag(tag) }}
+        </Badge>
+      </div>
+    </section>
   </div>
 </template>
-
-<style scoped>
-.result-meta {
-  font-size: var(--fs-xs);
-  opacity: 0.6;
-  margin-bottom: 12px;
-}
-
-.result-section {
-  margin-bottom: 16px;
-}
-
-.result-section:last-child {
-  margin-bottom: 0;
-}
-
-.section-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 4px;
-}
-
-.section-label {
-  font-weight: 600;
-  font-size: var(--fs-md);
-}
-
-.section-text {
-  margin: 8px 0 0;
-  line-height: 1.6;
-}
-
-.title-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 8px;
-}
-
-.title-text {
-  flex: 1;
-}
-</style>

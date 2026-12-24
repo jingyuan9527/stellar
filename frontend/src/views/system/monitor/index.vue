@@ -5,8 +5,13 @@ import type { ECharts, EChartsCoreOption } from 'echarts/core'
 import { PieChart, BarChart } from 'echarts/charts'
 import { TooltipComponent, GridComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
-import { NButton, NCard, NGrid, NGridItem, NIcon, NStatistic, NTag } from 'naive-ui'
-import { DownloadOutline } from '@vicons/ionicons5'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Card from '@/components/ui/card/Card.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import { iconMap } from '@/utils/icons'
 import { exportMonitorReport, getMonitorOverview } from '@/api/monitor'
 import { getChartColors } from '@/utils/chartColors'
 import type { MonitorOverview } from '@/types/api'
@@ -92,14 +97,19 @@ const poolUsedPercent = computed(() => {
   return Math.min(100, Math.round(((p.activeConnections + p.pendingConnections) / p.maximumPoolSize) * 100))
 })
 
-const healthTagType = computed(() => {
+const healthTagVariant = computed<'success' | 'warning' | 'destructive'>(() => {
   const st = overview.value?.health?.status
   if (st === 'UP') return 'success'
-  if (st === 'DOWN') return 'error'
+  if (st === 'DOWN') return 'destructive'
   return 'warning'
 })
 
 const healthTagText = computed(() => overview.value?.health?.status || '未知')
+const loadError = ref(false)
+
+function statusVariant(status: string): 'success' | 'warning' | 'destructive' {
+  return status === 'UP' ? 'success' : status === 'DOWN' ? 'destructive' : 'warning'
+}
 
 /** JVM 参数值友好化：内存类字节数转可读单位，ThreadStackSize 单位为 KB */
 const BYTE_ARGS = new Set([
@@ -243,7 +253,9 @@ function updateCharts() {
 async function loadData() {
   try {
     overview.value = await getMonitorOverview()
+    loadError.value = false
   } catch {
+    loadError.value = true
     // 错误已由拦截器提示，轮询继续
   } finally {
     loading.value = false
@@ -296,499 +308,151 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="monitor">
-    <!-- 应用信息 -->
-    <div class="section-row">
-      <div class="section-title">应用信息</div>
-      <NButton size="small" secondary type="primary" @click="downloadReport">
-        <template #icon><NIcon><DownloadOutline /></NIcon></template>
-        导出报告
-      </NButton>
+  <main class="flex min-w-0 flex-col gap-5">
+    <div class="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="系统监控" description="运行时与健康状态每 4 秒刷新，后台标签页暂停轮询。" />
+      <Button variant="outline" size="sm" @click="downloadReport">
+        <component :is="iconMap.download" class="size-4" aria-hidden="true" />导出报告
+      </Button>
     </div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem span="4 m:2 l:2">
-        <NCard :bordered="false" class="stat-card">
-          <NStatistic label="运行时长" :value="formatDuration(overview?.app.upTimeSeconds)" />
-        </NCard>
-      </NGridItem>
-      <NGridItem span="4 m:2 l:1">
-        <NCard :bordered="false" class="stat-card">
-          <NStatistic label="启动耗时" :value="formatMs(overview?.app.startCostMs)" />
-        </NCard>
-      </NGridItem>
-      <NGridItem span="4 m:2 l:1">
-        <NCard :bordered="false" class="stat-card">
-          <NStatistic label="启动时间" :value="formatTime(overview?.app.startTimeMillis)" />
-        </NCard>
-      </NGridItem>
-      <NGridItem span="4 m:2 l:1">
-        <NCard :bordered="false" class="stat-card">
-          <div class="health-head">
-            <NStatistic label="整体健康" :value="healthTagText" />
-            <NTag :type="healthTagType" :bordered="false" round size="small">{{ healthTagText }}</NTag>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
 
-    <!-- 健康组件 -->
-    <div class="section-title">健康组件</div>
-    <NCard :bordered="false">
-      <div v-if="overview?.health.components && Object.keys(overview.health.components).length" class="health-list">
-        <div v-for="(status, name) in overview.health.components" :key="name" class="health-item">
-          <span class="health-name">{{ name }}</span>
-          <NTag
-            size="small"
-            :bordered="false"
-            round
-            :type="status === 'UP' ? 'success' : status === 'DOWN' ? 'error' : 'warning'"
-          >
-            {{ status }}
-          </NTag>
+    <ErrorState v-if="loadError && !overview" @retry="loadData" />
+    <div v-else-if="loading && !overview" class="grid gap-3 sm:grid-cols-2" aria-busy="true" aria-label="正在加载监控数据">
+      <Skeleton v-for="row in 6" :key="row" class="h-24 w-full" />
+    </div>
+
+    <template v-else-if="overview">
+      <section aria-labelledby="overview-title">
+        <h2 id="overview-title" class="m-0 text-sm font-semibold text-foreground">运行概览</h2>
+        <div class="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Card class="p-4"><span class="block text-xs text-muted-foreground">运行时长</span><strong class="mt-1 block text-xl font-semibold text-foreground">{{ formatDuration(overview.app.upTimeSeconds) }}</strong></Card>
+          <Card class="p-4"><span class="block text-xs text-muted-foreground">启动耗时</span><strong class="mt-1 block text-xl font-semibold text-foreground">{{ formatMs(overview.app.startCostMs) }}</strong></Card>
+          <Card class="p-4"><span class="block text-xs text-muted-foreground">启动时间</span><strong class="mt-1 block text-base font-semibold text-foreground">{{ formatTime(overview.app.startTimeMillis) }}</strong></Card>
+          <Card class="p-4"><span class="block text-xs text-muted-foreground">整体健康</span><div class="mt-2 flex items-center gap-2"><Badge :variant="healthTagVariant">{{ healthTagText }}</Badge></div></Card>
         </div>
-      </div>
-      <div v-else class="muted">暂无健康组件</div>
-    </NCard>
+      </section>
 
-    <!-- JVM -->
-    <div class="section-title">JVM 内存</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-      <NGridItem span="2 m:1">
-        <NCard title="堆内存" :bordered="false">
-          <div class="chart-wrap"><div ref="heapChartRef" class="chart"></div></div>
-          <div class="sub-stats">
-            <div class="sub-stat">
-              <div class="sub-label">已用</div>
-              <div class="sub-value">{{ formatBytes(overview?.jvm.heapUsed) }}</div>
-            </div>
-            <div class="sub-stat">
-              <div class="sub-label">最大</div>
-              <div class="sub-value">{{ formatBytes(overview?.jvm.heapMax) }}</div>
-            </div>
-            <div class="sub-stat">
-              <div class="sub-label">非堆已用</div>
-              <div class="sub-value">{{ formatBytes(overview?.jvm.nonHeapUsed) }}</div>
-            </div>
+      <Card class="p-4">
+        <h2 class="m-0 text-sm font-semibold text-foreground">健康组件</h2>
+        <div v-if="overview.health.components && Object.keys(overview.health.components).length" class="mt-3 flex flex-wrap gap-2">
+          <div v-for="(status, name) in overview.health.components" :key="name" class="flex items-center gap-2 rounded-md bg-muted px-3 py-2 text-sm">
+            <span class="text-foreground">{{ name }}</span><Badge :variant="statusVariant(status)">{{ status }}</Badge>
           </div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 m:1">
-        <NCard title="线程与类加载" :bordered="false">
-          <div class="kv-grid">
-            <div class="kv-item">
-              <div class="kv-label">活跃线程</div>
-              <div class="kv-value">{{ formatNumber(overview?.jvm.threadActive) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">守护线程</div>
-              <div class="kv-value">{{ formatNumber(overview?.jvm.threadDaemon) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">线程峰值</div>
-              <div class="kv-value">{{ formatNumber(overview?.jvm.threadPeak) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">已加载类</div>
-              <div class="kv-value">{{ formatNumber(overview?.jvm.loadedClasses) }}</div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <!-- GC -->
-    <div class="section-title">GC 垃圾回收</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-      <NGridItem span="2 m:1">
-        <NCard title="汇总" :bordered="false">
-          <div class="kv-grid">
-            <div class="kv-item">
-              <div class="kv-label">Young GC 次数</div>
-              <div class="kv-value">{{ formatNumber(overview?.jvm.youngGcCount) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">Young GC 耗时</div>
-              <div class="kv-value">{{ formatMs(overview?.jvm.youngGcTimeMs) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">Full GC 次数</div>
-              <div class="kv-value" :class="{ danger: (overview?.jvm.fullGcCount ?? 0) > 0 }">
-                {{ formatNumber(overview?.jvm.fullGcCount) }}
-              </div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">Full GC 耗时</div>
-              <div class="kv-value">{{ formatMs(overview?.jvm.fullGcTimeMs) }}</div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 m:1">
-        <NCard title="收集器明细" :bordered="false">
-          <div v-if="overview?.jvm.gcCollectors?.length" class="gc-table">
-            <div class="gc-row gc-head">
-              <span class="gc-name">收集器</span>
-              <span>次数</span>
-              <span>累计耗时</span>
-              <span>平均单次</span>
-            </div>
-            <div v-for="c in overview.jvm.gcCollectors" :key="c.name" class="gc-row">
-              <span class="gc-name">{{ c.name }}</span>
-              <span>{{ formatNumber(c.count) }}</span>
-              <span>{{ formatMs(c.timeMs) }}</span>
-              <span>{{ formatMs(c.avgTimeMs) }}</span>
-            </div>
-          </div>
-          <div v-else class="muted">无 GC 数据</div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <!-- JVM 生效参数 -->
-    <div class="section-title">JVM 生效参数</div>
-    <NCard :bordered="false">
-      <div v-if="overview?.jvm.keyJvmArgs?.length" class="jvm-args">
-        <div v-for="a in overview.jvm.keyJvmArgs" :key="a.name" class="jvm-arg">
-          <span class="jvm-arg-name">{{ a.name }}</span>
-          <span class="jvm-arg-value">{{ formatArgValue(a) }}</span>
         </div>
-      </div>
-      <div v-else class="muted">当前 JVM 不支持读取参数（需 HotSpot）</div>
-    </NCard>
+        <p v-else class="mb-0 mt-3 text-sm text-muted-foreground">暂无健康组件</p>
+      </Card>
 
-    <!-- 系统 -->
-    <div class="section-title">系统资源</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="3" responsive="screen" item-responsive>
-      <NGridItem span="3 m:1">
-        <NCard title="进程 CPU" :bordered="false">
-          <div class="chart-wrap"><div ref="cpuChartRef" class="chart"></div></div>
-          <div class="muted center">
-            系统 CPU：
-            {{ (overview?.system.systemCpuUsage ?? 0) < 0 ? '未知' : ((overview?.system.systemCpuUsage ?? 0) * 100).toFixed(1) + '%' }}
-          </div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="3 m:1">
-        <NCard title="磁盘" :bordered="false">
-          <div class="chart-wrap"><div ref="diskChartRef" class="chart"></div></div>
-          <div class="sub-stats">
-            <div class="sub-stat">
-              <div class="sub-label">总量</div>
-              <div class="sub-value">{{ formatBytes(overview?.system.diskTotal) }}</div>
+      <section aria-labelledby="jvm-title">
+        <h2 id="jvm-title" class="m-0 text-sm font-semibold text-foreground">JVM 内存</h2>
+        <div class="mt-3 grid gap-4 lg:grid-cols-2">
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">堆内存</h3>
+            <div class="mt-2 h-52"><div ref="heapChartRef" class="size-full" role="img" aria-label="堆内存使用率环形图" /></div>
+            <dl class="m-0 grid grid-cols-3 gap-2 text-center text-xs">
+              <div><dt class="text-muted-foreground">已用</dt><dd class="m-0 mt-1 font-semibold text-foreground">{{ formatBytes(overview.jvm.heapUsed) }}</dd></div>
+              <div><dt class="text-muted-foreground">最大</dt><dd class="m-0 mt-1 font-semibold text-foreground">{{ formatBytes(overview.jvm.heapMax) }}</dd></div>
+              <div><dt class="text-muted-foreground">非堆已用</dt><dd class="m-0 mt-1 font-semibold text-foreground">{{ formatBytes(overview.jvm.nonHeapUsed) }}</dd></div>
+            </dl>
+          </Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">线程与类加载</h3>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">活跃线程</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.jvm.threadActive) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">守护线程</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.jvm.threadDaemon) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">线程峰值</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.jvm.threadPeak) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">已加载类</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.jvm.loadedClasses) }}</strong></div>
             </div>
-            <div class="sub-stat">
-              <div class="sub-label">剩余</div>
-              <div class="sub-value">{{ formatBytes(overview?.system.diskFree) }}</div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="3 m:1">
-        <NCard title="文件句柄" :bordered="false">
-          <div class="center pad-top">
-            <div v-if="overview?.system.fileOpenDescriptors != null" class="fd-value">
-              {{ formatNumber(overview.system.fileOpenDescriptors) }}
-              <span class="fd-max">/ {{ formatNumber(overview.system.fileMaxDescriptors) }}</span>
-            </div>
-            <div v-else class="muted">当前平台不支持（Linux 生产环境可用）</div>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+          </Card>
+        </div>
+      </section>
 
-    <!-- HTTP -->
-    <div class="section-title">HTTP 请求</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="4" responsive="screen" item-responsive>
-      <NGridItem span="4 l:3">
-        <NCard title="状态码分布（累计）" :bordered="false">
-          <div class="chart-wrap tall"><div ref="httpChartRef" class="chart"></div></div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="4 l:1">
-        <NCard title="请求指标" :bordered="false">
-          <div class="kv-grid">
-            <div class="kv-item">
-              <div class="kv-label">请求总数</div>
-              <div class="kv-value">{{ formatNumber(overview?.http.totalRequests) }}</div>
+      <section aria-labelledby="gc-title">
+        <h2 id="gc-title" class="m-0 text-sm font-semibold text-foreground">GC 垃圾回收</h2>
+        <div class="mt-3 grid gap-4 lg:grid-cols-2">
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">汇总</h3>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">Young GC 次数</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.jvm.youngGcCount) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">Young GC 耗时</span><strong class="mt-1 block text-xl text-foreground">{{ formatMs(overview.jvm.youngGcTimeMs) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">Full GC 次数</span><strong class="mt-1 block text-xl" :class="(overview.jvm.fullGcCount ?? 0) > 0 ? 'text-destructive' : 'text-foreground'">{{ formatNumber(overview.jvm.fullGcCount) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">Full GC 耗时</span><strong class="mt-1 block text-xl text-foreground">{{ formatMs(overview.jvm.fullGcTimeMs) }}</strong></div>
             </div>
-            <div class="kv-item">
-              <div class="kv-label">最大耗时</div>
-              <div class="kv-value">{{ formatMs(overview?.http.maxCostMs) }}</div>
+          </Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">收集器明细</h3>
+            <div v-if="overview.jvm.gcCollectors?.length" class="mt-3 overflow-x-auto">
+              <table class="w-full min-w-[400px] text-left text-xs"><thead class="text-muted-foreground"><tr><th class="py-2 font-medium">收集器</th><th class="py-2 font-medium">次数</th><th class="py-2 font-medium">累计耗时</th><th class="py-2 font-medium">平均单次</th></tr></thead><tbody class="divide-y divide-border"><tr v-for="c in overview.jvm.gcCollectors" :key="c.name"><td class="py-2.5 font-medium text-foreground">{{ c.name }}</td><td class="py-2.5 text-muted-foreground">{{ formatNumber(c.count) }}</td><td class="py-2.5 text-muted-foreground">{{ formatMs(c.timeMs) }}</td><td class="py-2.5 text-muted-foreground">{{ formatMs(c.avgTimeMs) }}</td></tr></tbody></table>
             </div>
-            <div class="kv-item">
-              <div class="kv-label">平均耗时</div>
-              <div class="kv-value">{{ formatMs(overview?.http.avgCostMs) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">活跃请求</div>
-              <div class="kv-value" :class="{ danger: (overview?.http.activeRequests ?? 0) >= 20 }">
-                {{ formatNumber(overview?.http.activeRequests) }}
-              </div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
+            <p v-else class="mb-0 mt-3 text-sm text-muted-foreground">无 GC 数据</p>
+          </Card>
+        </div>
+      </section>
 
-    <!-- 连接池 -->
-    <div class="section-title">数据库连接池（HikariCP）</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-      <NGridItem span="2 m:1">
-        <NCard title="连接分布" :bordered="false">
-          <div class="chart-wrap tall"><div ref="poolChartRef" class="chart"></div></div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 m:1">
-        <NCard title="池容量" :bordered="false">
-          <div class="kv-grid">
-            <div class="kv-item">
-              <div class="kv-label">空闲连接</div>
-              <div class="kv-value">{{ formatNumber(overview?.hikariPool.idleConnections) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">活跃连接</div>
-              <div class="kv-value">{{ formatNumber(overview?.hikariPool.activeConnections) }}</div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">等待队列</div>
-              <div class="kv-value" :class="{ danger: (overview?.hikariPool.pendingConnections ?? 0) > 0 }">
-                {{ formatNumber(overview?.hikariPool.pendingConnections) }}
-              </div>
-            </div>
-            <div class="kv-item">
-              <div class="kv-label">池上限</div>
-              <div class="kv-value">{{ formatNumber(overview?.hikariPool.maximumPoolSize) }}</div>
-            </div>
+      <Card class="p-4">
+        <h2 class="m-0 text-sm font-semibold text-foreground">JVM 生效参数</h2>
+        <div v-if="overview.jvm.keyJvmArgs?.length" class="mt-3 grid gap-2 lg:grid-cols-2">
+          <div v-for="a in overview.jvm.keyJvmArgs" :key="a.name" class="flex min-w-0 flex-col gap-1 rounded-md bg-muted px-3 py-2 text-xs sm:flex-row sm:items-center sm:gap-3">
+            <span class="text-muted-foreground sm:w-44 sm:shrink-0">{{ a.name }}</span><code class="break-all font-mono text-foreground">{{ formatArgValue(a) }}</code>
           </div>
-          <div v-if="(overview?.hikariPool.pendingConnections ?? 0) > 0" class="alert alert-error">
-            等待队列大于 0：连接池可能打满，请求在排队，请关注！
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-  </div>
+        </div>
+        <p v-else class="mb-0 mt-3 text-sm text-muted-foreground">当前 JVM 不支持读取参数（需 HotSpot）</p>
+      </Card>
+
+      <section aria-labelledby="resources-title">
+        <h2 id="resources-title" class="m-0 text-sm font-semibold text-foreground">系统资源</h2>
+        <div class="mt-3 grid gap-4 lg:grid-cols-3">
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">进程 CPU</h3>
+            <div class="mt-2 h-52"><div ref="cpuChartRef" class="size-full" role="img" aria-label="进程 CPU 使用率环形图" /></div>
+            <p class="mb-0 text-center text-sm text-muted-foreground">系统 CPU：{{ (overview.system.systemCpuUsage ?? 0) < 0 ? '未知' : ((overview.system.systemCpuUsage ?? 0) * 100).toFixed(1) + '%' }}</p>
+          </Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">磁盘</h3>
+            <div class="mt-2 h-52"><div ref="diskChartRef" class="size-full" role="img" aria-label="磁盘使用率环形图" /></div>
+            <dl class="m-0 grid grid-cols-2 gap-2 text-center text-xs"><div><dt class="text-muted-foreground">总量</dt><dd class="m-0 mt-1 font-semibold text-foreground">{{ formatBytes(overview.system.diskTotal) }}</dd></div><div><dt class="text-muted-foreground">剩余</dt><dd class="m-0 mt-1 font-semibold text-foreground">{{ formatBytes(overview.system.diskFree) }}</dd></div></dl>
+          </Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">文件句柄</h3>
+            <div class="mt-3">
+              <div v-if="overview.system.fileOpenDescriptors != null"><strong class="block text-2xl text-foreground">{{ formatNumber(overview.system.fileOpenDescriptors) }}</strong><span class="text-sm text-muted-foreground">/ {{ formatNumber(overview.system.fileMaxDescriptors) }}</span></div>
+              <p v-else class="m-0 text-sm text-muted-foreground">当前平台不支持（Linux 生产环境可用）</p>
+            </div>
+          </Card>
+        </div>
+      </section>
+
+      <section aria-labelledby="http-title">
+        <h2 id="http-title" class="m-0 text-sm font-semibold text-foreground">HTTP 请求</h2>
+        <div class="mt-3 grid gap-4 xl:grid-cols-3">
+          <Card class="p-4 xl:col-span-2"><h3 class="m-0 text-sm font-medium text-foreground">状态码分布（累计）</h3><div class="mt-2 h-64"><div ref="httpChartRef" class="size-full" role="img" aria-label="HTTP 状态码分布柱状图" /></div></Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">请求指标</h3>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">请求总数</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.http.totalRequests) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">最大耗时</span><strong class="mt-1 block text-xl text-foreground">{{ formatMs(overview.http.maxCostMs) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">平均耗时</span><strong class="mt-1 block text-xl text-foreground">{{ formatMs(overview.http.avgCostMs) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">活跃请求</span><strong class="mt-1 block text-xl" :class="(overview.http.activeRequests ?? 0) >= 20 ? 'text-destructive' : 'text-foreground'">{{ formatNumber(overview.http.activeRequests) }}</strong></div>
+            </div>
+          </Card>
+        </div>
+      </section>
+
+      <section aria-labelledby="pool-title">
+        <h2 id="pool-title" class="m-0 text-sm font-semibold text-foreground">数据库连接池（HikariCP）</h2>
+        <div class="mt-3 grid gap-4 lg:grid-cols-2">
+          <Card class="p-4"><h3 class="m-0 text-sm font-medium text-foreground">连接分布</h3><div class="mt-2 h-64"><div ref="poolChartRef" class="size-full" role="img" aria-label="数据库连接池分布柱状图" /></div></Card>
+          <Card class="p-4">
+            <h3 class="m-0 text-sm font-medium text-foreground">池容量</h3>
+            <div class="mt-3 grid grid-cols-2 gap-2">
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">空闲连接</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.hikariPool.idleConnections) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">活跃连接</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.hikariPool.activeConnections) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">等待队列</span><strong class="mt-1 block text-xl" :class="(overview.hikariPool.pendingConnections ?? 0) > 0 ? 'text-destructive' : 'text-foreground'">{{ formatNumber(overview.hikariPool.pendingConnections) }}</strong></div>
+              <div class="rounded-md bg-muted p-3"><span class="block text-xs text-muted-foreground">池上限</span><strong class="mt-1 block text-xl text-foreground">{{ formatNumber(overview.hikariPool.maximumPoolSize) }}</strong></div>
+            </div>
+            <p v-if="(overview.hikariPool.pendingConnections ?? 0) > 0" class="mb-0 mt-3 rounded-md border border-solid border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">等待队列大于 0：连接池可能打满，请求在排队，请关注！</p>
+          </Card>
+        </div>
+      </section>
+    </template>
+  </main>
 </template>
-
-<style scoped>
-.monitor {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.section-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding-right: 4px;
-}
-
-.jvm-args {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-
-.jvm-arg {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 12px;
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-}
-
-.jvm-arg-name {
-  font-weight: 500;
-  color: var(--c-text-3);
-  min-width: 170px;
-}
-
-.jvm-arg-value {
-  font-family: var(--mono-font, Consolas, monospace);
-  font-size: var(--fs-sm);
-  word-break: break-all;
-}
-
-.stat-card {
-  height: 100%;
-}
-
-
-
-.health-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.health-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.health-item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 14px;
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-}
-
-.health-name {
-  font-weight: 500;
-  min-width: 60px;
-}
-
-.chart {
-  width: 100%;
-  height: 100%;
-}
-
-.chart-wrap {
-  height: 200px;
-}
-
-.chart-wrap.tall {
-  height: 240px;
-}
-
-.sub-stats {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.sub-stat {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-}
-
-.sub-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.sub-value {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-}
-
-.kv-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.kv-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-}
-
-.kv-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.kv-value {
-  font-size: var(--fs-2xl);
-  font-weight: 600;
-}
-
-.danger {
-  color: var(--c-error);
-}
-
-.alert {
-  margin-top: 12px;
-}
-
-.gc-table {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.gc-row {
-  display: grid;
-  grid-template-columns: 1.6fr 0.8fr 1fr 1fr;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: var(--r-sm);
-  font-size: var(--fs-sm);
-}
-
-.gc-row:nth-child(even) {
-  background: var(--c-fill-2);
-}
-
-.gc-head {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.gc-name {
-  font-weight: 500;
-}
-
-.muted {
-  color: var(--c-text-3);
-  font-size: var(--fs-sm);
-}
-
-.center {
-  text-align: center;
-}
-
-.pad-top {
-  padding-top: 24px;
-}
-
-.fd-value {
-  font-size: var(--fs-5xl);
-  font-weight: 600;
-}
-
-.fd-max {
-  font-size: var(--fs-md);
-  color: var(--c-text-3);
-  font-weight: 400;
-}
-
-@media (max-width: 768px) {
-  .chart-wrap {
-    height: 160px;
-  }
-  .chart-wrap.tall {
-    height: 180px;
-  }
-  .kv-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  .kv-item {
-    padding: 8px 10px;
-  }
-  .kv-value {
-    font-size: var(--fs-lg);
-  }
-  .sub-stats {
-    gap: 6px;
-  }
-  .jvm-args {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

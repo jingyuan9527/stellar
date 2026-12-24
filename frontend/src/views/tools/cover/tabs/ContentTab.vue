@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NInput, NSwitch } from 'naive-ui'
+import Input from '@/components/ui/input/Input.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
+import CoverSwitch from '../components/CoverSwitch.vue'
 import { useCoverStore } from '../store/cover'
 
 const coverStore = useCoverStore()
@@ -12,67 +14,41 @@ function update(patch: Partial<typeof s.value>) {
 </script>
 
 <template>
-  <div class="tab-content">
-    <div class="form-item">
-      <span class="label">主标题</span>
-      <NInput
-        :value="s.title"
-        type="textarea"
-        :autosize="{ minRows: 3, maxRows: 8 }"
+  <div class="flex flex-col gap-5">
+    <label class="flex flex-col gap-2 text-sm">
+      <span class="font-medium text-foreground">主标题</span>
+      <Textarea
+        :model-value="s.title"
+        rows="3"
         placeholder="输入主标题，回车可在任意位置换行"
-        @update:value="(v: string) => update({ title: v })"
+        class="resize-y"
+        @update:model-value="(v) => update({ title: v ?? '' })"
       />
-    </div>
-    <div class="form-item">
-      <span class="label">副标题</span>
-      <NInput
-        :value="s.subtitle"
-        type="textarea"
-        :autosize="{ minRows: 2, maxRows: 6 }"
+    </label>
+    <label class="flex flex-col gap-2 text-sm">
+      <span class="font-medium text-foreground">副标题</span>
+      <Textarea
+        :model-value="s.subtitle"
+        rows="2"
         placeholder="输入副标题，回车可在任意位置换行"
-        @update:value="(v: string) => update({ subtitle: v })"
+        class="resize-y"
+        @update:model-value="(v) => update({ subtitle: v ?? '' })"
       />
-    </div>
-    <div class="form-item">
-      <span class="label">顶部角标文案</span>
-      <NInput
-        :value="s.badgeText"
+    </label>
+    <label class="flex flex-col gap-2 text-sm">
+      <span class="font-medium text-foreground">顶部角标文案</span>
+      <Input
+        :model-value="s.badgeText"
         placeholder="可选，如：热点解析 / 新手必看"
-        @update:value="(v: string) => update({ badgeText: v })"
+        @update:model-value="(v) => update({ badgeText: String(v ?? '') })"
       />
-    </div>
-    <div class="form-item row">
-      <span class="label">显示角标</span>
-      <NSwitch
-        :value="s.badgeVisible"
-        @update:value="(v: boolean) => update({ badgeVisible: v })"
+    </label>
+    <div class="border-t border-border pt-4">
+      <CoverSwitch
+        :model-value="s.badgeVisible"
+        label="显示角标"
+        @update:model-value="(v) => update({ badgeVisible: v })"
       />
     </div>
   </div>
 </template>
-
-<style scoped>
-.tab-content {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.form-item {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.form-item.row {
-  flex-direction: row;
-  align-items: center;
-  gap: 12px;
-}
-
-.label {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  opacity: 0.8;
-}
-</style>

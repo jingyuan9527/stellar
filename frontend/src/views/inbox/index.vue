@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
-import {
-  NButton, NInput, NTag, NDrawer, NDrawerContent, NIcon, NSpin,
-  NTooltip, NPopconfirm, NDynamicTags, NForm, NFormItem, NSwitch,
-  useMessage,
-} from 'naive-ui'
-import type { FormInst } from 'naive-ui'
-import BrandEmpty from '@/components/BrandEmpty.vue'
-import StateError from '@/components/StateError.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
+import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
 import {
   captureInbox, getInboxPage, getInboxStats, reorganizeInbox,
   updateInboxNote, pushInboxNote, deleteInboxNote,
@@ -17,23 +21,20 @@ import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { renderMarkdown } from '@/utils/markdown'
 
-const message = useMessage()
-
 // ===== 丢入卡（进入页面自动聚焦，灵感速记零点击成本）=====
 const captureInput = ref('')
 const capturing = ref(false)
-const captureRef = ref<InstanceType<typeof NInput> | null>(null)
 
 async function handleCapture() {
   const content = captureInput.value.trim()
   if (!content) {
-    message.warning('请输入要丢入的内容')
+    window.$message?.warning('请输入要丢入的内容')
     return
   }
   capturing.value = true
   try {
     await captureInbox({ content })
-    message.success('已丢入，AI 整理中')
+    window.$message?.success('已丢入，AI 整理中')
     captureInput.value = ''
     query.pageNum = 1
     await load()
@@ -134,13 +135,13 @@ function statusInfo(note: InboxNote) {
   switch (note.status) {
     case 0:
     case 1:
-      return { text: '整理中', type: 'info' as const }
+    return { text: '整理中', variant: 'secondary' as const }
     case 2:
-      return { text: '待审核', type: 'warning' as const }
+      return { text: '待审核', variant: 'warning' as const }
     case 3:
-      return { text: '失败', type: 'error' as const }
+      return { text: '失败', variant: 'destructive' as const }
     default:
-      return { text: '已推送', type: 'success' as const }
+      return { text: '已推送', variant: 'success' as const }
   }
 }
 
@@ -149,11 +150,13 @@ const contentTypeLabel: Record<string, string> = { GITHUB: 'GitHub', URL: '链�
 // ===== 审核抽屉 =====
 const drawerShow = ref(false)
 const editing = ref<InboxNote | null>(null)
-const formRef = ref<FormInst | null>(null)
 const saving = ref(false)
 const pushing = ref(false)
 const reorganizing = ref(false)
 const previewMode = ref(false)
+const contentError = ref('')
+const newTag = ref('')
+const confirmDelete = ref(false)
 
 const formModel = reactive({
   title: '',
@@ -162,10 +165,6 @@ const formModel = reactive({
   organizedContent: '',
 })
 
-const formRules = {
-  organizedContent: { required: true, message: '整理正文不能为空（推送必需）', trigger: 'blur' },
-}
-
 function openReview(note: InboxNote) {
   editing.value = note
   formModel.title = note.title || ''
@@ -173,6 +172,8 @@ function openReview(note: InboxNote) {
   formModel.tags = [...note.tags]
   formModel.organizedContent = note.organizedContent || ''
   previewMode.value = false
+  contentError.value = ''
+  newTag.value = ''
   drawerShow.value = true
 }
 
@@ -182,11 +183,15 @@ const editable = computed(() =>
 
 async function handleSave() {
   if (!editing.value) return
-  await formRef.value?.validate()
+  if (!formModel.organizedContent.trim()) {
+    contentError.value = '整理正文不能为空（推送必需）'
+    return
+  }
+  contentError.value = ''
   saving.value = true
   try {
     await updateInboxNote(editing.value.id, { ...formModel })
-    message.success('已保存')
+    window.$message?.success('已保存')
     drawerShow.value = false
     load()
     loadStats()
@@ -202,7 +207,7 @@ async function handleReorganize() {
   reorganizing.value = true
   try {
     await reorganizeInbox(editing.value.id)
-    message.success('已重新发起整理')
+    window.$message?.success('已重新发起整理')
     drawerShow.value = false
     load()
     loadStats()
@@ -215,7 +220,11 @@ async function handleReorganize() {
 
 async function handlePush() {
   if (!editing.value) return
-  await formRef.value?.validate()
+  if (!formModel.organizedContent.trim()) {
+    contentError.value = '整理正文不能为空（推送必需）'
+    return
+  }
+  contentError.value = ''
   pushing.value = true
   try {
     // 编辑内容有变更时先保存再推送
@@ -227,7 +236,7 @@ async function handlePush() {
       await updateInboxNote(editing.value.id, { ...formModel })
     }
     const res = await pushInboxNote(editing.value.id)
-    message.success(`已推送 Memos（uid=${res.remoteUid}）`)
+    window.$message?.success(`已推送 Memos（uid=${res.remoteUid}）`)
     drawerShow.value = false
     load()
     loadStats()
@@ -241,10 +250,25 @@ async function handlePush() {
 
 async function handleDelete(note: InboxNote) {
   await deleteInboxNote(note.id)
-  message.success('已删除（不影响远端 Memos）')
+  window.$message?.success('已删除（不影响远端 Memos）')
+  confirmDelete.value = false
   drawerShow.value = false
   load()
   loadStats()
+}
+
+function addTag() {
+  const tag = newTag.value.trim()
+  if (!tag || formModel.tags.includes(tag)) {
+    newTag.value = ''
+    return
+  }
+  formModel.tags = [...formModel.tags, tag]
+  newTag.value = ''
+}
+
+function removeTag(tag: string) {
+  formModel.tags = formModel.tags.filter((item) => item !== tag)
 }
 
 // ===== 轮询（有整理中条目时 3s 刷新，完成自动停）=====
@@ -283,7 +307,7 @@ onMounted(async () => {
   window.addEventListener('inbox:captured', onCaptured)
   // 进入页面即聚焦输入框：直接打字丢入，零点击成本
   await nextTick()
-  captureRef.value?.focus()
+  document.getElementById('inbox-capture-input')?.focus()
 })
 
 onBeforeUnmount(() => {
@@ -294,442 +318,328 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="inbox-page">
-    <!-- 丢入卡：进入即聚焦 -->
-    <div class="capture-card">
-      <div class="capture-hint">
-        <n-icon class="capture-icon"><component :is="iconMap.inbox" /></n-icon>
-        <span>丢入 GitHub 地址 / 网址 / 一段话 —— AI 自动解析意图并整理成笔记</span>
+  <main class="flex min-w-0 flex-col gap-5 pb-6">
+    <PageHeading title="先记下来，再慢慢整理。" description="零散的链接、段落和想法，都可以先放进这里。" />
+
+    <Card class="border-border bg-card p-5 shadow-none sm:p-6">
+      <div class="flex items-start gap-3 text-sm font-medium text-foreground">
+        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
+          <component :is="iconMap.inbox" class="size-4 shrink-0" />
+        </span>
+        <span class="pt-1.5">丢入 GitHub 地址 / 网址 / 一段话，AI 自动解析意图并整理成笔记</span>
       </div>
-      <n-input
-        ref="captureRef"
-        v-model:value="captureInput"
-        type="textarea"
-        :autosize="{ minRows: 2, maxRows: 6 }"
+      <Textarea
+        id="inbox-capture-input"
+        v-model="captureInput"
+        class="mt-3 min-h-24 resize-y"
         placeholder="随手丢点什么…（Ctrl + Enter 快速丢入）"
+        aria-label="丢入内容"
         @keydown="onCaptureKeydown"
       />
-      <div class="capture-actions">
-        <span class="capture-tip">整理完成后在「待审核」中确认推送 Memos</span>
-        <n-button type="primary" :loading="capturing" @click="handleCapture">
-          <template #icon><n-icon><component :is="iconMap.add" /></n-icon></template>
-          丢入
-        </n-button>
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
+        <span class="text-xs text-muted-foreground">整理完成后在「待审核」中确认推送 Memos</span>
+        <Button :disabled="capturing" @click="handleCapture">
+          <component :is="iconMap.add" class="size-4" />
+          {{ capturing ? '丢入中…' : '丢入' }}
+        </Button>
       </div>
-    </div>
+    </Card>
 
-    <!-- 工具栏：搜索 + 状态过滤 -->
-    <div class="toolbar">
-      <n-input
-        v-model:value="query.keyword"
-        placeholder="搜索原始内容 / 标题 / 正文 / 标签"
-        clearable
-        class="search-input"
-        @update:value="onSearch"
-        @clear="() => { query.pageNum = 1; load() }"
-      >
-        <template #prefix>
-          <n-icon><component :is="iconMap.search" /></n-icon>
-        </template>
-      </n-input>
-      <div class="tab-pills">
+    <div class="flex flex-col gap-3 rounded-xl border border-solid border-border bg-card px-3 py-3 sm:flex-row sm:items-center">
+      <label class="relative min-w-0 flex-1 sm:max-w-md">
+        <span class="sr-only">搜索收集箱</span>
+        <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <Input
+          v-model="query.keyword"
+          class="pl-9 pr-8"
+          placeholder="搜索原始内容 / 标题 / 正文 / 标签"
+          @update:model-value="onSearch"
+          @keydown.esc="query.keyword = ''; query.pageNum = 1; load()"
+        />
         <button
-          v-for="t in tabs"
-          :key="t.key"
-          class="tab-pill"
-          :class="{ active: activeTab === t.key }"
-          @click="selectTab(t.key)"
+          v-if="query.keyword"
+          type="button"
+          class="ui-focus absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground"
+          aria-label="清除搜索"
+          @click="query.keyword = ''; query.pageNum = 1; load()"
         >
-          {{ t.label }}
-          <span v-if="t.count > 0" class="pill-count">{{ t.count }}</span>
+          <component :is="iconMap.close" class="size-3.5" />
+        </button>
+      </label>
+      <div class="flex flex-wrap gap-1" role="tablist" aria-label="按状态筛选">
+        <button
+          v-for="tab in tabs"
+          :key="tab.key"
+          type="button"
+          role="tab"
+          :aria-selected="activeTab === tab.key"
+          class="ui-focus rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground"
+          :class="activeTab === tab.key ? 'bg-secondary font-medium text-foreground' : ''"
+          @click="selectTab(tab.key)"
+        >
+          {{ tab.label }}
+          <span v-if="tab.count > 0" class="ml-1 text-xs tabular-nums opacity-70">{{ tab.count }}</span>
         </button>
       </div>
     </div>
 
-    <!-- 列表 -->
-    <StateError v-if="loadError" description="收集箱加载失败，请稍后重试" @retry="load" />
-
-    <BrandEmpty
-      v-else-if="!loading && list.length === 0 && !query.keyword && activeTab === 'all'"
+    <ErrorState v-if="loadError" description="收集箱加载失败，请稍后重试" @retry="load" />
+    <Empty
+      v-else-if="!loading && !list.length && !query.keyword && activeTab === 'all'"
       title="收集箱还是空的"
       description="在上方输入框丢入第一条内容，也可以在任意页面按 Alt + I 快速丢入"
     />
-
-    <BrandEmpty
-      v-else-if="!loading && list.length === 0"
+    <Empty
+      v-else-if="!loading && !list.length"
       title="没有匹配的内容"
       description="换个关键词或状态试试"
     />
-
-    <div v-else-if="loading" class="grid-loading">
-      <n-spin size="large" />
+    <div v-else-if="loading" class="grid gap-3 sm:grid-cols-2" aria-label="正在加载">
+      <Skeleton v-for="index in 6" :key="index" class="h-44" />
     </div>
-
     <template v-else>
-      <div class="cards-grid">
-        <div v-for="n in list" :key="n.id" class="inbox-card" @click="openReview(n)">
-          <div class="card-head">
-            <n-ellipsis class="card-title" :tooltip="false">
-              {{ n.title || n.rawContent }}
-            </n-ellipsis>
-            <n-tag size="small" :bordered="false" class="type-tag">{{ contentTypeLabel[n.contentType] || '文本' }}</n-tag>
-            <n-tag :type="statusInfo(n).type" size="small" :bordered="false" class="status-tag">
-              <span v-if="n.status === 0 || n.status === 1" class="status-spin"><n-spin :size="12" /></span>
-              {{ statusInfo(n).text }}
-            </n-tag>
-          </div>
-
-          <div v-if="n.intent" class="card-intent">
-            <n-icon class="intent-icon"><component :is="iconMap.bulb" /></n-icon>
-            <n-ellipsis :line-clamp="2" :tooltip="false">{{ n.intent }}</n-ellipsis>
-          </div>
-
-          <div class="card-raw">
-            <n-ellipsis :line-clamp="2" :tooltip="false">{{ n.rawContent }}</n-ellipsis>
-          </div>
-
-          <div v-if="n.tags.length > 0" class="card-tags">
-            <n-tag v-for="t in n.tags" :key="t" size="small" :bordered="false" class="meta-tag">{{ t }}</n-tag>
-          </div>
-
-          <div class="card-foot">
-            <div class="foot-info">
-              <span class="card-time">{{ formatTime(n.createTime) }}</span>
-              <n-tooltip v-if="n.errorMsg">
-                <template #trigger>
-                  <span class="error-text">!</span>
-                </template>
-                {{ n.errorMsg }}
-              </n-tooltip>
-              <span v-if="n.remoteUid" class="uid-text">uid: {{ n.remoteUid }}</span>
+      <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
+        <li v-for="note in list" :key="note.id" class="min-w-0">
+          <Card class="flex h-full min-w-0 flex-col gap-3 p-5 shadow-none transition-colors duration-ui hover:border-primary/30">
+            <div
+              role="button"
+              tabindex="0"
+              class="ui-focus -m-2 flex min-w-0 flex-1 cursor-pointer flex-col gap-3 rounded-md p-2 text-left transition-colors duration-ui hover:bg-muted/45"
+              @click="openReview(note)"
+              @keydown.enter.prevent="openReview(note)"
+              @keydown.space.prevent="openReview(note)"
+            >
+              <span class="flex min-w-0 items-start gap-2">
+                <span class="min-w-0 flex-1 line-clamp-2 break-words text-sm font-semibold text-foreground">
+                  {{ note.title || note.rawContent }}
+                </span>
+                <Badge variant="secondary" class="shrink-0">{{ contentTypeLabel[note.contentType] || '文本' }}</Badge>
+              </span>
+              <span class="flex flex-wrap gap-1.5">
+                <Badge :variant="statusInfo(note).variant">
+                  <span
+                    v-if="note.status === 0 || note.status === 1"
+                    class="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none"
+                  />
+                  {{ statusInfo(note).text }}
+                </Badge>
+                <Badge v-for="tag in note.tags" :key="tag" variant="outline">{{ tag }}</Badge>
+              </span>
+              <span v-if="note.intent" class="flex items-start gap-1.5 text-sm leading-5 text-muted-foreground">
+                <component :is="iconMap.bulb" class="mt-0.5 size-3.5 shrink-0 text-primary" />
+                <span class="line-clamp-2 break-words">{{ note.intent }}</span>
+              </span>
+              <span class="line-clamp-3 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
+                {{ note.rawContent }}
+              </span>
+              <span class="mt-auto flex min-w-0 items-center gap-2 border-t border-solid border-border pt-3 text-xs text-muted-foreground">
+                <span>{{ formatTime(note.createTime) }}</span>
+                <Tooltip v-if="note.errorMsg" :content="note.errorMsg">
+                  <span
+                    tabindex="0"
+                    class="ui-focus inline-flex size-4 items-center justify-center rounded-full bg-destructive text-xs text-destructive-foreground"
+                    :aria-label="note.errorMsg"
+                  >!</span>
+                </Tooltip>
+                <span v-if="note.remoteUid" class="truncate">uid: {{ note.remoteUid }}</span>
+                <span class="ml-auto shrink-0 text-primary">审核</span>
+              </span>
             </div>
-            <span class="card-more">审核 ›</span>
-          </div>
-        </div>
-      </div>
+          </Card>
+        </li>
+      </ul>
 
-      <div class="pagination">
-        <n-pagination
-          :page="query.pageNum"
-          :page-size="query.pageSize"
-          :item-count="total"
-          @update:page="onPageChange"
-        />
-      </div>
+      <nav v-if="total > query.pageSize" class="flex items-center justify-center gap-3 py-2" aria-label="收集箱分页">
+        <Button variant="outline" size="sm" :disabled="query.pageNum <= 1" @click="onPageChange(query.pageNum - 1)">
+          上一页
+        </Button>
+        <span class="text-sm tabular-nums text-muted-foreground">
+          {{ query.pageNum }} / {{ Math.ceil(total / query.pageSize) }}
+        </span>
+        <Button
+          variant="outline"
+          size="sm"
+          :disabled="query.pageNum * query.pageSize >= total"
+          @click="onPageChange(query.pageNum + 1)"
+        >
+          下一页
+        </Button>
+      </nav>
     </template>
 
-    <!-- 审核抽屉 -->
-    <n-drawer v-model:show="drawerShow" placement="right" :width="560" class="review-drawer">
-      <n-drawer-content :title="editing ? `审核：${editing.title || '未命名笔记'}` : '审核'">
-        <div v-if="editing" class="review-body">
-          <div class="raw-section">
-            <div class="section-title">原始内容（只读）</div>
-            <pre class="raw-content">{{ editing.rawContent }}</pre>
-          </div>
+    <Drawer
+      v-model:open="drawerShow"
+      :title="editing ? `审核：${editing.title || '未命名笔记'}` : '审核'"
+      class="w-[min(35rem,calc(100%-1rem))]"
+    >
+      <div v-if="editing" class="flex flex-col gap-5">
+        <section>
+          <h3 class="m-0 text-xs font-semibold text-muted-foreground">原始内容（只读）</h3>
+          <pre class="m-0 mt-2 max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md bg-muted p-3 text-sm leading-6 text-muted-foreground">{{ editing.rawContent }}</pre>
+        </section>
 
-          <n-form
-            ref="formRef"
-            :model="formModel"
-            :rules="formRules"
-            label-placement="top"
-            :disabled="!editable"
-          >
-            <n-form-item label="标题" path="title">
-              <n-input v-model:value="formModel.title" placeholder="笔记标题" />
-            </n-form-item>
-            <n-form-item label="目的（为什么会存它、之后想拿它做什么）" path="intent">
-              <n-input v-model:value="formModel.intent" placeholder="一句话说明" />
-            </n-form-item>
-            <n-form-item label="标签" path="tags">
-              <n-dynamic-tags v-model:value="formModel.tags" />
-            </n-form-item>
-            <n-form-item label="整理正文（Markdown，推送 Memos 的主体）" path="organizedContent">
-              <template #label>
-                <span>整理正文（Markdown，推送 Memos 的主体）</span>
-                <n-switch
-                  v-if="formModel.organizedContent"
-                  v-model:value="previewMode"
-                  size="small"
-                  class="preview-switch"
+        <form class="flex flex-col gap-4" @submit.prevent="handleSave">
+          <label class="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+            标题
+            <Input v-model="formModel.title" :disabled="!editable" placeholder="笔记标题" />
+          </label>
+          <label class="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+            目的
+            <span class="text-xs font-normal text-muted-foreground">为什么会存它、之后想拿它做什么</span>
+            <Input v-model="formModel.intent" :disabled="!editable" placeholder="一句话说明" />
+          </label>
+          <fieldset class="m-0 flex min-w-0 flex-col gap-2 border-0 p-0" :disabled="!editable">
+            <legend class="m-0 p-0 text-sm font-medium text-foreground">标签</legend>
+            <div class="flex flex-wrap gap-1.5">
+              <span
+                v-for="tag in formModel.tags"
+                :key="tag"
+                class="inline-flex items-center gap-1 rounded-full border border-solid border-border px-2 py-0.5 text-xs text-foreground"
+              >
+                {{ tag }}
+                <button
+                  type="button"
+                  class="ui-focus rounded-sm text-muted-foreground hover:text-destructive disabled:invisible"
+                  :aria-label="'移除标签 ' + tag"
+                  :disabled="!editable"
+                  @click="removeTag(tag)"
                 >
-                  <template #checked>预览</template>
-                  <template #unchecked>编辑</template>
-                </n-switch>
-              </template>
-              <div v-if="previewMode" class="md-preview" v-html="renderMarkdown(formModel.organizedContent)" />
-              <n-input
-                v-else
-                v-model:value="formModel.organizedContent"
-                type="textarea"
-                :autosize="{ minRows: 8, maxRows: 20 }"
-                placeholder="AI 整理的笔记正文，可编辑"
+                  <component :is="iconMap.close" class="size-3" />
+                </button>
+              </span>
+            </div>
+            <div class="flex gap-2">
+              <Input
+                v-model="newTag"
+                :disabled="!editable"
+                placeholder="输入标签，按回车添加"
+                aria-label="新增标签"
+                @keydown.enter.prevent="addTag"
               />
-            </n-form-item>
-          </n-form>
-        </div>
+              <Button variant="outline" :disabled="!editable" @click="addTag">添加</Button>
+            </div>
+          </fieldset>
 
-        <template #footer>
-          <div v-if="editing" class="drawer-actions">
-            <n-popconfirm @positive-click="handleDelete(editing)">
-              <template #trigger>
-                <n-button size="small" type="error" secondary>删除</n-button>
-              </template>
-              确认删除收集箱记录？（不影响远端已推送的 memo）
-            </n-popconfirm>
-            <n-button
-              v-if="editing.status === 2 || editing.status === 3"
-              size="small"
-              secondary
-              :loading="reorganizing"
-              @click="handleReorganize"
-            >
-              重新整理
-            </n-button>
-            <div class="spacer" />
-            <n-button
-              v-if="editable"
-              size="small"
-              :loading="saving"
-              @click="handleSave"
-            >
-              保存
-            </n-button>
-            <n-button
-              v-if="editing.status === 2"
-              size="small"
-              type="primary"
-              :loading="pushing"
-              @click="handlePush"
-            >
-              <template #icon><n-icon><component :is="iconMap.sync" /></n-icon></template>
-              推送 Memos
-            </n-button>
+          <div class="flex flex-col gap-2">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <label for="inbox-organized-content" class="text-sm font-medium text-foreground">
+                整理正文
+              </label>
+              <div v-if="formModel.organizedContent" class="flex rounded-md bg-muted p-0.5 text-xs">
+                <button
+                  type="button"
+                  class="ui-focus rounded-sm px-2 py-1"
+                  :class="!previewMode ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground'"
+                  :aria-pressed="!previewMode"
+                  @click="previewMode = false"
+                >编辑</button>
+                <button
+                  type="button"
+                  class="ui-focus rounded-sm px-2 py-1"
+                  :class="previewMode ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground'"
+                  :aria-pressed="previewMode"
+                  @click="previewMode = true"
+                >预览</button>
+              </div>
+            </div>
+            <span class="text-xs font-normal text-muted-foreground">Markdown，推送 Memos 的主体</span>
+            <div
+              v-if="previewMode"
+              class="inbox-markdown min-h-48 rounded-md border border-solid border-border bg-muted/40 p-3 text-sm leading-6 text-foreground"
+              v-html="renderMarkdown(formModel.organizedContent)"
+            />
+            <Textarea
+              v-else
+              id="inbox-organized-content"
+              v-model="formModel.organizedContent"
+              class="min-h-52 resize-y"
+              :disabled="!editable"
+              placeholder="AI 整理的笔记正文，可编辑"
+              aria-describedby="inbox-content-error"
+            />
+            <p v-if="contentError" id="inbox-content-error" class="m-0 text-xs text-destructive" role="alert">
+              {{ contentError }}
+            </p>
           </div>
-        </template>
-      </n-drawer-content>
-    </n-drawer>
-  </div>
+        </form>
+      </div>
+
+      <template #footer>
+        <div v-if="editing" class="flex w-full flex-wrap items-center gap-2">
+          <Button variant="destructive" size="sm" @click="confirmDelete = true">删除</Button>
+          <Button
+            v-if="editing.status === 2 || editing.status === 3"
+            variant="outline"
+            size="sm"
+            :disabled="reorganizing"
+            @click="handleReorganize"
+          >
+            {{ reorganizing ? '整理中…' : '重新整理' }}
+          </Button>
+          <span class="flex-1" />
+          <Button v-if="editable" variant="outline" size="sm" :disabled="saving" @click="handleSave">
+            {{ saving ? '保存中…' : '保存' }}
+          </Button>
+          <Button v-if="editing.status === 2" size="sm" :disabled="pushing" @click="handlePush">
+            <component :is="iconMap.sync" class="size-4" />
+            {{ pushing ? '推送中…' : '推送 Memos' }}
+          </Button>
+        </div>
+      </template>
+    </Drawer>
+
+    <Dialog
+      v-model:open="confirmDelete"
+      title="删除收集箱记录？"
+      description="不影响远端已推送的 memo。"
+    >
+      <template #footer>
+        <Button variant="ghost" @click="confirmDelete = false">取消</Button>
+        <Button variant="destructive" @click="editing && handleDelete(editing)">删除</Button>
+      </template>
+    </Dialog>
+  </main>
 </template>
 
 <style scoped>
-.inbox-page {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
+.inbox-markdown :deep(p),
+.inbox-markdown :deep(ul),
+.inbox-markdown :deep(ol),
+.inbox-markdown :deep(blockquote),
+.inbox-markdown :deep(pre) {
+  margin: 0 0 0.75rem;
 }
 
-/* ===== 丢入卡 ===== */
-.capture-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  padding: var(--sp-4);
-  border-radius: var(--r-xl);
-  background: var(--c-brand-bg);
-  border: 1px solid var(--c-brand);
-}
-.capture-hint {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  font-weight: 500;
-}
-.capture-icon { color: var(--c-brand); }
-.capture-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-2);
-}
-.capture-tip { font-size: var(--fs-xs); color: var(--c-text-3); }
-
-/* ===== 工具栏 ===== */
-.toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-}
-.search-input { width: 280px; }
-
-.tab-pills {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-1);
-  flex-wrap: wrap;
-}
-.tab-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
-  padding: var(--sp-1) var(--sp-3);
-  border-radius: 999px;
-  border: 1px solid var(--c-border);
-  background: var(--c-fill);
-  color: var(--c-text-2);
-  font-size: var(--fs-sm);
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-.tab-pill:hover { border-color: var(--c-brand); color: var(--c-brand); }
-.tab-pill.active {
-  background: var(--c-brand);
-  border-color: var(--c-brand);
-  color: #fff;
-}
-.pill-count {
-  font-size: var(--fs-xs);
-  padding: 0 6px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.25);
-}
-.tab-pill:not(.active) .pill-count {
-  background: var(--c-fill-2);
-  color: var(--c-text-2);
-}
-
-/* ===== 列表 ===== */
-.grid-loading { display: flex; justify-content: center; padding: 60px 0; }
-
-.cards-grid {
-  display: grid;
-  grid-template-columns: repeat(1, minmax(0, 1fr));
-  gap: var(--sp-4);
-}
-@media (min-width: 768px) {
-  .cards-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-}
-@media (min-width: 1025px) {
-  .cards-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-}
-
-.inbox-card {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  padding: var(--sp-4);
-  border-radius: var(--r-xl);
-  background: var(--c-fill);
-  border: 1px solid var(--c-border);
-  box-shadow: var(--sh-card);
-  cursor: pointer;
-  transition: transform 0.2s ease-out, box-shadow 0.2s ease-out, border-color 0.2s ease-out;
-  animation: list-in 0.5s ease both;
-}
-.inbox-card:hover {
-  transform: translateY(-4px) scale(1.01);
-  box-shadow: var(--sh-hover);
-  border-color: var(--c-brand);
-}
-
-.card-head { display: flex; align-items: center; gap: var(--sp-2); }
-.card-title {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-md);
+.inbox-markdown :deep(h1),
+.inbox-markdown :deep(h2),
+.inbox-markdown :deep(h3) {
+  margin: 1rem 0 0.5rem;
+  color: rgb(var(--ui-foreground));
   font-weight: 600;
-}
-.type-tag, .status-tag { flex-shrink: 0; }
-.status-spin { margin-right: 2px; }
-
-.card-intent {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-1);
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  line-height: var(--lh-snug);
-}
-.intent-icon { flex-shrink: 0; color: var(--c-brand); margin-top: 2px; }
-
-.card-raw {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  line-height: var(--lh-snug);
+  line-height: 1.4;
 }
 
-.card-tags { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
-.meta-tag { background: var(--c-fill-2); }
-
-.card-foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: auto;
-  padding-top: var(--sp-2);
-  border-top: 1px solid var(--c-border);
-}
-.foot-info {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  min-width: 0;
-  flex: 1 1 auto;
-}
-.card-time { font-size: var(--fs-xs); color: var(--c-text-3); white-space: nowrap; }
-.error-text {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 16px;
-  height: 16px;
-  border-radius: 50%;
-  background: var(--c-error, #d03050);
-  color: #fff;
-  font-size: var(--fs-xs);
-  cursor: help;
-}
-.uid-text { font-size: var(--fs-xs); color: var(--c-text-3); }
-.card-more { font-size: var(--fs-xs); color: var(--c-brand); }
-
-.pagination { display: flex; justify-content: center; padding: var(--sp-4) 0; }
-
-/* ===== 审核抽屉 ===== */
-.review-body { display: flex; flex-direction: column; gap: var(--sp-4); }
-
-.raw-section { display: flex; flex-direction: column; gap: var(--sp-2); }
-.section-title {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  font-weight: 600;
-}
-.raw-content {
-  margin: 0;
-  padding: var(--sp-3);
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 200px;
-  overflow-y: auto;
+.inbox-markdown :deep(a) {
+  color: rgb(var(--ui-primary));
+  text-decoration: underline;
 }
 
-.preview-switch { margin-left: var(--sp-2); }
-.md-preview {
-  padding: var(--sp-3);
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-  max-height: 420px;
-  overflow-y: auto;
+.inbox-markdown :deep(code) {
+  border-radius: 0.25rem;
+  background: rgb(var(--ui-muted));
+  padding: 0.1rem 0.3rem;
+  font-size: 0.875em;
 }
 
-.drawer-actions {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  width: 100%;
+.inbox-markdown :deep(pre) {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: rgb(var(--ui-muted));
+  padding: 0.75rem;
 }
-.spacer { flex: 1; }
 
-@media (max-width: 768px) {
-  .toolbar { gap: var(--sp-2); }
-  .search-input { width: 100%; }
-  .cards-grid { grid-template-columns: 1fr; }
+.inbox-markdown :deep(pre code) {
+  background: transparent;
+  padding: 0;
 }
 </style>

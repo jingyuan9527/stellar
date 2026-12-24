@@ -1,82 +1,75 @@
 <script setup lang="ts">
-import { onMounted, ref, h } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { NButton, NTag, NDataTable, useMessage, NSpace, NTooltip, NPopconfirm } from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { getMyShopOrders, cancelMyShopOrder } from '@/api/shop'
 import { SHOP_ORDER_STATUS as STATUS } from '@/utils/shopOrder'
 import type { ShopOrderVo } from '@/types/api'
 import { formatTime } from '@/utils/format'
-import { useIsMobile } from '@/composables/useBreakpoint'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
-import StateError from '@/components/StateError.vue'
-import BrandEmpty from '@/components/BrandEmpty.vue'
+import { iconMap } from '@/utils/icons'
 import ProductContent from '../components/ProductContent.vue'
 
-const router = useRouter()
-const message = useMessage()
-const isMobile = useIsMobile()
+type BadgeVariant = 'default' | 'secondary' | 'outline' | 'success' | 'warning' | 'destructive'
 
+const router = useRouter()
 const orders = ref<ShopOrderVo[]>([])
 const loading = ref(true)
 const loadError = ref(false)
+const cancellingId = ref<number | null>(null)
+const cancelCandidate = ref<ShopOrderVo | null>(null)
+const cancelDialogOpen = computed({
+  get: () => cancelCandidate.value !== null,
+  set: (open: boolean) => {
+    if (!open) cancelCandidate.value = null
+  },
+})
+const copiedId = ref<number | null>(null)
+let copiedTimer: number | null = null
 
-
-
-function copyCard(cardNo: string) {
-  navigator.clipboard?.writeText(cardNo).then(() => message.success('卡密已复制')).catch(() => message.error('复制失败'))
+function statusVariant(status: number): BadgeVariant {
+  const type = STATUS[status]?.type
+  if (type === 'success' || type === 'warning' || type === 'error') return type === 'error' ? 'destructive' : type
+  return 'secondary'
 }
 
-function renderCard(no: string | null, status: number) {
-  if (!no) {
-    return h('span', { class: 'card-pending' }, status === 0 ? '待交付' : '已取消')
+async function copyCard(order: ShopOrderVo) {
+  if (!order.cardNo) return
+  try {
+    await navigator.clipboard.writeText(order.cardNo)
+    copiedId.value = order.id
+    if (copiedTimer !== null) window.clearTimeout(copiedTimer)
+    copiedTimer = window.setTimeout(() => {
+      copiedId.value = null
+      copiedTimer = null
+    }, 1500)
+  } catch {
+    copiedId.value = null
   }
-  return h(NSpace, { align: 'center', size: 8 }, {
-    default: () => [
-      h('code', { class: 'card-code' }, no),
-      h(NTooltip, null, {
-        trigger: () => h(NButton, { quaternary: true, circle: true, size: 'small', onClick: () => copyCard(no) }, { default: () => '复制' }),
-        default: () => '复制卡密',
-      }),
-    ],
-  })
 }
 
-const allColumns: DataTableColumns<ShopOrderVo> = [
-  { title: '订单号', key: 'orderNo', width: 130 },
-  { title: '商品', key: 'productName', width: 120 },
-  { title: '金额', key: 'amount', width: 90 },
-  {
-    title: '状态', key: 'status', width: 90,
-    render: (row) => h(NTag, { type: STATUS[row.status]?.type || 'default', size: 'small' }, { default: () => STATUS[row.status]?.label || row.status }),
-  },
-  {
-    title: '卡密钥', key: 'cardNo', minWidth: 180,
-    render: (row) => renderCard(row.cardNo, row.status),
-  },
-  {
-    title: '兑换内容', key: 'content', minWidth: 220,
-    // 商品内容仅核销后由后端下发，未核销/待支付订单该列为空
-    render: (row) => (row.contentText || row.contentImage)
-      ? h(ProductContent, { text: row.contentText, image: row.contentImage })
-      : h('span', { class: 'card-pending' }, '-'),
-  },
-  { title: '交付时间', key: 'paidAt', width: 160, render: (row) => row.paidAt ? formatTime(row.paidAt) : '-' },
-  { title: '下单时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
-  {
-    title: '操作', key: 'action', width: 90,
-    render: (row) => row.status === 0
-      ? h(NPopconfirm, { onPositiveClick: () => cancelOrder(row) }, {
-          trigger: () => h(NButton, { size: 'tiny', quaternary: true, type: 'error', loading: cancelling.value }, { default: () => '取消订单' }),
-          default: () => '确定取消该待支付订单？',
-        })
-      : null,
-  },
-]
-// 移动端裁剪：金额/时间为辅助信息，卡密与状态保留
-const columns = useResponsiveColumns(allColumns, new Set(['amount', 'paidAt']), isMobile)
+async function cancelOrder(row: ShopOrderVo) {
+  if (!row.id || cancellingId.value !== null) return
+  cancellingId.value = row.id
+  try {
+    await cancelMyShopOrder(row.id)
+    cancelCandidate.value = null
+    await load()
+  } catch {
+    // 请求拦截器负责即时错误提示。
+  } finally {
+    cancellingId.value = null
+  }
+}
 
-onMounted(load)
+function requestCancel(row: ShopOrderVo) {
+  cancelCandidate.value = row
+}
 
 async function load() {
   loading.value = true
@@ -90,59 +83,132 @@ async function load() {
   }
 }
 
-const cancelling = ref(false)
-
-async function cancelOrder(row: ShopOrderVo) {
-  if (!row.id) return
-  cancelling.value = true
-  try {
-    await cancelMyShopOrder(row.id)
-    message.success('订单已取消')
-    await load()
-  } catch {
-    // 失败提示由请求层统一处理
-  } finally {
-    cancelling.value = false
-  }
-}
+onMounted(load)
+onBeforeUnmount(() => {
+  if (copiedTimer !== null) window.clearTimeout(copiedTimer)
+})
 </script>
 
 <template>
-  <div class="shop-orders">
-    <StateError v-if="loadError" @retry="load" />
+  <main class="mx-auto flex w-full max-w-6xl flex-col gap-5">
+    <PageHeading title="我的订单" description="待支付订单可取消，已交付订单展示卡密钥与兑换内容。" />
 
-    <n-data-table
-      v-else
-      :columns="columns"
-      :data="orders"
-      :loading="loading"
-      :bordered="false"
-      size="small"
-      :scroll-x="1190"
-    >
-      <template #empty>
-        <BrandEmpty
-          size="small"
-          title="暂无订单"
-          description="下单购买商品后订单将在此展示"
-          show-action
-          action-text="去逛逛商品"
-          @action="router.push('/shop/products')"
-        />
+    <ErrorState v-if="loadError" @retry="load" />
+
+    <div v-else-if="loading" class="space-y-2" aria-label="正在加载订单">
+      <Skeleton v-for="item in 6" :key="item" class="h-14 w-full" />
+    </div>
+
+    <Empty v-else-if="orders.length === 0" title="暂无订单" description="下单购买商品后订单将在此展示">
+      <Button @click="router.push('/shop/products')">去逛逛商品</Button>
+    </Empty>
+
+    <template v-else>
+      <div class="hidden overflow-x-auto rounded-lg border border-solid border-border md:block">
+        <table class="w-full min-w-[1050px] border-collapse text-left text-sm">
+          <thead class="bg-muted/50 text-xs text-muted-foreground">
+            <tr>
+              <th class="px-3 py-3 font-medium">订单号</th>
+              <th class="px-3 py-3 font-medium">商品</th>
+              <th class="px-3 py-3 font-medium">状态</th>
+              <th class="px-3 py-3 font-medium">卡密钥</th>
+              <th class="px-3 py-3 font-medium">兑换内容</th>
+              <th class="px-3 py-3 font-medium">交付时间</th>
+              <th class="px-3 py-3 font-medium">下单时间</th>
+              <th class="px-3 py-3 font-medium">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="row in orders" :key="row.id" class="border-t border-border align-top">
+              <td class="break-all px-3 py-3 text-foreground">{{ row.orderNo }}</td>
+              <td class="px-3 py-3 text-foreground">{{ row.productName }}</td>
+              <td class="px-3 py-3">
+                <Badge :variant="statusVariant(row.status)">{{ STATUS[row.status]?.label || row.status }}</Badge>
+              </td>
+              <td class="px-3 py-3">
+                <div v-if="row.cardNo" class="flex items-center gap-1.5">
+                  <code class="break-all text-xs text-foreground">{{ row.cardNo }}</code>
+                  <Button variant="ghost" size="icon" :aria-label="copiedId === row.id ? '卡密已复制' : '复制卡密'" @click="copyCard(row)">
+                    <component :is="copiedId === row.id ? iconMap.checkmark : iconMap.copy" class="size-4" />
+                  </Button>
+                </div>
+                <span v-else class="text-xs text-muted-foreground">{{ row.status === 0 ? '待交付' : '已取消' }}</span>
+              </td>
+              <td class="px-3 py-3">
+                <ProductContent v-if="row.contentText || row.contentImage" :text="row.contentText" :image="row.contentImage" />
+                <span v-else class="text-muted-foreground">-</span>
+              </td>
+              <td class="whitespace-nowrap px-3 py-3 text-muted-foreground">{{ row.paidAt ? formatTime(row.paidAt) : '-' }}</td>
+              <td class="whitespace-nowrap px-3 py-3 text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+              <td class="px-3 py-3">
+                <Button
+                  v-if="row.status === 0"
+                  variant="ghost"
+                  size="sm"
+                  class="text-destructive"
+                  :disabled="cancellingId === row.id"
+                  @click="requestCancel(row)"
+                >
+                  {{ cancellingId === row.id ? '取消中...' : '取消订单' }}
+                </Button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="space-y-3 md:hidden">
+        <article v-for="row in orders" :key="row.id" class="rounded-lg border border-solid border-border bg-card p-4">
+          <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+              <h2 class="m-0 text-base font-semibold text-foreground">{{ row.productName }}</h2>
+              <p class="mb-0 mt-1 break-all text-xs text-muted-foreground">{{ row.orderNo }}</p>
+            </div>
+            <Badge :variant="statusVariant(row.status)">{{ STATUS[row.status]?.label || row.status }}</Badge>
+          </div>
+          <dl class="m-0 mt-4 grid grid-cols-[4.5rem_minmax(0,1fr)] gap-x-3 gap-y-2 text-sm">
+            <template v-if="row.cardNo">
+              <dt class="text-muted-foreground">卡密钥</dt>
+              <dd class="m-0 flex min-w-0 items-start gap-2">
+                <code class="break-all text-xs text-foreground">{{ row.cardNo }}</code>
+                <Button variant="ghost" size="icon" class="size-7 shrink-0" :aria-label="'复制卡密'" @click="copyCard(row)">
+                  <component :is="copiedId === row.id ? iconMap.checkmark : iconMap.copy" class="size-3.5" />
+                </Button>
+              </dd>
+            </template>
+            <template v-if="row.contentText || row.contentImage">
+              <dt class="text-muted-foreground">兑换内容</dt>
+              <dd class="m-0 min-w-0"><ProductContent :text="row.contentText" :image="row.contentImage" /></dd>
+            </template>
+            <dt class="text-muted-foreground">下单时间</dt>
+            <dd class="m-0 text-foreground">{{ formatTime(row.createTime) }}</dd>
+          </dl>
+          <Button
+            v-if="row.status === 0"
+            variant="outline"
+            size="sm"
+            class="mt-4 w-full text-destructive"
+            :disabled="cancellingId === row.id"
+            @click="requestCancel(row)"
+          >
+            {{ cancellingId === row.id ? '取消中...' : '取消订单' }}
+          </Button>
+        </article>
+      </div>
+    </template>
+
+    <Dialog v-model:open="cancelDialogOpen" title="取消订单" description="取消后该待支付订单将无法继续支付。">
+      <p class="m-0 text-sm text-muted-foreground">确定取消订单 {{ cancelCandidate?.orderNo }}？</p>
+      <template #footer>
+        <Button variant="outline" :disabled="cancellingId !== null" @click="cancelCandidate = null">保留订单</Button>
+        <Button
+          variant="destructive"
+          :disabled="cancellingId !== null || !cancelCandidate"
+          @click="cancelCandidate && cancelOrder(cancelCandidate)"
+        >
+          {{ cancellingId !== null ? '取消中...' : '确定取消' }}
+        </Button>
       </template>
-    </n-data-table>
-  </div>
+    </Dialog>
+  </main>
 </template>
-
-<style scoped>
-.shop-orders {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.card-pending {
-  color: var(--c-text-3);
-  font-size: var(--fs-sm);
-}
-</style>

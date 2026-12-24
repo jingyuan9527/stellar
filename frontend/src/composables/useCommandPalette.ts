@@ -3,10 +3,10 @@ import type { Router, RouteRecordRaw } from 'vue-router'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { useMenuStore } from '@/store/menu'
-import { useMessage } from 'naive-ui'
 import { routes } from '@/router'
 import { iconMap } from '@/utils/icons'
 import { pullMemos } from '@/api/memos'
+import { feedback } from '@/utils/feedback'
 
 export interface Command {
   id: string
@@ -24,7 +24,6 @@ const activeIndex = ref(0)
 let router: Router
 let authStore: ReturnType<typeof useAuthStore>
 let menuStore: ReturnType<typeof useMenuStore>
-let message: ReturnType<typeof useMessage>
 let installed = false
 
 let allCommands = computed<Command[]>(() => [])
@@ -87,21 +86,20 @@ const actionCommands: Command[] = [
     action: async () => {
       try {
         await pullMemos()
-        message.success('已触发备忘同步')
+        feedback.success('已触发备忘同步')
       } catch {
-        message.error('同步失败')
+        feedback.error('同步失败')
       }
     },
   },
 ]
 
-/** 在 setup 上下文内安装：捕获 router/store/message（useMessage 需处于 NMessageProvider 子孙）。 */
+/** 在 setup 上下文内安装，捕获路由和 store 供模块级命令复用。 */
 export function installCommandPalette() {
   if (installed) return
   router = useRouter()
   authStore = useAuthStore()
   menuStore = useMenuStore()
-  message = useMessage()
   installed = true
   allCommands = computed<Command[]>(() => [...actionCommands, ...buildNavCommands()])
   filtered = computed<Command[]>(() => {

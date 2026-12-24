@@ -1,13 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { NCard, NButton, NSpace, NSwitch, NIcon, useMessage } from 'naive-ui'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import Button from '@/components/ui/button/Button.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { getMenuVisibilityList, batchUpdateMenuVisibility } from '@/api/menu-visibility'
 import type { MenuVisibilityItem } from '@/types/api'
 import { getRouteToolLeaves } from '@/composables/useRouteTools'
 import { iconMap } from '@/utils/icons'
-import SkeletonList from '@/components/SkeletonList.vue'
-
-const message = useMessage()
 
 interface Row extends MenuVisibilityItem {
   parentName?: string
@@ -20,12 +21,24 @@ interface Group {
 }
 
 const loading = ref(false)
+const loadError = ref(false)
 const saving = ref(false)
 const groups = ref<Group[]>([])
+const notice = ref<{ text: string; tone: 'neutral' | 'error' } | null>(null)
+let noticeTimer: number | null = null
+
+function showNotice(text: string, tone: 'neutral' | 'error' = 'neutral') {
+  notice.value = { text, tone }
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = null
+    noticeTimer = null
+  }, 2800)
+}
 
 /** 按二级菜单分组提取叶子路由（排除天然公开与 hidden），后台可开关 → 仅非天然公开入列 */
 function buildGroups(): Group[] {
-const groupsMap = new Map<string, Group>()
+  const groupsMap = new Map<string, Group>()
   for (const t of getRouteToolLeaves()) {
     if (t.natural) continue
     const group = groupsMap.get(t.parentKey) ?? {
@@ -48,6 +61,7 @@ const groupsMap = new Map<string, Group>()
 
 async function loadData() {
   loading.value = true
+  loadError.value = false
   try {
     const list = await getMenuVisibilityList()
     const configMap = new Map(list.map((v) => [v.routeKey, v]))
@@ -63,25 +77,33 @@ async function loadData() {
       }),
     }))
   } catch {
-    // 错误已由拦截器提示
+    loadError.value = true
   } finally {
     loading.value = false
   }
 }
 
-const allPublic = computed(() => groups.value.every((g) => g.items.every((i) => i.publicVisible === 1)))
+const allPublic = computed(() =>
+  groups.value.length > 0 && groups.value.every((g) => g.items.every((i) => i.publicVisible === 1)),
+)
+const publicCount = computed(() =>
+  groups.value.reduce((count, group) => count + group.items.filter((item) => item.publicVisible === 1).length, 0),
+)
 
 function toggleAll() {
+  if (saving.value) return
   const next = !allPublic.value
   groups.value.forEach((g) => g.items.forEach((i) => (i.publicVisible = next ? 1 : 0)))
 }
 
 function toggleGroup(group: Group) {
+  if (saving.value) return
   const allOn = group.items.every((i) => i.publicVisible === 1)
   group.items.forEach((i) => (i.publicVisible = allOn ? 0 : 1))
 }
 
 async function handleSave() {
+  if (saving.value) return
   saving.value = true
   try {
     const items = groups.value.flatMap((g) =>
@@ -94,149 +116,104 @@ async function handleSave() {
       })),
     )
     await batchUpdateMenuVisibility(items)
-    message.success('已保存，游客侧菜单将在下次加载时生效')
+    showNotice('已保存，游客侧菜单将在下次加载时生效')
   } catch {
-    // 错误已由拦截器提示
+    showNotice('保存失败，请重试。', 'error')
   } finally {
     saving.value = false
   }
 }
 
 onMounted(loadData)
+onBeforeUnmount(() => {
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+})
 </script>
 
 <template>
-  <div class="menu-visibility-page">
-    <NCard title="游客访问配置" :bordered="false">
-      <template #header-extra>
-        <NSpace>
-          <NButton :loading="saving" @click="toggleAll">
-            {{ allPublic ? '全部关闭' : '全部公开' }}
-          </NButton>
-          <NButton type="primary" :loading="saving" @click="handleSave">保存配置</NButton>
-        </NSpace>
-      </template>
-      <NSpace style="margin-bottom: 16px">
-        <span style="color: var(--c-text-2); font-size: var(--fs-sm)">
-          按一级菜单分组，勾选对游客公开的页面。天然公开的首页/聊天/图片等无需配置，不会出现在此列表。
-          管理类页面不建议公开。
-        </span>
-      </NSpace>
-      <div v-if="loading" class="loading"><SkeletonList :rows="3" height="56px" /></div>
-      <div v-else class="group-grid">
-        <NCard
-          v-for="group in groups"
-          :key="group.name"
-          :bordered="true"
-          size="small"
-          class="group-card"
-        >
-          <template #header>
-            <NSpace align="center" size="small">
-              <NIcon v-if="group.icon" size="18" style="color: var(--c-text-3)">
-                <component :is="iconMap[group.icon]" />
-              </NIcon>
-              <span class="group-name">{{ group.name }}</span>
-              <span class="group-count">{{ group.items.length }} 项</span>
-            </NSpace>
-          </template>
-          <template #header-extra>
-            <NButton size="tiny" quaternary type="primary" @click="toggleGroup(group)">
-              {{ group.items.every((i) => i.publicVisible === 1) ? '全部关闭' : '全部公开' }}
-            </NButton>
-          </template>
-          <div class="group-items">
-            <div
-              v-for="row in group.items"
-              :key="row.routeKey"
-              class="group-item"
-              :class="{ public: row.publicVisible === 1 }"
-            >
-              <div class="item-info">
-                <span class="item-name">{{ row.routeName }}</span>
-                <span class="item-path">{{ row.routeKey }}</span>
-              </div>
-              <NSwitch
-                size="small"
-                :value="row.publicVisible === 1"
-                @update:value="(v: boolean) => (row.publicVisible = v ? 1 : 0)"
-              />
-            </div>
-          </div>
-        </NCard>
+  <div class="flex min-w-0 flex-col gap-5">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="游客访问配置" description="按一级菜单分组，勾选对游客公开的页面。天然公开的首页/聊天/图片等无需配置，不会出现在此列表。管理类页面不建议公开。" />
+      <div class="flex flex-wrap gap-2">
+        <Button variant="outline" :disabled="saving || loading || loadError || !groups.length" @click="toggleAll">
+          {{ allPublic ? '全部关闭' : '全部公开' }}
+        </Button>
+        <Button :disabled="saving || loading || loadError || !groups.length" @click="handleSave">
+          {{ saving ? '保存中…' : '保存配置' }}
+        </Button>
       </div>
-    </NCard>
+    </div>
+
+    <div
+      v-if="notice"
+      role="status"
+      class="rounded-md border border-solid px-3 py-2 text-sm"
+      :class="notice.tone === 'error' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'"
+    >
+      {{ notice.text }}
+    </div>
+
+    <div v-if="loading" class="grid gap-5 md:grid-cols-2" aria-label="正在加载访问配置">
+      <div v-for="index in 4" :key="index" class="rounded-lg border border-solid border-border bg-card p-4">
+        <Skeleton class="mb-4 h-6 w-32" />
+        <Skeleton v-for="row in 3" :key="row" class="mb-2 h-10 w-full last:mb-0" />
+      </div>
+    </div>
+    <ErrorState v-else-if="loadError" @retry="loadData" />
+    <Empty
+      v-else-if="!groups.length"
+      title="暂无可配置的页面"
+      description="只有非天然公开的页面会出现在这里。"
+    />
+
+    <div v-else class="grid gap-5 md:grid-cols-2">
+      <section
+        v-for="group in groups"
+        :key="group.name"
+        class="flex min-w-0 flex-col overflow-hidden rounded-lg border border-solid border-border bg-card shadow-ui"
+        :aria-labelledby="`visibility-${group.name}`"
+      >
+        <header class="flex items-center justify-between gap-3 border-b border-solid border-border px-4 py-3">
+          <div class="flex min-w-0 items-center gap-2">
+            <component :is="iconMap[group.icon || 'grid']" v-if="group.icon" class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <h2 :id="`visibility-${group.name}`" class="m-0 truncate text-sm font-semibold text-foreground">{{ group.name }}</h2>
+            <span class="shrink-0 text-xs text-muted-foreground">{{ group.items.length }} 项</span>
+          </div>
+          <Button
+            size="sm"
+            variant="ghost"
+            :disabled="saving"
+            @click="toggleGroup(group)"
+          >
+            {{ group.items.every((i) => i.publicVisible === 1) ? '全部关闭' : '全部公开' }}
+          </Button>
+        </header>
+
+        <ul class="m-0 list-none divide-y divide-border p-0">
+          <li v-for="row in group.items" :key="row.routeKey" class="flex items-center justify-between gap-3 px-4 py-3">
+            <div class="flex min-w-0 flex-col gap-0.5">
+              <span class="truncate text-sm font-medium text-foreground">{{ row.routeName }}</span>
+              <span class="break-all text-xs text-muted-foreground">{{ row.routeKey }}</span>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              :aria-checked="row.publicVisible === 1"
+              :aria-label="`对游客公开 ${row.routeName}`"
+              :disabled="saving"
+              class="ui-focus relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border border-solid border-transparent p-0 transition-colors duration-ui disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+              :class="row.publicVisible === 1 ? 'bg-primary' : 'bg-muted-foreground/40'"
+              @click="row.publicVisible = row.publicVisible === 1 ? 0 : 1"
+            >
+              <span
+                class="pointer-events-none block size-4 rounded-full bg-background shadow-sm transition-transform duration-ui motion-reduce:transition-none"
+                :class="row.publicVisible === 1 ? 'translate-x-4' : 'translate-x-0'"
+              />
+            </button>
+          </li>
+        </ul>
+      </section>
+      <p class="sr-only" aria-live="polite">已公开 {{ publicCount }} 项</p>
+    </div>
   </div>
 </template>
-
-<style scoped>
-.menu-visibility-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.loading {
-  padding: 16px 0;
-}
-
-.group-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
-  gap: 16px;
-}
-
-.group-name {
-  font-weight: 600;
-}
-
-.group-count {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.group-items {
-  display: flex;
-  flex-direction: column;
-}
-
-.group-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 10px 4px;
-  border-bottom: 1px solid var(--c-border);
-}
-
-.group-item:last-child {
-  border-bottom: none;
-}
-
-.group-item.public .item-name {
-  color: var(--c-success);
-}
-
-.item-info {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.item-name {
-  font-size: var(--fs-md);
-}
-
-.item-path {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  word-break: break-all;
-}
-
-@media (max-width: 768px) {
-  .group-grid {
-    grid-template-columns: 1fr;
-  }
-}
-</style>

@@ -21,7 +21,7 @@ Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与
 [![Vite](https://img.shields.io/badge/Vite-646cff?style=flat-square&logo=vite&logoColor=white)](https://vitejs.dev/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-3178c6?style=flat-square&logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Pinia](https://img.shields.io/badge/Pinia-ffd859?style=flat-square&logo=pinia&logoColor=black)](https://pinia.vuejs.org/)
-[![Naive UI](https://img.shields.io/badge/Naive%20UI-18a058?style=flat-square&logo=nuxt&logoColor=white)](https://www.naiveui.com/)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind%20CSS-06B6D4?style=flat-square&logo=tailwindcss&logoColor=white)](https://tailwindcss.com/)
 [![Spring Boot 3](https://img.shields.io/badge/Spring%20Boot%203-6db33f?style=flat-square&logo=springboot&logoColor=white)](https://spring.io/projects/spring-boot)
 [![Java 21](https://img.shields.io/badge/Java%2021-007396?style=flat-square&logo=openjdk&logoColor=white)](https://www.oracle.com/java/)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-4169e1?style=flat-square&logo=postgresql&logoColor=white)](https://www.postgresql.org/)
@@ -46,7 +46,7 @@ Stellar 是一个前后端分离的个人作品站。游客可浏览落地页与
 
 | 层 | 技术 |
 | --- | --- |
-| 前端 | Vue 3 · Vite · TypeScript · Pinia · UnoCSS · Naive UI |
+| 前端 | Vue 3 · Vite · TypeScript · Pinia · Tailwind CSS · Reka UI |
 | 后端 | Spring Boot 3.5 · Java 21 · Maven · MyBatis-Plus · Sa-Token |
 | 数据库 | PostgreSQL |
 | 缓存/会话 | Redis（Sa-Token 持久化 + IP 限流 + Spring Cache） |

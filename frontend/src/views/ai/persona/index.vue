@@ -1,246 +1,113 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
-import {
-  NCard, NSpace, NInput, NButton, NDataTable, NTag, NSwitch,
-  NModal, NForm, NFormItem, NPopconfirm, NInputNumber, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
-import {
-  listAllPersonas, createPersona, updatePersona, togglePersonaEnabled,
-  deletePersona, resetPersona,
-} from '@/api/chat'
+import { onMounted, ref } from 'vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
+import AiConfirmDialog from '../components/AiConfirmDialog.vue'
+import { listAllPersonas, createPersona, updatePersona, togglePersonaEnabled, deletePersona, resetPersona } from '@/api/chat'
 import type { AiPersona } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 
-const message = useMessage()
 const isMobile = useIsMobile()
-
 const loading = ref(false)
 const loadError = ref(false)
 const tableData = ref<AiPersona[]>([])
 
-
-
-const allColumns: DataTableColumns<AiPersona> = [
-  { title: 'ID', key: 'id', width: 70 },
-  { title: '名称', key: 'name', width: 140 },
-  { title: '描述', key: 'description', ellipsis: { tooltip: true } },
-  {
-    title: '系统提示词', key: 'systemPrompt', ellipsis: { tooltip: true },
-    render: (row) => h('span', { style: 'color: var(--c-text-3); font-size: var(--fs-xs)' },
-      row.systemPrompt.slice(0, 80) + (row.systemPrompt.length > 80 ? '...' : '')),
-  },
-  {
-    title: '类型', key: 'builtIn', width: 80,
-    render: (row) => row.builtIn === 1
-      ? h(NTag, { size: 'small', type: 'info', bordered: false }, { default: () => '内置' })
-      : h(NTag, { size: 'small', bordered: false }, { default: () => '自定义' }),
-  },
-  {
-    title: '启用', key: 'enabled', width: 80,
-    render: (row) => h(NSwitch, {
-      value: row.enabled === 1,
-      size: 'small',
-      onUpdateValue: (v: boolean) => handleToggle(row, v ? 1 : 0),
-    }),
-  },
-  { title: '排序', key: 'sortOrder', width: 70 },
-  { title: '更新时间', key: 'updateTime', width: 160, render: (row) => formatTime(row.updateTime) },
-  {
-    title: '操作', key: 'actions', width: 220,
-    render: (row) => h(NSpace, { size: 'small' }, {
-      default: () => [
-        h(NButton, { size: 'small', onClick: () => startEdit(row) }, { default: () => '编辑' }),
-        row.builtIn === 1
-          ? h(NPopconfirm, { onPositiveClick: () => handleReset(row.id) }, {
-              trigger: () => h(NButton, { size: 'small' }, { default: () => '恢复默认' }),
-              default: () => '恢复为默认？',
-            })
-          : h(NPopconfirm, { onPositiveClick: () => handleDelete(row.id) }, {
-              trigger: () => h(NButton, { size: 'small', type: 'error' }, { default: () => '删除' }),
-              default: () => '确认删除？',
-            }),
-      ],
-    }),
-  },
-]
-
-const columns = useResponsiveColumns(allColumns, new Set(['id', 'systemPrompt', 'sortOrder', 'updateTime']), isMobile)
-
 async function loadData() {
   loading.value = true
-  try {
-    tableData.value = await listAllPersonas()
-    loadError.value = false
-  } catch {
-    // 页面级错误占位 + 重试，替代静默失败
-    loadError.value = true
-  } finally {
-    loading.value = false
-  }
+  try { tableData.value = await listAllPersonas(); loadError.value = false } catch { loadError.value = true } finally { loading.value = false }
 }
-
 async function handleToggle(row: AiPersona, enabled: number) {
-  try {
-    await togglePersonaEnabled(row.id, enabled)
-    row.enabled = enabled
-  } catch {
-    // 错误已由拦截器提示
-  }
+  try { await togglePersonaEnabled(row.id, enabled); row.enabled = enabled } catch { /* 拦截器负责提示 */ }
 }
 
-// ===== 新增/编辑 =====
 const editShow = ref(false)
-const editFormRef = ref<FormInst | null>(null)
-const editRules: FormRules = {
-  name: [{ required: true, whitespace: true, message: '请输入人设名称', trigger: ['blur', 'input'] }],
-  systemPrompt: [{ required: true, whitespace: true, message: '请输入系统提示词', trigger: ['blur', 'input'] }],
-}
-const editing = ref<{
-  id: number | null; name: string; systemPrompt: string
-  description: string; sortOrder: number; enabled: number
-} | null>(null)
+const editing = ref<{ id: number | null; name: string; systemPrompt: string; description: string; sortOrder: number; enabled: number } | null>(null)
+const formError = ref('')
+const confirmOpen = ref(false)
+const confirmTitle = ref('')
+const confirmDescription = ref('')
+const confirmAction = ref<(() => Promise<void>) | null>(null)
 
-function startAdd() {
-  editing.value = {
-    id: null, name: '', systemPrompt: '',
-    description: '', sortOrder: 0, enabled: 1,
-  }
-  editShow.value = true
+function askConfirm(title: string, description: string, action: () => Promise<void>) {
+  confirmTitle.value = title
+  confirmDescription.value = description
+  confirmAction.value = action
+  confirmOpen.value = true
 }
 
-function startEdit(row: AiPersona) {
-  editing.value = {
-    id: row.id, name: row.name, systemPrompt: row.systemPrompt,
-    description: row.description || '', sortOrder: row.sortOrder, enabled: row.enabled,
-  }
-  editShow.value = true
+async function executeConfirm() {
+  const action = confirmAction.value
+  confirmAction.value = null
+  if (action) await action()
 }
-
+function startAdd() { editing.value = { id: null, name: '', systemPrompt: '', description: '', sortOrder: 0, enabled: 1 }; formError.value = ''; editShow.value = true }
+function startEdit(row: AiPersona) { editing.value = { id: row.id, name: row.name, systemPrompt: row.systemPrompt, description: row.description || '', sortOrder: row.sortOrder, enabled: row.enabled }; formError.value = ''; editShow.value = true }
+function validate() { if (!editing.value?.name.trim()) return '请输入人设名称'; if (!editing.value.systemPrompt.trim()) return '请输入系统提示词'; return '' }
 async function handleSave() {
   if (!editing.value) return
+  formError.value = validate(); if (formError.value) return
   try {
-    await editFormRef.value?.validate()
-  } catch {
-    return
-  }
-  try {
-    if (editing.value.id) {
-      await updatePersona({
-        id: editing.value.id,
-        name: editing.value.name,
-        systemPrompt: editing.value.systemPrompt,
-        description: editing.value.description,
-        sortOrder: editing.value.sortOrder,
-        enabled: editing.value.enabled,
-      })
-    } else {
-      await createPersona({
-        name: editing.value.name,
-        systemPrompt: editing.value.systemPrompt,
-        description: editing.value.description,
-        sortOrder: editing.value.sortOrder,
-        enabled: editing.value.enabled,
-      })
-    }
-    message.success('已保存')
-    editShow.value = false
-    loadData()
-  } catch {
-    // 接口错误已由拦截器提示，保留弹窗供修正重试
-  }
+    if (editing.value.id) await updatePersona({ id: editing.value.id, name: editing.value.name, systemPrompt: editing.value.systemPrompt, description: editing.value.description, sortOrder: editing.value.sortOrder, enabled: editing.value.enabled })
+    else await createPersona({ name: editing.value.name, systemPrompt: editing.value.systemPrompt, description: editing.value.description, sortOrder: editing.value.sortOrder, enabled: editing.value.enabled })
+    window.$message?.success('已保存'); editShow.value = false; loadData()
+  } catch { /* 拦截器负责提示 */ }
+}
+async function handleDelete(id: number) { try { await deletePersona(id); window.$message?.success('已删除'); loadData() } catch { /* 拦截器负责提示 */ } }
+async function handleReset(id: number) { try { await resetPersona(id); window.$message?.success('已恢复默认'); loadData() } catch { /* 拦截器负责提示 */ } }
+
+function confirmDelete(row: AiPersona) {
+  askConfirm('删除人设', `删除人设「${row.name}」？此操作不可恢复。`, () => handleDelete(row.id))
 }
 
-async function handleDelete(id: number) {
-  try {
-    await deletePersona(id)
-    message.success('已删除')
-    loadData()
-  } catch {
-    // 错误已由拦截器提示
-  }
-}
-
-async function handleReset(id: number) {
-  try {
-    await resetPersona(id)
-    message.success('已恢复默认')
-    loadData()
-  } catch {
-    // 错误已由拦截器提示
-  }
+function confirmReset(row: AiPersona) {
+  askConfirm('恢复默认人设', `将「${row.name}」恢复为默认内容？`, () => handleReset(row.id))
 }
 
 onMounted(loadData)
 </script>
 
 <template>
-  <div class="persona-page">
-    <NCard title="人设管理" :bordered="false">
-      <template #header-extra>
-        <NButton type="primary" @click="startAdd">新增人设</NButton>
-      </template>
-      <StateError v-if="loadError" @retry="loadData" />
-      <NDataTable
-        v-else
-        :columns="columns"
-        :data="tableData"
-        :loading="loading"
-        :row-key="(row: AiPersona) => row.id"
-        :pagination="false"
-        :scroll-x="1200"
-        :bordered="false"
-      >
-        <template #empty>
-          <BrandEmpty size="small" title="暂无人设" description="点击右上角「新增人设」创建第一个角色" show-action action-text="新增人设" @action="startAdd" />
-        </template>
-      </NDataTable>
-    </NCard>
+  <div class="flex min-w-0 flex-col gap-5">
+    <div class="flex flex-wrap items-end justify-between gap-3"><PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="人设管理" description="维护对话角色及注入模型的系统提示词。" /><Button @click="startAdd">新增人设</Button></div>
+    <Card class="overflow-hidden">
+      <ErrorState v-if="loadError" @retry="loadData" />
+      <div v-else-if="loading" class="space-y-3 p-4"><div v-for="n in 5" :key="n" class="h-10 animate-pulse rounded bg-muted" /></div>
+      <Empty v-else-if="tableData.length === 0" title="暂无人设" description="点击右上角「新增人设」创建第一个角色"><Button size="sm" @click="startAdd">新增人设</Button></Empty>
+      <div v-else>
+        <div v-if="!isMobile" class="overflow-x-auto">
+          <table class="w-full min-w-[980px] border-collapse text-left text-sm">
+            <thead class="bg-muted/50 text-xs text-muted-foreground"><tr><th class="px-4 py-3">ID</th><th class="px-4 py-3">名称</th><th class="px-4 py-3">描述</th><th class="px-4 py-3">系统提示词</th><th class="px-4 py-3">类型</th><th class="px-4 py-3">启用</th><th class="px-4 py-3">排序</th><th class="px-4 py-3">更新时间</th><th class="px-4 py-3 text-right">操作</th></tr></thead>
+            <tbody><tr v-for="row in tableData" :key="row.id" class="border-t border-border"><td class="px-4 py-3 text-muted-foreground">{{ row.id }}</td><td class="px-4 py-3 font-medium">{{ row.name }}</td><td class="max-w-40 truncate px-4 py-3 text-muted-foreground" :title="row.description ?? undefined">{{ row.description || '-' }}</td><td class="max-w-64 truncate px-4 py-3 text-xs text-muted-foreground" :title="row.systemPrompt">{{ row.systemPrompt }}</td><td class="px-4 py-3"><Badge :variant="row.builtIn === 1 ? 'default' : 'outline'">{{ row.builtIn === 1 ? '内置' : '自定义' }}</Badge></td><td class="px-4 py-3"><input type="checkbox" class="size-4 accent-primary" :checked="row.enabled === 1" :aria-label="'启用 ' + row.name" @change="handleToggle(row, ($event.target as HTMLInputElement).checked ? 1 : 0)" /></td><td class="px-4 py-3 text-muted-foreground">{{ row.sortOrder }}</td><td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{{ formatTime(row.updateTime) }}</td><td class="px-4 py-3"><div class="flex justify-end gap-1"><Button size="sm" variant="ghost" @click="startEdit(row)">编辑</Button><Button v-if="row.builtIn === 1" size="sm" variant="ghost" @click="confirmReset(row)">恢复默认</Button><Button v-else size="sm" variant="ghost" class="text-destructive" @click="confirmDelete(row)">删除</Button></div></td></tr></tbody>
+          </table>
+        </div>
+      <div v-else class="divide-y divide-border"><article v-for="row in tableData" :key="row.id" class="space-y-2 p-4"><div class="flex items-start justify-between gap-2"><h2 class="m-0 text-sm font-semibold">{{ row.name }}</h2><Badge :variant="row.builtIn === 1 ? 'default' : 'outline'">{{ row.builtIn === 1 ? '内置' : '自定义' }}</Badge></div><p class="m-0 text-sm text-muted-foreground">{{ row.description || '暂无描述' }}</p><label class="flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" class="size-4 accent-primary" :checked="row.enabled === 1" @change="handleToggle(row, ($event.target as HTMLInputElement).checked ? 1 : 0)" />启用</label><div class="flex gap-1"><Button size="sm" variant="outline" @click="startEdit(row)">编辑</Button><Button v-if="row.builtIn === 1" size="sm" variant="ghost" @click="confirmReset(row)">恢复默认</Button><Button v-else size="sm" variant="ghost" class="text-destructive" @click="confirmDelete(row)">删除</Button></div></article></div>
+      </div>
+    </Card>
 
-    <NModal
-      v-model:show="editShow"
-      preset="card"
-      :title="editing?.id ? '编辑人设' : '新增人设'"
-      :style="{ width: 'var(--modal-lg)', maxWidth: '90vw' }"
-    >
-      <NForm v-if="editing" ref="editFormRef" :model="editing" :rules="editRules" label-placement="left" label-width="90">
-        <NFormItem label="名称" path="name">
-          <NInput v-model:value="editing.name" placeholder="人设名称（如 程序员）" />
-        </NFormItem>
-        <NFormItem label="系统提示词" path="systemPrompt">
-          <NInput
-            v-model:value="editing.systemPrompt"
-            type="textarea"
-            :autosize="{ minRows: 6, maxRows: 16 }"
-            placeholder="注入 LLM 的 system prompt，定义人设风格与角色"
-          />
-        </NFormItem>
-        <NFormItem label="描述" path="description">
-          <NInput v-model:value="editing.description" placeholder="人设说明（可选）" />
-        </NFormItem>
-        <NFormItem label="排序" path="sortOrder">
-          <NInputNumber v-model:value="editing.sortOrder" :min="0" />
-        </NFormItem>
-        <NFormItem label="启用" path="enabled">
-          <NSwitch :value="editing.enabled === 1" @update:value="(v: boolean) => editing!.enabled = v ? 1 : 0" />
-        </NFormItem>
-      </NForm>
-      <template #footer>
-        <NSpace justify="end">
-          <NButton @click="editShow = false">取消</NButton>
-          <NButton type="primary" @click="handleSave">保存</NButton>
-        </NSpace>
-      </template>
-    </NModal>
+    <Dialog v-model:open="editShow" :title="editing?.id ? '编辑人设' : '新增人设'">
+      <form v-if="editing" class="space-y-4" @submit.prevent="handleSave">
+        <label class="block text-sm font-medium">名称<Input v-model="editing.name" class="mt-1.5" placeholder="人设名称（如 程序员）" /></label>
+        <label class="block text-sm font-medium">系统提示词<Textarea v-model="editing.systemPrompt" class="mt-1.5" rows="7" placeholder="注入 LLM 的 system prompt，定义人设风格与角色" /></label>
+        <label class="block text-sm font-medium">描述<Input v-model="editing.description" class="mt-1.5" placeholder="人设说明（可选）" /></label>
+        <div class="grid grid-cols-2 gap-3"><label class="block text-sm font-medium">排序<Input v-model="editing.sortOrder" class="mt-1.5" type="number" min="0" /></label><label class="flex items-center gap-2 self-end pb-2 text-sm font-medium"><input v-model="editing.enabled" type="checkbox" :checked="editing.enabled === 1" class="size-4 accent-primary" @change="editing.enabled = ($event.target as HTMLInputElement).checked ? 1 : 0" />启用</label></div>
+        <p v-if="formError" class="m-0 text-sm text-destructive" role="alert">{{ formError }}</p><div class="flex justify-end gap-2"><Button variant="outline" @click="editShow = false">取消</Button><Button type="submit">保存</Button></div>
+      </form>
+    </Dialog>
+    <AiConfirmDialog
+      v-model:open="confirmOpen"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      confirm-text="确认"
+      destructive
+      @confirm="executeConfirm"
+    />
   </div>
 </template>
-
-<style scoped>
-.persona-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-</style>

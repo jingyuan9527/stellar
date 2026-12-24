@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
-import { NButton, NSpace, NSlider, NTabs, NTabPane } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Tabs from '@/components/ui/tabs/Tabs.vue'
 import CoverCanvas from './CoverCanvas.vue'
 import ContentTab from './tabs/ContentTab.vue'
 import BackgroundTab from './tabs/BackgroundTab.vue'
@@ -26,6 +27,14 @@ import '@fontsource/noto-serif-sc/latin-900.css'
 
 const coverStore = useCoverStore()
 const uiStore = useUIStore()
+const tabs = [
+  { value: 'content', label: '内容' },
+  { value: 'background', label: '背景' },
+  { value: 'text', label: '文字' },
+  { value: 'effects', label: '特效' },
+  { value: 'export', label: '导出' },
+]
+const activeTab = ref('content')
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasCompRef = ref<{ getEl: () => HTMLElement | null } | null>(null)
@@ -75,28 +84,35 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="cover-page">
-    <div class="toolbar">
-      <NSpace size="small">
-        <NButton size="small" @click="uiStore.openModal('drafts')">封面草稿</NButton>
-        <NButton size="small" @click="uiStore.openModal('clear')">清空缓存</NButton>
-      </NSpace>
-    </div>
+    <header class="flex flex-wrap items-center justify-between gap-4">
+      <div>
+        <h1 class="text-2xl font-semibold">封面工具</h1>
+        <p class="text-sm text-muted-foreground">编辑文字和样式，预览结果会保持为导出时的静态画面。</p>
+      </div>
+      <div class="flex gap-2">
+        <Button size="sm" variant="outline" @click="uiStore.openModal('drafts')">封面草稿</Button>
+        <Button size="sm" variant="ghost" @click="uiStore.openModal('clear')">清空缓存</Button>
+      </div>
+    </header>
 
     <div class="cover-grid">
-      <div ref="containerRef" class="preview-pane">
+      <section ref="containerRef" class="preview-pane">
         <div class="zoom-toolbar">
-          <NSpace size="small">
-            <NButton size="small" @click="fit">适应窗口</NButton>
-            <NButton size="small" @click="zoom = 1">100%</NButton>
-          </NSpace>
-          <NSlider
-            :value="Math.round(zoom * 100)"
-            :min="10"
-            :max="200"
-            :format-tooltip="(v: number) => `${v}%`"
-            style="flex: 1; max-width: 200px"
-            @update:value="(v: number) => (zoom = v / 100)"
-          />
+          <Button size="sm" variant="outline" @click="fit">适应窗口</Button>
+          <Button size="sm" variant="ghost" @click="zoom = 1">100%</Button>
+          <label class="flex min-w-0 flex-1 items-center gap-2 text-xs text-muted-foreground">
+            <span class="shrink-0">缩放</span>
+            <input
+              :value="Math.round(zoom * 100)"
+              type="range"
+              min="10"
+              max="200"
+              aria-label="画布缩放"
+              class="h-5 min-w-0 max-w-52 flex-1 accent-primary"
+              @input="zoom = Number(($event.target as HTMLInputElement).value) / 100"
+            />
+            <span class="w-10 text-right tabular-nums">{{ Math.round(zoom * 100) }}%</span>
+          </label>
         </div>
         <div class="preview-container">
           <div :style="{ width: `${cfg.width * zoom}px`, height: `${cfg.height * zoom}px` }">
@@ -105,27 +121,17 @@ onBeforeUnmount(() => {
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div class="tabs-pane">
-        <NTabs type="line" animated>
-          <NTabPane name="content" tab="内容">
-            <ContentTab />
-          </NTabPane>
-          <NTabPane name="background" tab="背景">
-            <BackgroundTab />
-          </NTabPane>
-          <NTabPane name="text" tab="文字">
-            <TextStyleTab />
-          </NTabPane>
-          <NTabPane name="effects" tab="特效">
-            <EffectsTab />
-          </NTabPane>
-          <NTabPane name="export" tab="导出">
-            <ExportTab :get-canvas-el="getCanvasEl" />
-          </NTabPane>
-        </NTabs>
-      </div>
+      <aside class="tabs-pane">
+        <Tabs v-model="activeTab" :items="tabs">
+          <template #content-content><ContentTab /></template>
+          <template #content-background><BackgroundTab /></template>
+          <template #content-text><TextStyleTab /></template>
+          <template #content-effects><EffectsTab /></template>
+          <template #content-export><ExportTab :get-canvas-el="getCanvasEl" /></template>
+        </Tabs>
+      </aside>
     </div>
 
     <VideoModals />
@@ -139,12 +145,6 @@ onBeforeUnmount(() => {
   gap: 8px;
   height: var(--content-height);
   min-height: 400px;
-}
-
-.toolbar {
-  display: flex;
-  justify-content: flex-end;
-  flex-shrink: 0;
 }
 
 .cover-grid {
@@ -175,7 +175,7 @@ onBeforeUnmount(() => {
   display: flex;
   align-items: center;
   gap: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
   flex-shrink: 0;
 }
 
@@ -192,7 +192,10 @@ onBeforeUnmount(() => {
   height: 100%;
   overflow-y: auto;
   min-height: 0;
-  padding: 0 4px;
+  padding: 12px;
+  border: 1px solid var(--c-border);
+  border-radius: var(--r-lg);
+  background: var(--c-fill);
 }
 
 @media (max-width: 768px) {

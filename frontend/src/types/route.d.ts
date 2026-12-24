@@ -11,6 +11,10 @@ declare module 'vue-router' {
     requiresAuth?: boolean
     requiresAdmin?: boolean
     group?: string
+    navGroup?: string
+    navTitle?: string
+    navParent?: string
+    navOrder?: number
     description?: string
   }
 }

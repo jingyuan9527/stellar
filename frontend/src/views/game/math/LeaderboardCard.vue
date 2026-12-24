@@ -1,6 +1,5 @@
 <script setup lang="ts">
-// 数学游戏排行榜卡：idle / result 两相位共用（仅空态文案不同）
-import { NCard, NEmpty, NIcon } from 'naive-ui'
+import Empty from '@/components/ui/empty/Empty.vue'
 import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 
@@ -17,65 +16,35 @@ defineProps<{ items: RankItem[]; emptyText: string }>()
 </script>
 
 <template>
-  <NCard :bordered="false">
-    <template #header>
-      <div class="card-header">
-        <NIcon><component :is="iconMap.trophy" /></NIcon>
-        <span>排行榜（前 100）</span>
-      </div>
-    </template>
-    <NEmpty v-if="!items.length" :description="emptyText" />
-    <div v-else class="rank-list">
-      <div v-for="(item, idx) in items" :key="item.id" class="rank-item" :style="{ animationDelay: `${idx * 30}ms` }">
-        <span class="rank-no" :class="{ top: idx < 3 }">{{ idx + 1 }}</span>
-        <span class="rank-name">{{ item.playerName }}</span>
-        <span class="rank-score">{{ item.score }} 分</span>
-        <span class="rank-time">{{ item.totalTime }}s</span>
-        <span class="rank-acc">{{ item.accuracy.toFixed(1) }}%</span>
-        <span class="rank-date">{{ formatTime(item.createTime) }}</span>
-      </div>
+  <section class="overflow-hidden rounded-lg border border-solid border-border bg-card text-card-foreground" aria-labelledby="leaderboard-title">
+    <div class="flex items-center gap-2 border-b border-solid border-border px-4 py-3">
+      <component :is="iconMap.trophy" class="size-4 text-warning" />
+      <h2 id="leaderboard-title" class="m-0 text-sm font-semibold">排行榜（前 100）</h2>
     </div>
-  </NCard>
+    <Empty v-if="!items.length" :title="emptyText" class="py-8" />
+    <div v-else class="overflow-x-auto">
+      <table class="w-full min-w-[620px] border-collapse text-left text-sm">
+        <thead class="text-xs text-muted-foreground">
+          <tr class="border-b border-solid border-border">
+            <th class="w-12 px-4 py-2 font-medium">名次</th>
+            <th class="px-3 py-2 font-medium">玩家</th>
+            <th class="px-3 py-2 text-right font-medium">得分</th>
+            <th class="px-3 py-2 text-right font-medium">用时</th>
+            <th class="px-3 py-2 text-right font-medium">正确率</th>
+            <th class="px-4 py-2 text-right font-medium">时间</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr v-for="(item, idx) in items" :key="item.id" class="border-b border-solid border-border last:border-0">
+            <td class="px-4 py-2.5 tabular-nums" :class="idx < 3 ? 'font-semibold text-warning' : 'text-muted-foreground'">{{ idx + 1 }}</td>
+            <td class="max-w-56 truncate px-3 py-2.5 font-medium">{{ item.playerName }}</td>
+            <td class="px-3 py-2.5 text-right font-semibold tabular-nums">{{ item.score }} 分</td>
+            <td class="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{{ item.totalTime }}s</td>
+            <td class="px-3 py-2.5 text-right tabular-nums text-muted-foreground">{{ item.accuracy.toFixed(1) }}%</td>
+            <td class="whitespace-nowrap px-4 py-2.5 text-right text-xs text-muted-foreground">{{ formatTime(item.createTime) }}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
 </template>
-
-<style scoped>
-.card-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.rank-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.rank-item {
-  display: grid;
-  grid-template-columns: 40px minmax(0, 1fr) auto auto auto auto;
-  gap: 12px;
-  align-items: center;
-  padding: 8px 12px;
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  background: var(--c-fill-2);
-  animation: list-in 0.3s ease both;
-}
-.rank-item:hover { background: var(--c-fill-2); }
-.rank-no {
-  font-weight: 700;
-  text-align: center;
-  color: var(--c-text-3);
-}
-.rank-no.top { color: var(--c-warning-text); }
-.rank-name {
-  font-weight: 600;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.rank-score { color: var(--c-brand); font-weight: 600; }
-.rank-time { color: var(--c-text-3); }
-.rank-acc { color: var(--c-text-3); }
-.rank-date { color: var(--c-text-3); font-size: var(--fs-xs); }
-</style>

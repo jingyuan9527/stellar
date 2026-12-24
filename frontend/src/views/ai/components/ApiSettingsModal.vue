@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  NModal, NForm, NFormItem, NInput, NAutoComplete, NButton, NSpace, useMessage,
-} from 'naive-ui'
-import type { FormInst, FormRules } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Input from '@/components/ui/input/Input.vue'
 import { useUIStore } from '../store/ui'
 import { useApiConfigStore } from '../store/apiConfig'
 import { fetchModels, testConnection } from '../lib/llm'
+import AiNotice from './AiNotice.vue'
+import type { NoticeTone } from './aiNotice'
 
 const uiStore = useUIStore()
 const apiStore = useApiConfigStore()
-const message = useMessage()
 
 const show = computed({
   get: () => uiStore.modal === 'api',
@@ -21,25 +21,30 @@ const formData = ref({ endpoint: '', apiKey: '', model: '' })
 const modelOptions = ref<string[]>([])
 const fetching = ref(false)
 const testing = ref(false)
-
-// 拉取/测试/保存均要求三项齐全：无端点与密钥的模型配置无法调用，统一字段级校验
-const formRef = ref<FormInst | null>(null)
-const formRules: FormRules = {
-  endpoint: [{ required: true, whitespace: true, message: '请输入接口地址', trigger: ['blur', 'input'] }],
-  apiKey: [{ required: true, whitespace: true, message: '请输入 API Key', trigger: ['blur', 'input'] }],
-  model: [{ required: true, whitespace: true, message: '请输入或拉取模型', trigger: ['blur', 'input'] }],
-}
+const errors = ref<Partial<Record<'endpoint' | 'apiKey' | 'model', string>>>({})
+const notice = ref<{ message: string; tone: NoticeTone } | null>(null)
 
 watch(show, (v) => {
   if (v) {
     formData.value = { ...apiStore.state }
     modelOptions.value = apiStore.state.model ? [apiStore.state.model] : []
+    errors.value = {}
+    notice.value = null
   }
 })
 
+function validate() {
+  const next: typeof errors.value = {}
+  if (!formData.value.endpoint.trim()) next.endpoint = '请输入接口地址'
+  if (!formData.value.apiKey.trim()) next.apiKey = '请输入 API Key'
+  if (!formData.value.model.trim()) next.model = '请输入或拉取模型'
+  errors.value = next
+  return Object.keys(next).length === 0
+}
+
 async function handleFetchModels() {
-  if (!formData.value.endpoint || !formData.value.apiKey) {
-    message.warning('请先填写接口地址和 API Key')
+  if (!formData.value.endpoint.trim() || !formData.value.apiKey.trim()) {
+    notice.value = { message: '请先填写接口地址和 API Key', tone: 'warning' }
     return
   }
   fetching.value = true
@@ -49,10 +54,10 @@ async function handleFetchModels() {
       apiKey: formData.value.apiKey,
     })
     if (models.length === 0) {
-      message.info('未获取到模型列表')
+      notice.value = { message: '未获取到模型列表', tone: 'neutral' }
     } else {
       modelOptions.value = models
-      message.success(`已拉取 ${models.length} 个模型`)
+      notice.value = { message: `已拉取 ${models.length} 个模型`, tone: 'success' }
     }
   } catch {
     // 错误提示由 axios 拦截器统一处理
@@ -62,15 +67,11 @@ async function handleFetchModels() {
 }
 
 async function handleTest() {
-  try {
-    await formRef.value?.validate()
-  } catch {
-    return
-  }
+  if (!validate()) return
   testing.value = true
   try {
     await testConnection(formData.value)
-    message.success('连通正常，可正常调用')
+    notice.value = { message: '连通正常，可正常调用', tone: 'success' }
   } catch {
     // 错误提示由 axios 拦截器统一处理
   } finally {
@@ -78,69 +79,73 @@ async function handleTest() {
   }
 }
 
-async function handleSave() {
-  try {
-    await formRef.value?.validate()
-  } catch {
-    return
-  }
+function handleSave() {
+  if (!validate()) return
   apiStore.update(formData.value)
-  message.success('API 配置已保存')
   show.value = false
 }
 </script>
 
 <template>
-  <NModal
-    v-model:show="show"
-    preset="card"
-    title="API 设置"
-    :style="{ width: 'var(--modal-md)', maxWidth: '90vw' }"
-  >
-    <NForm ref="formRef" :model="formData" :rules="formRules" label-placement="top">
-      <NFormItem label="接口地址" path="endpoint">
-        <NInput
-          v-model:value="formData.endpoint"
-          placeholder="https://api.openai.com"
-        />
-      </NFormItem>
-      <NFormItem label="API Key" path="apiKey">
-        <NInput
-          v-model:value="formData.apiKey"
-          type="password"
-          show-password-on="click"
-          placeholder="sk-..."
-        />
-      </NFormItem>
-      <NFormItem label="模型名称" path="model">
-        <div style="display: flex; gap: 8px; width: 100%">
-          <NAutoComplete
-            v-model:value="formData.model"
-            :options="modelOptions.map((m) => ({ label: m, value: m }))"
-            placeholder="gpt-4o-mini，或点右侧拉取"
-            clearable
-          />
-          <NButton :loading="fetching" @click="handleFetchModels">拉取模型</NButton>
-        </div>
-      </NFormItem>
-    </NForm>
-    <NButton block :loading="testing" @click="handleTest">
-      测试连通（发送一条测试请求）
-    </NButton>
-    <p class="hint">API Key 存于浏览器本地，仅适合个人使用；多人共享需自建代理后端。</p>
-    <template #footer>
-      <NSpace justify="end">
-        <NButton @click="show = false">取消</NButton>
-        <NButton type="primary" @click="handleSave">保存</NButton>
-      </NSpace>
-    </template>
-  </NModal>
-</template>
+  <Dialog v-model:open="show" title="API 设置" description="配置个人使用的模型接口，保存后仅存于当前浏览器。">
+    <div class="flex flex-col gap-4.5">
+      <AiNotice v-if="notice" :message="notice.message" :tone="notice.tone" @dismiss="notice = null" />
 
-<style scoped>
-.hint {
-  color: var(--n-text-color-3, var(--c-text-3));
-  font-size: var(--fs-xs);
-  margin: 12px 0 0;
-}
-</style>
+      <label class="flex flex-col gap-1.5">
+        <span class="text-sm font-medium text-foreground">接口地址</span>
+        <Input
+          v-model="formData.endpoint"
+          placeholder="https://api.openai.com"
+          :aria-invalid="!!errors.endpoint"
+          @update:model-value="errors.endpoint = ''"
+        />
+        <span v-if="errors.endpoint" class="text-xs text-destructive" role="alert">{{ errors.endpoint }}</span>
+      </label>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="text-sm font-medium text-foreground">API Key</span>
+        <Input
+          v-model="formData.apiKey"
+          type="password"
+          placeholder="sk-..."
+          autocomplete="off"
+          :aria-invalid="!!errors.apiKey"
+          @update:model-value="errors.apiKey = ''"
+        />
+        <span v-if="errors.apiKey" class="text-xs text-destructive" role="alert">{{ errors.apiKey }}</span>
+      </label>
+
+      <label class="flex flex-col gap-1.5">
+        <span class="text-sm font-medium text-foreground">模型名称</span>
+        <div class="flex flex-col gap-2 sm:flex-row">
+          <Input
+            v-model="formData.model"
+            list="ai-api-model-options"
+            placeholder="gpt-4o-mini，或点右侧拉取"
+            :aria-invalid="!!errors.model"
+            @update:model-value="errors.model = ''"
+          />
+          <datalist id="ai-api-model-options">
+            <option v-for="model in modelOptions" :key="model" :value="model" />
+          </datalist>
+          <Button variant="outline" class="flex-shrink-0" :disabled="fetching" @click="handleFetchModels">
+            {{ fetching ? '拉取中…' : '拉取模型' }}
+          </Button>
+        </div>
+        <span v-if="errors.model" class="text-xs text-destructive" role="alert">{{ errors.model }}</span>
+      </label>
+
+      <Button variant="outline" class="w-full" :disabled="testing" @click="handleTest">
+        {{ testing ? '测试中…' : '测试连通（发送一条测试请求）' }}
+      </Button>
+      <p class="m-0 text-xs leading-5 text-muted-foreground">
+        API Key 存于浏览器本地，仅适合个人使用；多人共享需自建代理后端。
+      </p>
+    </div>
+
+    <template #footer>
+      <Button variant="ghost" @click="show = false">取消</Button>
+      <Button @click="handleSave">保存</Button>
+    </template>
+  </Dialog>
+</template>

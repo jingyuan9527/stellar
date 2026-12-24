@@ -1,13 +1,13 @@
 <script setup lang="ts">
-// 分类新增/编辑弹窗：名称输入 + 保存，API 自持。
 import { ref, watch } from 'vue'
-import { NButton, NInput, NModal, NSpace, useMessage } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Input from '@/components/ui/input/Input.vue'
 import { createBookmarkCategory, updateBookmarkCategory } from '@/api/bookmarks'
 import type { BookmarkCategory } from '@/types/api'
 
 const props = defineProps<{
   show: boolean
-  /** null=新增，非 null=编辑该分类 */
   editing: BookmarkCategory | null
 }>()
 
@@ -16,7 +16,6 @@ const emit = defineEmits<{
   (e: 'saved'): void
 }>()
 
-const message = useMessage()
 const name = ref('')
 const saving = ref(false)
 
@@ -30,10 +29,10 @@ async function submit() {
   try {
     if (props.editing) {
       await updateBookmarkCategory(props.editing.id, name.value.trim())
-      message.success('分类已更新')
+      window.$message?.success('分类已更新')
     } else {
       await createBookmarkCategory(name.value.trim())
-      message.success('分类已创建')
+      window.$message?.success('分类已创建')
     }
     emit('update:show', false)
     emit('saved')
@@ -44,19 +43,19 @@ async function submit() {
 </script>
 
 <template>
-  <n-modal
-    :show="show"
-    preset="card"
+  <Dialog
+    :open="show"
     :title="editing ? '编辑分类' : '新增分类'"
-    style="width: min(92vw, 420px)"
-    @update:show="(v: boolean) => emit('update:show', v)"
+    class="max-w-md"
+    @update:open="(v) => { if (v !== undefined) emit('update:show', v) }"
   >
-    <n-input v-model:value="name" placeholder="分类名称" @keyup.enter="submit" />
+    <label class="flex flex-col gap-1.5 text-sm font-medium text-foreground">
+      分类名称
+      <Input v-model="name" placeholder="分类名称" autofocus @keydown.enter="submit" />
+    </label>
     <template #footer>
-      <n-space justify="end">
-        <n-button @click="emit('update:show', false)">取消</n-button>
-        <n-button type="primary" :loading="saving" @click="submit">保存</n-button>
-      </n-space>
+      <Button variant="outline" @click="emit('update:show', false)">取消</Button>
+      <Button :disabled="saving || !name.trim()" @click="submit">{{ saving ? '保存中…' : '保存' }}</Button>
     </template>
-  </n-modal>
+  </Dialog>
 </template>

@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { NButton, NSpace, NSelect, NTag, NAlert, useMessage } from 'naive-ui'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import { iconMap } from '@/utils/icons'
 import JsonNode from './JsonNode.vue'
 
-const message = useMessage()
 const fileInputRef = ref<HTMLInputElement | null>(null)
 
 const source = ref('')
@@ -51,7 +52,7 @@ function format() {
   if (!parsed.value) {
     parse(source.value)
     if (error.value) {
-      message.error('JSON 无效，无法格式化')
+      window.$message?.error('JSON 无效，无法格式化')
       return
     }
   }
@@ -65,7 +66,7 @@ function minify() {
     source.value = JSON.stringify(JSON.parse(source.value))
     parse(source.value)
   } catch (e) {
-    message.error('JSON 无效，无法压缩')
+    window.$message?.error('JSON 无效，无法压缩')
   }
 }
 
@@ -78,21 +79,21 @@ function collapseAll() {
 
 async function copyFormatted() {
   if (!parsed.value) {
-    message.warning('请先输入有效 JSON')
+    window.$message?.warning('请先输入有效 JSON')
     return
   }
   const text = viewMode.value === 'tree' ? parsed.value.raw : JSON.stringify(JSON.parse(source.value), null, indent.value)
   try {
     await navigator.clipboard.writeText(text)
-    message.success('已复制格式化结果')
+    window.$message?.success('已复制格式化结果')
   } catch {
-    message.error('复制失败')
+    window.$message?.error('复制失败')
   }
 }
 
 function download() {
   if (!parsed.value && !source.value.trim()) {
-    message.warning('无内容可下载')
+    window.$message?.warning('无内容可下载')
     return
   }
   const text = parsed.value ? parsed.value.raw : source.value
@@ -124,8 +125,8 @@ function onUpload(event: Event) {
   reader.onload = () => {
     source.value = String(reader.result ?? '')
     parse(source.value)
-    if (error.value) message.error(`解析失败：${error.value}`)
-    else message.success(`已加载 ${file.name}`)
+    if (error.value) window.$message?.error(`解析失败：${error.value}`)
+    else window.$message?.success(`已加载 ${file.name}`)
   }
   reader.readAsText(file)
   input.value = ''
@@ -136,82 +137,116 @@ const prettyText = computed(() => {
   if (!parsed.value) return ''
   return JSON.stringify(JSON.parse(source.value), null, indent.value)
 })
+
+function setViewMode(mode: 'tree' | 'pretty') {
+  viewMode.value = mode
+}
+
+function setIndent(value: number) {
+  indent.value = value
+  format()
+}
 </script>
 
 <template>
-  <div class="json-page">
-    <div class="toolbar">
-      <NSpace size="small" wrap>
-        <NButton size="small" type="primary" @click="format">格式化</NButton>
-        <NButton size="small" @click="minify">压缩</NButton>
-        <NButton size="small" @click="expandAll">展开全部</NButton>
-        <NButton size="small" @click="collapseAll">折叠全部</NButton>
-        <NButton size="small" @click="loadExample">示例</NButton>
+  <main class="flex h-[var(--content-height)] min-h-[30rem] min-w-0 flex-col gap-4">
+    <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-solid border-border bg-card p-2.5">
+      <div class="flex flex-wrap items-center gap-1.5" role="toolbar" aria-label="JSON 操作">
+        <Button size="sm" @click="format">格式化</Button>
+        <Button size="sm" variant="outline" @click="minify">压缩</Button>
+        <Button size="sm" variant="outline" @click="expandAll">展开全部</Button>
+        <Button size="sm" variant="outline" @click="collapseAll">折叠全部</Button>
+        <Button size="sm" variant="ghost" @click="loadExample">示例</Button>
         <input
           ref="fileInputRef"
           id="json-file-input"
           type="file"
           accept=".json,application/json,text/plain"
-          style="display: none"
+          class="hidden"
           @change="onUpload"
         />
-        <NButton size="small" @click="fileInputRef?.click()">上传文件</NButton>
-        <NButton size="small" @click="copyFormatted">复制结果</NButton>
-        <NButton size="small" @click="download">下载</NButton>
-        <NButton size="small" type="error" quaternary @click="clearAll">清空</NButton>
-      </NSpace>
-      <NSpace size="small" align="center">
-        <NSelect
-          v-model:value="viewMode"
-          size="small"
-          style="width: 132px"
-          :options="[
-            { label: '树形视图', value: 'tree' },
-            { label: '格式化文本', value: 'pretty' },
-          ]"
-        />
-        <NSelect
-          v-model:value="indent"
-          size="small"
-          style="width: 102px"
-          :options="[
-            { label: '2 空格', value: 2 },
-            { label: '4 空格', value: 4 },
-          ]"
-          @update:value="format"
-        />
-        <NTag v-if="parsed" size="small" :bordered="false" type="success">{{ fileSize }} B</NTag>
-        <NTag v-if="parsed" size="small" :bordered="false" type="info">
-          {{ Array.isArray(parsed.tree) ? 'Array' : 'Object' }}
-        </NTag>
-      </NSpace>
+        <Button size="sm" variant="ghost" @click="fileInputRef?.click()">上传文件</Button>
+        <Button size="sm" variant="ghost" @click="copyFormatted">复制结果</Button>
+        <Button size="sm" variant="ghost" @click="download">下载</Button>
+        <Button size="sm" variant="ghost" class="text-destructive hover:bg-destructive/10 hover:text-destructive" @click="clearAll">
+          清空
+        </Button>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex rounded-md bg-muted p-0.5 text-xs" role="group" aria-label="视图模式">
+          <button
+            type="button"
+            class="ui-focus rounded-sm px-2 py-1"
+            :class="viewMode === 'tree' ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground'"
+            :aria-pressed="viewMode === 'tree'"
+            @click="setViewMode('tree')"
+          >树形视图</button>
+          <button
+            type="button"
+            class="ui-focus rounded-sm px-2 py-1"
+            :class="viewMode === 'pretty' ? 'bg-card font-medium text-foreground shadow-sm' : 'text-muted-foreground'"
+            :aria-pressed="viewMode === 'pretty'"
+            @click="setViewMode('pretty')"
+          >格式化文本</button>
+        </div>
+        <div class="flex items-center gap-1 text-xs text-muted-foreground">
+          <label for="json-indent" class="sr-only">缩进</label>
+          <select
+            id="json-indent"
+            class="ui-focus h-8 rounded-md border border-solid border-input bg-card px-2 text-xs text-foreground"
+            :value="indent"
+            @change="(e: Event) => setIndent(Number((e.target as HTMLSelectElement).value))"
+          >
+            <option :value="2">2 空格</option>
+            <option :value="4">4 空格</option>
+          </select>
+          <Badge v-if="parsed" variant="success">{{ fileSize }} B</Badge>
+          <Badge v-if="parsed" variant="secondary">{{ Array.isArray(parsed.tree) ? 'Array' : 'Object' }}</Badge>
+        </div>
+      </div>
     </div>
 
-    <NAlert v-if="error" type="error" :show-icon="false" closable class="err-bar" @close="error = ''">
-      <span class="mono">{{ error }}</span>
-    </NAlert>
+    <div
+      v-if="error"
+      role="alert"
+      class="flex items-start justify-between gap-3 rounded-md border border-solid border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+    >
+      <span class="min-w-0 break-all font-mono">{{ error }}</span>
+      <button
+        type="button"
+        class="ui-focus rounded-sm p-0.5 hover:bg-destructive/10"
+        aria-label="关闭错误提示"
+        @click="error = ''"
+      >
+        <component :is="iconMap.close" class="size-4" />
+      </button>
+    </div>
 
-    <div class="split">
-      <div class="pane input-pane">
-        <div class="pane-title">原文编辑</div>
+    <div class="grid min-h-0 flex-1 gap-3 max-md:grid-rows-[20rem_26rem] md:grid-cols-2">
+      <section class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-solid border-border bg-card">
+        <h2 class="m-0 shrink-0 border-b border-solid border-border px-3 py-2 text-xs font-medium text-muted-foreground">原文编辑</h2>
         <textarea
           v-model="source"
-          class="editor"
+          class="min-h-0 flex-1 resize-none border-0 bg-transparent p-3 font-mono text-sm leading-7 text-foreground outline-none placeholder:text-muted-foreground"
+          aria-label="JSON 原文"
           spellcheck="false"
-          placeholder="在此粘贴或输入 JSON，左侧栏实时解析展示树形结构…"
+          placeholder="在此粘贴或输入 JSON，右侧会实时解析展示树形结构"
           @input="onInput"
         />
-      </div>
+      </section>
 
-      <div class="pane output-pane">
-        <div class="pane-title">解析结果</div>
-        <div v-if="error" class="empty">
-          <span class="mono err">JSON 解析失败，请检查语法</span>
+      <section class="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-lg border border-solid border-border bg-card">
+        <h2 class="m-0 shrink-0 border-b border-solid border-border px-3 py-2 text-xs font-medium text-muted-foreground">解析结果</h2>
+        <div v-if="error" class="flex flex-1 items-center justify-center p-6 text-center text-sm text-destructive">
+          JSON 解析失败，请检查语法
         </div>
-        <div v-else-if="!parsed" class="empty">
-          输入合法 JSON 后，此处展示可折叠的树形结构
-        </div>
-        <div v-else-if="viewMode === 'tree'" class="tree-wrap">
+        <Empty
+          v-else-if="!parsed"
+          class="m-4 flex-1"
+          title="等待输入 JSON"
+          description="输入合法 JSON 后，此处展示可折叠的树形结构"
+        />
+        <div v-else-if="viewMode === 'tree'" class="ui-scrollbar min-h-0 flex-1 overflow-auto px-1 py-2">
           <JsonNode
             :value="parsed.tree"
             name=""
@@ -221,127 +256,8 @@ const prettyText = computed(() => {
             :collapse-signal="collapseSignal"
           />
         </div>
-        <pre v-else class="pretty">{{ prettyText }}</pre>
-      </div>
+        <pre v-else class="ui-scrollbar m-0 min-h-0 flex-1 overflow-auto p-3 font-mono text-sm leading-7 text-foreground">{{ prettyText }}</pre>
+      </section>
     </div>
-  </div>
+  </main>
 </template>
-
-<style scoped>
-.json-page {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  height: var(--content-height);
-  min-height: 400px;
-}
-
-.toolbar {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: 12px;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-}
-
-.err-bar {
-  flex-shrink: 0;
-}
-
-.mono {
-  font-family: var(--mono-font);
-}
-.mono.err {
-  color: var(--c-error);
-}
-
-.split {
-  flex: 1;
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 12px;
-  min-height: 0;
-}
-
-.pane {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-xl);
-  overflow: hidden;
-  background-color: var(--c-fill-2);
-}
-
-.pane-title {
-  flex-shrink: 0;
-  padding: 6px 12px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  background-color: var(--c-fill-2);
-  border-bottom: 1px solid var(--c-border);
-}
-
-.editor {
-  flex: 1;
-  min-height: 0;
-  resize: none;
-  border: none;
-  outline: none;
-  padding: 12px;
-  font-family: var(--mono-font);
-  font-size: var(--fs-sm);
-  line-height: 1.7;
-  background: transparent;
-  color: var(--n-text-color, inherit);
-  white-space: pre;
-  overflow: auto;
-  tab-size: 2;
-}
-
-.output-pane {
-  position: relative;
-}
-
-.tree-wrap {
-  flex: 1;
-  overflow: auto;
-  padding: 8px 4px;
-  min-height: 0;
-}
-
-.pretty {
-  flex: 1;
-  margin: 0;
-  padding: 12px;
-  overflow: auto;
-  font-family: var(--mono-font);
-  font-size: var(--fs-sm);
-  line-height: 1.7;
-  white-space: pre;
-  color: var(--n-text-color, inherit);
-}
-
-.empty {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--c-text-3);
-  font-size: var(--fs-sm);
-  padding: 24px;
-  text-align: center;
-}
-
-@media (max-width: 768px) {
-  .json-page {
-    height: auto;
-    min-height: 0;
-  }
-  .split {
-    grid-template-columns: 1fr;
-    grid-template-rows: 320px 420px;
-  }
-}
-</style>

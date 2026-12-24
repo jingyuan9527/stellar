@@ -10,7 +10,7 @@
 - 新建 `components/CommandPalette.vue` + `composables/useCommandPalette.ts`（模块级单例状态），在 `App.vue` 全局挂载。
 - 命令源：路由表（Root 子树叶子 → 跳页）；`api/memos` 等 → 动作命令。
 - 全局 `window.keydown` 监听：`metaKey`(mac) / `ctrlKey`(win) + `K` 唤起。
-- 复用 NaiveUI 模态 + 现有图标（`utils/icons.ts`）；键盘导航 ↑↓/Enter/Esc。
+- 复用本地 UI 原语和 `iconMap`（`utils/icons.ts`）；键盘导航 ↑↓/Enter/Esc。
 
 ## 影响
 - 仅前端；与现有快捷键无冲突（未见 K 键占用）。
@@ -22,7 +22,7 @@
 
 ## 实现记录（2026-09-03）
 - 新增 `composables/useCommandPalette.ts`：模块级单例状态（open/query/activeIndex）+ 命令构建。跳页命令遍历 Root 路由子树取叶子（带 `meta.icon/title`）；动作命令含「新建 AI 对话」「立即同步备忘」。
-- 新增 `components/CommandPalette.vue`：NaiveUI 弹窗，输入框 + 分组列表 + 键盘导航（↑↓ 移动、Enter 执行、Esc 关闭），聚焦自动管理。
+- 新增 `components/CommandPalette.vue`：本地 `components/ui` 弹窗，输入框 + 分组列表 + 键盘导航（↑↓ 移动、Enter 执行、Esc 关闭），聚焦自动管理。
 - `App.vue` 全局 `Ctrl/⌘ + K` 唤起并挂载组件；`installCommandPalette()` 在组件 setup（NMessageProvider 子孙）内捕获 router/store/message。
 - 备忘为远端同步模型、无本地新建端点，故以「立即同步备忘」替代原「新建备忘」；「聚焦搜索」由面板输入过滤满足。
 - 纯前端，零后端改动。

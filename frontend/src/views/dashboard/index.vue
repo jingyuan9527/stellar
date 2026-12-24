@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, h, onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
-import { NCard, NGrid, NGridItem, NIcon, NStatistic, NTag } from 'naive-ui'
 import Chart from '@/components/Chart.vue'
 import StateError from '@/components/StateError.vue'
-import BrandEmpty from '@/components/BrandEmpty.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import { useAuthStore } from '@/store/auth'
 import { useThemeStore } from '@/store/theme'
 import { getChartColors } from '@/utils/chartColors'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import { iconMap } from '@/utils/icons'
 import { getDashboardStats } from '@/api/dashboard'
 import type { DashboardStats, DashboardTaskStat } from '@/types/api'
@@ -94,12 +97,6 @@ const todayShare = computed<number | null>(() => {
   if (!total || !today) return null
   return Math.round((today / total) * 100)
 })
-
-function renderStatIcon(name: string, color: string) {
-  const Icon = iconMap[name]
-  if (!Icon) return null
-  return h(NIcon, { size: 24, color }, { default: () => h(Icon) })
-}
 
 // ===== 近 7 日趋势（双轴柱状：Token / 调用） =====
 const trendOption = computed<EChartsCoreOption>(() => {
@@ -277,446 +274,180 @@ onMounted(loadStats)
 </script>
 
 <template>
-  <div class="dashboard">
-    <!-- 欢迎区：纯文本头（随深浅主题自适应，无强调色卡） -->
-    <header class="welcome">
-      <div class="welcome-text">
-        <h2>{{ greeting }}，{{ authStore.userInfo?.nickname || '用户' }} 👋</h2>
-        <p>Stellar 个人实验沉淀池 · 仪表盘总览</p>
-      </div>
-      <div class="welcome-date">{{ todayText }}</div>
-    </header>
+  <div class="mx-auto flex w-full max-w-[1240px] min-w-0 flex-col gap-7 px-0.5 pb-6">
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-6">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" eyebrow="个人工作台" :title="`${greeting}，${authStore.userInfo?.nickname || '用户'}`" description="你的知识、工具和实验，都在这里留下一点轨迹。" />
+      <span class="inline-flex items-center rounded-full border border-solid border-border bg-card px-3 py-1.5 text-xs text-muted-foreground">
+        {{ todayText }}
+      </span>
+    </div>
 
     <StateError v-if="loadError" @retry="loadStats" />
 
-    <!-- AI 调用概览 -->
-    <div class="section-title">AI 调用概览</div>
-    <div class="kpi-grid kpi-grid-3">
-      <NCard
-        v-for="(item, idx) in aiKpiCards"
-        :key="item.label"
-        :bordered="false"
-        class="stat-card"
-        :loading="loading"
-        :style="{ animationDelay: idx * 40 + 'ms' }"
-      >
-        <div class="stat">
-          <div class="stat-icon" :style="{ background: item.color + '1a' }">
-            <component :is="renderStatIcon(item.icon, item.color)" />
-          </div>
-          <NStatistic :label="item.label" :value="formatNumber(item.value)" />
-          <span
-            v-if="item.delta"
-            class="kpi-delta"
-            :class="item.delta.up ? 'up' : 'down'"
-            :title="`较前 7 日${item.delta.up ? '上升' : '下降'} ${item.delta.pct}%`"
-          >
-            <NIcon size="14"><component :is="item.delta.up ? iconMap.arrowUp : iconMap.arrowDown" /></NIcon>
-            {{ item.delta.pct }}%
-          </span>
-        </div>
-      </NCard>
-    </div>
-
-    <!-- 今日生成 -->
-    <div class="section-title">今日生成</div>
-    <div class="kpi-grid kpi-grid-4">
-      <NCard
-        v-for="(item, idx) in todayKpiCards"
-        :key="item.label"
-        :bordered="false"
-        class="stat-card"
-        :loading="loading"
-        :style="{ animationDelay: idx * 40 + 'ms' }"
-      >
-        <div class="stat">
-          <div class="stat-icon" :style="{ background: item.color + '1a' }">
-            <component :is="renderStatIcon(item.icon, item.color)" />
-          </div>
-          <NStatistic :label="item.label" :value="formatNumber(item.value)" />
-        </div>
-        <div v-if="item.sub != null" class="stat-sub">今日占近 7 日 {{ item.sub }}%</div>
-      </NCard>
-    </div>
-
-    <!-- 近 7 日趋势 -->
-    <NCard title="近 7 日 AI 调用趋势" :bordered="false" :loading="loading">
-      <div v-if="stats?.aiUsage?.dailyTrend?.length" class="trend">
-        <Chart :option="trendOption" height="240px" />
-        <div v-if="trendInsight" class="trend-caption">
-          <NIcon size="15" :class="trendInsight.up ? 'up' : 'down'">
-            <component :is="trendInsight.up ? iconMap.arrowUp : iconMap.arrowDown" />
-          </NIcon>
-          <span>近 7 日共 {{ formatNumber(trendInsight.total) }} 次调用，后半周较前半周
-            <b :class="trendInsight.up ? 'up' : 'down'">{{ trendInsight.up ? '上升' : '下降' }} {{ trendInsight.pct }}%</b>；
-            峰值 {{ trendInsight.peakDate }}（{{ formatNumber(trendInsight.peakCalls) }} 次）</span>
-        </div>
-      </div>
-      <BrandEmpty size="small" description="暂无数据" v-else />
-    </NCard>
-
-    <!-- AI 生成质量 -->
-    <div class="section-title">AI 生成质量</div>
-    <NGrid :x-gap="16" :y-gap="16" :cols="3" responsive="screen" item-responsive>
-      <NGridItem v-for="(item, idx) in taskQualityCards" :key="item.title" span="3 m:1">
-        <NCard :bordered="false" class="quality-card" :loading="loading" :style="{ animationDelay: idx * 40 + 'ms' }">
-          <div class="quality-head">
-            <div class="stat-icon" :style="{ background: item.color + '1a' }">
-              <component :is="renderStatIcon(item.icon, item.color)" />
-            </div>
-            <span class="quality-title">{{ item.title }}</span>
-            <NTag size="small" :bordered="false" type="success" round>
-              {{ formatRate(item.stat?.successRate) }}
-            </NTag>
-          </div>
-          <div class="quality-grid">
-            <div class="quality-item">
-              <div class="quality-label">总数</div>
-              <div class="quality-value">{{ formatNumber(item.stat?.total) }}</div>
-            </div>
-            <div class="quality-item">
-              <div class="quality-label">今日</div>
-              <div class="quality-value">{{ formatNumber(item.stat?.today) }}</div>
-            </div>
-            <div class="quality-item">
-              <div class="quality-label">成功</div>
-              <div class="quality-value">{{ formatNumber(item.stat?.successCount) }}</div>
-            </div>
-            <div class="quality-item">
-              <div class="quality-label">平均耗时</div>
-              <div class="quality-value">{{ formatDuration(item.stat, item.unit) }}</div>
-            </div>
-          </div>
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <!-- 文件 + TTS -->
-    <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-      <NGridItem span="2 m:1">
-        <NCard title="文件存储" :bordered="false" :loading="loading">
-          <div v-if="stats?.file" class="file-section">
-            <div class="file-kpi">
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">总文件数</div>
-                <div class="file-kpi-value">{{ formatNumber(stats.file.total) }}</div>
+    <template v-else>
+      <section aria-labelledby="ai-overview-title">
+        <h2 id="ai-overview-title" class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+          AI 调用概览
+        </h2>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Card v-for="item in aiKpiCards" :key="item.label" class="p-4">
+            <div class="flex items-center gap-3">
+              <span class="flex size-10 flex-shrink-0 items-center justify-center rounded-md bg-secondary" :style="{ color: item.color }">
+                <component :is="iconMap[item.icon]" class="size-5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="m-0 text-xs text-muted-foreground">{{ item.label }}</p>
+                <Skeleton v-if="loading" class="mt-2 h-6 w-20" />
+                <p v-else class="m-0 mt-1 text-xl font-semibold text-foreground">{{ formatNumber(item.value) }}</p>
               </div>
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">今日上传</div>
-                <div class="file-kpi-value">{{ formatNumber(stats.file.todayUpload) }}</div>
+              <Badge
+                v-if="item.delta"
+                :variant="item.delta.up ? 'success' : 'destructive'"
+                :title="`较前 7 日${item.delta.up ? '上升' : '下降'} ${item.delta.pct}%`"
+              >
+                <component :is="item.delta.up ? iconMap.arrowUp : iconMap.arrowDown" class="size-3" aria-hidden="true" />
+                {{ item.delta.pct }}%
+              </Badge>
+            </div>
+          </Card>
+        </div>
+      </section>
+
+      <section aria-labelledby="today-title">
+        <h2 id="today-title" class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+          今日生成
+        </h2>
+        <div class="mt-3 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <Card v-for="item in todayKpiCards" :key="item.label" class="p-4">
+            <div class="flex items-center gap-3">
+              <span class="flex size-10 flex-shrink-0 items-center justify-center rounded-md bg-secondary" :style="{ color: item.color }">
+                <component :is="iconMap[item.icon]" class="size-5" aria-hidden="true" />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="m-0 text-xs text-muted-foreground">{{ item.label }}</p>
+                <Skeleton v-if="loading" class="mt-2 h-6 w-16" />
+                <p v-else class="m-0 mt-1 text-xl font-semibold text-foreground">{{ formatNumber(item.value) }}</p>
               </div>
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">总占用</div>
-                <div class="file-kpi-value">{{ formatBytes(stats.file.totalSize) }}</div>
+            </div>
+            <p v-if="item.sub != null" class="mb-0 mt-3 text-xs text-muted-foreground">今日占近 7 日 {{ item.sub }}%</p>
+          </Card>
+        </div>
+      </section>
+
+      <Card class="p-5">
+        <h2 class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+          近 7 日 AI 调用趋势
+        </h2>
+        <Skeleton v-if="loading" class="mt-4 h-60 w-full" />
+        <template v-else-if="stats?.aiUsage?.dailyTrend?.length">
+          <Chart :option="trendOption" height="240px" />
+          <p v-if="trendInsight" class="mb-0 mt-3 flex flex-wrap items-center gap-1.5 text-sm text-muted-foreground">
+            <component
+              :is="trendInsight.up ? iconMap.arrowUp : iconMap.arrowDown"
+              class="size-4"
+              :class="trendInsight.up ? 'text-success' : 'text-destructive'"
+              aria-hidden="true"
+            />
+            近 7 日共 {{ formatNumber(trendInsight.total) }} 次调用，后半周较前半周
+            <strong :class="trendInsight.up ? 'text-success' : 'text-destructive'">
+              {{ trendInsight.up ? '上升' : '下降' }} {{ trendInsight.pct }}%
+            </strong>
+            ；峰值 {{ trendInsight.peakDate }}（{{ formatNumber(trendInsight.peakCalls) }} 次）
+          </p>
+        </template>
+        <Empty v-else class="mt-4" title="暂无数据" />
+      </Card>
+
+      <section aria-labelledby="quality-title">
+        <h2 id="quality-title" class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+          <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+          AI 生成质量
+        </h2>
+        <div class="mt-3 grid gap-4 lg:grid-cols-3">
+          <Card v-for="item in taskQualityCards" :key="item.title" class="p-4">
+            <div class="flex items-center gap-2">
+              <span class="flex size-9 items-center justify-center rounded-md bg-secondary" :style="{ color: item.color }">
+                <component :is="iconMap[item.icon]" class="size-4" aria-hidden="true" />
+              </span>
+              <h3 class="m-0 flex-1 text-sm font-semibold text-foreground">{{ item.title }}</h3>
+              <Badge variant="success">{{ formatRate(item.stat?.successRate) }}</Badge>
+            </div>
+            <Skeleton v-if="loading" class="mt-4 h-24 w-full" />
+            <div v-else class="mt-4 grid grid-cols-2 gap-2">
+              <div class="rounded-md bg-muted/60 p-3">
+                <p class="m-0 text-xs text-muted-foreground">总数</p>
+                <p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(item.stat?.total) }}</p>
               </div>
+              <div class="rounded-md bg-muted/60 p-3">
+                <p class="m-0 text-xs text-muted-foreground">今日</p>
+                <p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(item.stat?.today) }}</p>
+              </div>
+              <div class="rounded-md bg-muted/60 p-3">
+                <p class="m-0 text-xs text-muted-foreground">成功</p>
+                <p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(item.stat?.successCount) }}</p>
+              </div>
+              <div class="rounded-md bg-muted/60 p-3">
+                <p class="m-0 text-xs text-muted-foreground">平均耗时</p>
+                <p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatDuration(item.stat, item.unit) }}</p>
+              </div>
+            </div>
+          </Card>
+        </div>
+      </section>
+
+      <div class="grid gap-4 lg:grid-cols-2">
+        <Card class="p-5">
+          <h2 class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+            <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            文件存储
+          </h2>
+          <Skeleton v-if="loading" class="mt-4 h-60 w-full" />
+          <template v-else-if="stats?.file">
+            <div class="mt-4 grid grid-cols-3 gap-2 rounded-md bg-muted/60 p-3">
+              <div><p class="m-0 text-xs text-muted-foreground">总文件数</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(stats.file.total) }}</p></div>
+              <div><p class="m-0 text-xs text-muted-foreground">今日上传</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(stats.file.todayUpload) }}</p></div>
+              <div><p class="m-0 text-xs text-muted-foreground">总占用</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatBytes(stats.file.totalSize) }}</p></div>
             </div>
             <Chart v-if="stats.file.byType?.length" :option="fileTypeOption" height="200px" />
-            <BrandEmpty size="small" description="暂无数据" v-else />
+            <Empty v-else class="mt-4" title="暂无数据" />
+          </template>
+          <Empty v-else class="mt-4" title="暂无数据" />
+        </Card>
+        <Card class="p-5">
+          <h2 class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+            <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            TTS 语音合成
+          </h2>
+          <Skeleton v-if="loading" class="mt-4 h-28 w-full" />
+          <div v-else-if="stats?.tts" class="mt-4 grid grid-cols-3 gap-2 rounded-md bg-muted/60 p-3">
+            <div><p class="m-0 text-xs text-muted-foreground">总合成数</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(stats.tts.total) }}</p></div>
+            <div><p class="m-0 text-xs text-muted-foreground">今日合成</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatNumber(stats.tts.today) }}</p></div>
+            <div><p class="m-0 text-xs text-muted-foreground">总音频大小</p><p class="m-0 mt-1 text-lg font-semibold text-foreground">{{ formatBytes(stats.tts.totalSize) }}</p></div>
           </div>
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 m:1">
-        <NCard title="TTS 语音合成" :bordered="false" :loading="loading">
-          <div v-if="stats?.tts" class="file-section">
-            <div class="file-kpi">
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">总合成数</div>
-                <div class="file-kpi-value">{{ formatNumber(stats.tts.total) }}</div>
-              </div>
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">今日合成</div>
-                <div class="file-kpi-value">{{ formatNumber(stats.tts.today) }}</div>
-              </div>
-              <div class="file-kpi-item">
-                <div class="file-kpi-label">总音频大小</div>
-                <div class="file-kpi-value">{{ formatBytes(stats.tts.totalSize) }}</div>
-              </div>
-            </div>
-          </div>
-          <BrandEmpty size="small" description="暂无数据" v-else />
-        </NCard>
-      </NGridItem>
-    </NGrid>
-
-    <!-- 按模型类型 + 按供应商 -->
-    <NGrid :x-gap="16" :y-gap="16" :cols="2" responsive="screen" item-responsive>
-      <NGridItem span="2 m:1">
-        <NCard title="按模型类型" :bordered="false" :loading="loading">
-          <Chart v-if="stats?.aiUsage?.byType?.length" :option="modelTypeOption" height="200px" />
-          <BrandEmpty size="small" description="暂无数据" v-else />
-        </NCard>
-      </NGridItem>
-      <NGridItem span="2 m:1">
-        <NCard title="按供应商" :bordered="false" :loading="loading">
-          <Chart v-if="stats?.aiUsage?.byProvider?.length" :option="providerOption" height="200px" />
-          <BrandEmpty size="small" description="暂无数据" v-else />
-        </NCard>
-      </NGridItem>
-    </NGrid>
+          <Empty v-else class="mt-4" title="暂无数据" />
+        </Card>
+        <Card class="p-5">
+          <h2 class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+            <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            按模型类型
+          </h2>
+          <Skeleton v-if="loading" class="mt-4 h-52 w-full" />
+          <Chart v-else-if="stats?.aiUsage?.byType?.length" :option="modelTypeOption" height="200px" />
+          <Empty v-else class="mt-4" title="暂无数据" />
+        </Card>
+        <Card class="p-5">
+          <h2 class="m-0 flex items-center gap-2 text-base font-semibold text-foreground">
+            <span class="size-1.5 rounded-full bg-primary" aria-hidden="true"></span>
+            按供应商
+          </h2>
+          <Skeleton v-if="loading" class="mt-4 h-52 w-full" />
+          <Chart v-else-if="stats?.aiUsage?.byProvider?.length" :option="providerOption" height="200px" />
+          <Empty v-else class="mt-4" title="暂无数据" />
+        </Card>
+      </div>
+    </template>
   </div>
 </template>
-
-<style scoped>
-.dashboard {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.welcome {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 0 2px;
-}
-
-.welcome-text h2 {
-  margin: 0 0 8px;
-  font-size: var(--fs-4xl);
-  font-weight: 700;
-  line-height: 1.3;
-  color: var(--c-text-1);
-}
-
-.welcome-text p {
-  margin: 0;
-  font-size: var(--fs-md);
-  color: var(--c-text-2);
-}
-
-.welcome-date {
-  flex-shrink: 0;
-  padding-bottom: 4px;
-  font-size: var(--fs-sm);
-  color: var(--c-text-3);
-}
-
-.section-title {
-  margin-top: 4px;
-}
-
-/* KPI 网格：等宽等高、整行排满（替代旧首卡双倍宽的参差排布） */
-.kpi-grid {
-  display: grid;
-  gap: 16px;
-}
-
-.kpi-grid-3 {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-
-.kpi-grid-4 {
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.stat-card {
-  animation: list-in 0.3s ease both;
-}
-
-.stat {
-  display: flex;
-  align-items: center;
-  gap: 16px;
-}
-
-@media (max-width: 1100px) {
-  .kpi-grid-3 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 900px) {
-  .kpi-grid-4 {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 640px) {
-  .kpi-grid-3,
-  .kpi-grid-4 {
-    grid-template-columns: 1fr;
-  }
-}
-
-.stat-sub {
-  margin-top: 8px;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.kpi-delta {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 2px 8px;
-  border-radius: var(--r-sm);
-  font-size: var(--fs-xs);
-  font-weight: 600;
-  white-space: nowrap;
-  margin-left: auto;
-}
-
-.kpi-delta.up {
-  color: var(--c-success);
-  background: var(--c-success-bg);
-}
-
-.kpi-delta.down {
-  color: var(--c-error);
-  background: var(--c-error-bg);
-}
-
-.trend-caption {
-  margin-top: 10px;
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.trend-caption .up {
-  color: var(--c-success);
-}
-
-.trend-caption .down {
-  color: var(--c-error);
-}
-
-.trend-caption b.up {
-  color: var(--c-success);
-}
-
-.trend-caption b.down {
-  color: var(--c-error);
-}
-
-.stat-icon {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--r-lg);
-  background: var(--c-fill-2);
-  flex-shrink: 0;
-}
-
-/* AI 生成质量卡 */
-.quality-card {
-  height: 100%;
-  animation: list-in 0.3s ease both;
-}
-
-.quality-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-bottom: 16px;
-}
-
-.quality-title {
-  font-size: var(--fs-lg);
-  font-weight: 600;
-  flex: 1;
-}
-
-.quality-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 12px;
-}
-
-.quality-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 10px 12px;
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-}
-
-.quality-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.quality-value {
-  font-size: var(--fs-2xl);
-  font-weight: 600;
-}
-
-/* 文件 + TTS */
-.file-section {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.file-kpi {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 12px;
-}
-
-.file-kpi-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 12px;
-  background: var(--c-fill-2);
-  border-radius: var(--r-md);
-}
-
-.file-kpi-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.file-kpi-value {
-  font-size: var(--fs-3xl);
-  font-weight: 600;
-}
-
-@media (max-width: 768px) {
-  .file-kpi {
-    grid-template-columns: repeat(3, 1fr);
-    gap: 8px;
-  }
-  .file-kpi-item {
-    padding: 8px;
-  }
-  .file-kpi-value {
-    font-size: var(--fs-xl);
-  }
-  .quality-grid {
-    grid-template-columns: repeat(2, 1fr);
-    gap: 8px;
-  }
-  .quality-item {
-    padding: 8px 10px;
-  }
-  .quality-value {
-    font-size: var(--fs-xl);
-  }
-}
-
-/* 卡片 hover 轻盈提升（尊重减少动效偏好） */
-:deep(.n-card) {
-  transition: box-shadow 0.2s ease, transform 0.2s ease;
-}
-
-:deep(.n-card:hover) {
-  box-shadow: var(--sh-hover);
-  transform: translateY(-2px);
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :deep(.n-card) {
-    transition: none;
-    transform: none;
-  }
-}
-</style>

@@ -1,5 +1,3 @@
-import type { SelectGroupOption } from 'naive-ui'
-
 export interface TtsVoiceOption {
   label: string
   value: string
@@ -68,8 +66,7 @@ export function getVoiceLabel(value: string): string {
   return ttsVoiceMap[value] || mimoVoiceMap[value] || value
 }
 
-/** 用于 NSelect 的 options（类型兼容） */
-export const ttsVoiceOptions = ttsVoiceGroups as unknown as SelectGroupOption[]
+export const ttsVoiceOptions = ttsVoiceGroups
 
 /** MiMo-V2.5-TTS 预置音色分组（用于 AI 语音合成页 NSelect） */
 export const mimoVoiceGroups: TtsVoiceGroup[] = [
@@ -110,13 +107,12 @@ export const mimoVoiceMap: Record<string, string> = Object.fromEntries(
   mimoVoiceGroups.flatMap((g) => g.children).map((v) => [v.value, v.label]),
 )
 
-/** 用于 NSelect 的 MiMo 音色 options */
-export const mimoVoiceOptions = mimoVoiceGroups as unknown as SelectGroupOption[]
+export const mimoVoiceOptions = mimoVoiceGroups
 
 /** 聊天页 TTS 音色下拉（合并 Edge + MiMo 分组，分组标题标注引擎来源）。
  * 用户选了具体音色则按音色所属引擎走（覆盖系统开关 chat_tts_engine）；
  * 用户未选（clear）则按系统开关 + 对应默认音色兜底。 */
-export const chatVoiceOptions: SelectGroupOption[] = [
+export const chatVoiceOptions: TtsVoiceGroup[] = [
   ...ttsVoiceGroups.map((g) => ({ ...g, label: `[Edge] ${g.label}`, children: [...g.children] })),
   ...mimoVoiceGroups.map((g) => ({ ...g, label: `[AI] ${g.label}`, children: [...g.children] })),
-] as unknown as SelectGroupOption[]
+]

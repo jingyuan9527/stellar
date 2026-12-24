@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { NCard, NDrawer, NDrawerContent } from 'naive-ui'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
 import { useIsMobile } from '@/composables/useBreakpoint'
 
 const props = withDefaults(defineProps<{
@@ -20,69 +20,44 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{ 'update:drawerOpen': [boolean] }>()
 
 const isMobile = useIsMobile()
-const resolvedWidth = computed(() => (isMobile.value ? '100%' : props.drawerWidth))
+const resolvedWidth = computed(() => (isMobile.value ? '100%' : `${props.drawerWidth}px`))
+const drawerVisible = computed({
+  get: () => props.drawerOpen,
+  set: (value: boolean | undefined) => {
+    if (value !== undefined) emit('update:drawerOpen', value)
+  },
+})
 </script>
 
 <template>
-  <div class="ai-gen-layout">
-    <aside class="ai-gen-aside">
-      <NCard :title="asideTitle" :bordered="false">
-        <slot name="aside" />
-      </NCard>
+  <div class="grid min-w-0 items-start gap-5 lg:grid-cols-[21.5rem_minmax(0,1fr)] xl:grid-cols-[23rem_minmax(0,1fr)]">
+    <aside class="min-w-0 lg:sticky lg:top-2 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:overscroll-contain">
+      <section class="overflow-hidden rounded-lg border border-solid border-border/90 bg-card text-card-foreground shadow-ui">
+        <header class="border-b border-solid border-border/80 px-5 py-4">
+          <h2 class="m-0 text-base font-semibold tracking-normal text-foreground">{{ asideTitle }}</h2>
+        </header>
+        <div class="p-5">
+          <slot name="aside" />
+        </div>
+      </section>
     </aside>
-    <main class="ai-gen-main">
-      <NCard v-if="$slots.history" :title="historyTitle" :bordered="false">
-        <template v-if="$slots['history-extra']" #header-extra>
-          <slot name="history-extra" />
-        </template>
+
+    <main class="min-w-0">
+      <section v-if="$slots.history" class="overflow-hidden rounded-lg border border-solid border-border/90 bg-card text-card-foreground shadow-ui">
+        <header class="flex flex-wrap items-center justify-between gap-3 border-b border-solid border-border/80 px-5 py-4">
+          <h2 class="m-0 text-base font-semibold tracking-normal text-foreground">{{ historyTitle }}</h2>
+          <slot v-if="$slots['history-extra']" name="history-extra" />
+        </header>
         <slot name="history" />
-      </NCard>
+      </section>
     </main>
-    <NDrawer
-      :show="drawerOpen"
-      :width="resolvedWidth"
-      placement="right"
-      @update:show="(v: boolean) => emit('update:drawerOpen', v)"
+
+    <Drawer
+      v-model:open="drawerVisible"
+      :title="drawerTitle"
+      :style="{ width: resolvedWidth }"
     >
-      <NDrawerContent :title="drawerTitle" :native-scrollbar="false" closable>
-        <slot name="drawer" />
-      </NDrawerContent>
-    </NDrawer>
+      <slot name="drawer" />
+    </Drawer>
   </div>
 </template>
-
-<style scoped>
-.ai-gen-layout {
-  display: grid;
-  grid-template-columns: 360px 1fr;
-  gap: 16px;
-  align-items: start;
-}
-
-.ai-gen-aside {
-  position: sticky;
-  top: 8px;
-  max-height: calc(100vh - 16px);
-  overflow-y: auto;
-}
-
-.ai-gen-main {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-  min-width: 0;
-}
-
-@media (max-width: 1023px) {
-  .ai-gen-layout {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .ai-gen-aside {
-    position: static;
-    max-height: none;
-    overflow-y: visible;
-  }
-}
-</style>

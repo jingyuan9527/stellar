@@ -1,0 +1,71 @@
+@tailwind utilities;
+
+:root {
+  /* 新 UI 层的语义色是现有 --c-* token 的桥接，不另建主题状态。 */
+  --ui-background: 243 242 237;
+  --ui-foreground: 32 37 30;
+  --ui-card: 255 254 250;
+  --ui-card-foreground: 32 37 30;
+  --ui-popover: 255 254 250;
+  --ui-popover-foreground: 32 37 30;
+  --ui-primary: 51 74 50;
+  --ui-primary-foreground: 247 249 241;
+  --ui-secondary: 229 232 220;
+  --ui-secondary-foreground: 37 49 36;
+  --ui-muted: 235 238 228;
+  --ui-muted-foreground: 85 101 80;
+  --ui-accent: 230 238 219;
+  --ui-accent-foreground: 36 55 35;
+  --ui-destructive: 220 38 38;
+  --ui-destructive-foreground: 255 255 255;
+  --ui-success: 22 163 74;
+  --ui-warning: 217 119 6;
+  --ui-border: 205 211 193;
+  --ui-input: 190 203 178;
+  --ui-ring: 51 74 50;
+  --ui-radius-sm: 6px;
+  --ui-radius-md: 8px;
+  --ui-radius-lg: 12px;
+  --ui-shadow: 0 1px 2px rgb(24 24 27 / 0.04), 0 8px 24px rgb(24 24 27 / 0.06);
+  --ui-motion: 160ms;
+}
+
+[data-theme='dark'] {
+  --ui-background: 24 24 27;
+  --ui-foreground: 244 244 245;
+  --ui-card: 31 31 35;
+  --ui-card-foreground: 244 244 245;
+  --ui-popover: 39 39 42;
+  --ui-popover-foreground: 244 244 245;
+  --ui-secondary: 39 39 42;
+  --ui-secondary-foreground: 244 244 245;
+  --ui-muted: 39 39 42;
+  --ui-muted-foreground: 161 161 170;
+  --ui-accent: 30 58 95;
+  --ui-accent-foreground: 219 234 254;
+  --ui-destructive: 248 113 113;
+  --ui-destructive-foreground: 24 24 27;
+  --ui-success: 74 222 128;
+  --ui-warning: 251 191 36;
+  --ui-border: 63 63 70;
+  --ui-input: 82 82 91;
+  --ui-shadow: 0 1px 2px rgb(0 0 0 / 0.3), 0 8px 24px rgb(0 0 0 / 0.28);
+}
+
+.ui-scrollbar {
+  scrollbar-color: var(--c-scrollbar) transparent;
+}
+
+.ui-focus:focus-visible {
+  outline: 2px solid rgb(var(--ui-ring));
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-motion,
+  .ui-motion * {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

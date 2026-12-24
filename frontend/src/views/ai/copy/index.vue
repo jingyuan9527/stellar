@@ -1,71 +1,109 @@
 <script setup lang="ts">
-import { h, ref, computed, reactive, onMounted, onBeforeUnmount } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import {
-  NSpace, NButton, NInput, NSelect, NTag, NDataTable, NPopconfirm, NEmpty, NAlert, NForm, NFormItem, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns, FormInst, FormRules } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Select from '@/components/ui/select/Select.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Table from '@/components/ui/table/Table.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
 import AiGeneratorLayout from '../components/AiGeneratorLayout.vue'
+import AiNotice from '../components/AiNotice.vue'
+import type { NoticeTone } from '../components/aiNotice'
+import ApiSettingsModal from '../components/ApiSettingsModal.vue'
 import CopyResultDetail from '../components/CopyResultDetail.vue'
+import AiConfirmDialog from '../components/AiConfirmDialog.vue'
 import { useCoverStore } from '@/views/tools/cover/store/cover'
 import { useApiConfigStore } from '../store/apiConfig'
 import { useUIStore } from '../store/ui'
 import { formatTime } from '@/utils/format'
-import ApiSettingsModal from '../components/ApiSettingsModal.vue'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { usePagedTable } from '@/composables/usePagedTable'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
 import { useAiModelSelect } from '../composables/useAiModelSelect'
 import { buildPrompt, parseCopyResult } from '../lib/llm'
 import {
-  getAiTemplatePage, streamAiChat,
-  getChatRecordPage, deleteChatRecord, clearChatRecords,
+  clearChatRecords,
+  deleteChatRecord,
+  getAiTemplatePage,
+  getChatRecordPage,
+  streamAiChat,
 } from '@/api/ai'
 import { useAuthStore } from '@/store/auth'
-import type { AiTemplate, AiChatRecord, CopyResultData } from '@/types/api'
+import type { AiChatRecord, AiTemplate, CopyResultData } from '@/types/api'
 
 const router = useRouter()
-const message = useMessage()
 const coverStore = useCoverStore()
 const authStore = useAuthStore()
 const apiConfigStore = useApiConfigStore()
 const uiStore = useUIStore()
 const isMobile = useIsMobile()
 
-// ===== 模板 =====
+const notice = ref<{ message: string; tone: NoticeTone } | null>(null)
+const topicError = ref('')
+const templateError = ref('')
+const deletingId = ref<number | null>(null)
+const clearDialogOpen = ref(false)
+const confirmOpen = ref(false)
+const confirmTitle = ref('')
+const confirmDescription = ref('')
+const confirmAction = ref<(() => Promise<void>) | null>(null)
+
+function askConfirm(title: string, description: string, action: () => Promise<void>) {
+  confirmTitle.value = title
+  confirmDescription.value = description
+  confirmAction.value = action
+  confirmOpen.value = true
+}
+
+async function executeConfirm() {
+  const action = confirmAction.value
+  confirmAction.value = null
+  if (action) await action()
+}
+
+function showNotice(message: string, tone: NoticeTone = 'neutral') {
+  notice.value = { message, tone }
+}
+
 const templates = ref<AiTemplate[]>([])
 const templateId = ref<number | null>(null)
-
 const templateOptions = computed(() =>
-  templates.value.map((t) => ({ value: t.id, label: t.name })),
+  templates.value.map((t) => ({ value: String(t.id), label: t.name })),
+)
+const templateValue = computed({
+  get: () => (templateId.value === null ? undefined : String(templateId.value)),
+  set: (value: string | undefined) => {
+    templateId.value = value === undefined ? null : Number(value)
+    templateError.value = ''
+  },
+})
+
+const { models: textModels, modelId: selectedModelId, modelOptions, loadModels } = useAiModelSelect('TEXT')
+const modelOptionsForSelect = computed(() =>
+  modelOptions.value.map((option) => ({ value: String(option.value), label: option.label })),
+)
+const selectedModelValue = computed({
+  get: () => (selectedModelId.value === null ? undefined : String(selectedModelId.value)),
+  set: (value: string | undefined) => {
+    selectedModelId.value = value === undefined ? null : Number(value)
+  },
+})
+
+const configured = computed(() =>
+  !authStore.isLogin || textModels.value.length > 0 || !!apiConfigStore.state.endpoint,
 )
 
-// ===== 模型选择 =====
-const { models: textModels, modelId: selectedModelId, modelOptions, loadModels } = useAiModelSelect('TEXT')
-
-// ===== 配置状态 =====
-// 登录用户要求站内 TEXT 模型或自带 endpoint；游客走默认模型（限流兜底），恒可用
-const configured = computed(() =>
-  !authStore.isLogin || textModels.value.length > 0 || !!apiConfigStore.state.endpoint)
-
-// ===== 生成 =====
-const genFormRef = ref<FormInst | null>(null)
-const genRules: FormRules = {
-  topic: [{ required: true, whitespace: true, message: '请输入文案主题', trigger: ['blur', 'input'] }],
-  templateId: [{ required: true, type: 'number', message: '请选择模板', trigger: ['blur', 'change'] }],
-}
 const topic = ref('')
 const streaming = ref(false)
-// 流式增量预览：SSE 期间在表单下方实时回显，替代纯转圈无反馈
 const streamPreview = ref('')
 const abortRef = ref<AbortController | null>(null)
-
-// ===== 历史（后端流式结束自动落库，登录按账号、游客按 IP）=====
 const history = ref<AiChatRecord[]>([])
 const historyLoading = ref(false)
 const historyError = ref(false)
-
-// 历史详情抽屉：点历史「查看」或生成完成后自动弹
 const drawerOpen = ref(false)
 const drawerRow = ref<AiChatRecord | null>(null)
 const drawerDisplay = computed<CopyResultData | null>(() => {
@@ -81,46 +119,11 @@ function openDrawer(row: AiChatRecord) {
 
 const pagination = usePagedTable(loadHistory)
 
-
-
-const allColumns: DataTableColumns<AiChatRecord> = [
-  { title: '请求时间', key: 'requestTime', width: 170, render: (row) => formatTime(row.requestTime) },
-  { title: '提示词', key: 'prompt', ellipsis: { tooltip: true } },
-  {
-    title: '结果', key: 'result', width: 150,
-    render: (row) => row.status === 'failed'
-      ? h('span', { title: row.errorMsg || '生成失败' },
-          h(NTag, { type: 'error', size: 'small', style: 'cursor: help' }, { default: () => '失败' }))
-      : h('span', { style: 'color: var(--c-text-3)' },
-          row.result ? (row.result.length > 30 ? row.result.slice(0, 30) + '...' : row.result) : '-'),
-  },
-  {
-    title: '耗时', key: 'durationMs', width: 90,
-    render: (row) => (row.durationMs != null ? `${row.durationMs} ms` : '-'),
-  },
-  {
-    title: '操作', key: 'actions', width: 140, fixed: 'right',
-    render: (row) => h(NSpace, { size: 'small' }, {
-      default: () => [
-        h(NButton, {
-          size: 'small',
-          onClick: () => openDrawer(row),
-        }, { default: () => '查看' }),
-        h(NPopconfirm, { onPositiveClick: () => handleDeleteHistory(row.id) }, {
-          trigger: () => h(NButton, { size: 'small', type: 'error' }, { default: () => '删除' }),
-          default: () => '删除该记录？',
-        }),
-      ],
-    }),
-  },
-]
-
-const columns = useResponsiveColumns<AiChatRecord>(allColumns, new Set(['durationMs']), isMobile)
-
-const rowProps = (row: AiChatRecord) => ({
-  style: 'cursor: pointer',
-  onClick: () => openDrawer(row),
-})
+function validateForm() {
+  topicError.value = topic.value.trim() ? '' : '请输入文案主题'
+  templateError.value = templateId.value === null ? '请选择模板' : ''
+  return !topicError.value && !templateError.value
+}
 
 onBeforeUnmount(() => abortRef.value?.abort())
 
@@ -144,7 +147,6 @@ async function loadHistory() {
     pagination.itemCount = res.total
     historyError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
     historyError.value = true
   } finally {
     historyLoading.value = false
@@ -157,26 +159,22 @@ async function refreshHistory() {
 }
 
 async function generate() {
-  try {
-    await genFormRef.value?.validate()
-  } catch {
-    return
-  }
+  if (!validateForm()) return
   if (!configured.value) {
-    message.warning('请先在 AI创作 → 模型配置 中完成配置')
+    showNotice('请先在 AI创作 → 模型配置 中完成配置', 'warning')
     return
   }
-  const tpl = templates.value.find((t) => t.id === templateId.value)
-  if (!tpl) return
+  const template = templates.value.find((item) => item.id === templateId.value)
+  if (!template) return
   streaming.value = true
   streamPreview.value = ''
-  const ac = new AbortController()
-  abortRef.value = ac
+  const controller = new AbortController()
+  abortRef.value = controller
   try {
     const full = await streamAiChat(
-      buildPrompt(tpl.prompt, topic.value.trim()),
-      (full) => { streamPreview.value = full },
-      ac.signal,
+      buildPrompt(template.prompt, topic.value.trim()),
+      (value) => { streamPreview.value = value },
+      controller.signal,
       selectedModelId.value
         ? { modelId: selectedModelId.value }
         : apiConfigStore.state.endpoint
@@ -184,14 +182,12 @@ async function generate() {
           : {},
     )
     const parsed = parseCopyResult(full)
-    if (!parsed) {
-      message.error('未能解析为 JSON，已展示原始文本')
-    }
+    if (!parsed) showNotice('未能解析为 JSON，已展示原始文本', 'warning')
     await refreshHistory()
     if (history.value[0]) openDrawer(history.value[0])
-  } catch (e) {
-    if ((e as Error).name !== 'AbortError') {
-      message.error('请求失败: ' + (e as Error).message)
+  } catch (error) {
+    if ((error as Error).name !== 'AbortError') {
+      showNotice(`请求失败: ${(error as Error).message}`, 'error')
       await refreshHistory()
     }
   } finally {
@@ -213,13 +209,14 @@ function sendToCover(title: string) {
 async function copyText(text: string) {
   try {
     await navigator.clipboard.writeText(text)
-    message.success('已复制')
+    showNotice('已复制', 'success')
   } catch {
-    message.error('复制失败')
+    showNotice('复制失败', 'error')
   }
 }
 
 async function handleDeleteHistory(id: number) {
+  deletingId.value = id
   try {
     await deleteChatRecord(id)
     if (drawerRow.value?.id === id) {
@@ -229,130 +226,192 @@ async function handleDeleteHistory(id: number) {
     await loadHistory()
   } catch {
     // 错误已由拦截器提示
+  } finally {
+    deletingId.value = null
   }
 }
 
 async function handleClearHistory() {
+  clearDialogOpen.value = false
   try {
     await clearChatRecords()
     drawerOpen.value = false
     drawerRow.value = null
     await loadHistory()
-    message.success('已清空全部历史')
+    showNotice('已清空全部历史', 'success')
   } catch {
     // 错误已由拦截器提示
   }
 }
 
+function confirmDeleteHistory(row: AiChatRecord) {
+  askConfirm('删除生成记录', '删除这条文案生成记录？', () => handleDeleteHistory(row.id))
+}
+
 onMounted(() => {
   loadTemplates()
-  if (authStore.isLogin) {
-    loadModels()
-  }
+  if (authStore.isLogin) loadModels()
   loadHistory()
 })
 </script>
 
 <template>
-  <div class="copy-page">
+  <div class="min-w-0">
     <AiGeneratorLayout
       aside-title="AI 文案生成"
       drawer-title="历史详情"
       v-model:drawer-open="drawerOpen"
     >
       <template #aside>
-        <NForm ref="genFormRef" :model="{ topic: topic, templateId: templateId }" :rules="genRules">
-          <NSpace vertical :size="16">
-            <NAlert v-if="!configured" type="warning" :bordered="false">
-              AI 接口未配置，请前往 AI创作 → 模型配置 完成设置。
-            </NAlert>
+        <form class="flex flex-col gap-4" @submit.prevent="generate">
+          <AiNotice v-if="notice" :message="notice.message" :tone="notice.tone" @dismiss="notice = null" />
+          <p v-if="!configured" class="m-0 rounded-md border border-solid border-warning/30 bg-warning/10 px-3 py-2 text-sm leading-5 text-warning">
+            AI 接口未配置，请前往 AI创作 → 模型配置 完成设置。
+          </p>
 
-            <NFormItem path="topic" :show-label="false">
-              <div class="field-wrap">
-                <div class="field-label">文案主题</div>
-                <NInput
-                  v-model:value="topic"
-                  type="textarea"
-                  :autosize="{ minRows: 2, maxRows: 4 }"
-                  placeholder="输入要创作的主题，如：周末露营穿搭分享"
-                />
-              </div>
-            </NFormItem>
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-foreground">文案主题</span>
+            <Textarea
+              v-model="topic"
+              rows="3"
+              placeholder="输入要创作的主题，如：周末露营穿搭分享"
+              :aria-invalid="!!topicError"
+              @update:model-value="topicError = ''"
+            />
+            <span v-if="topicError" class="text-xs text-destructive" role="alert">{{ topicError }}</span>
+          </label>
 
-            <NFormItem path="templateId" :show-label="false">
-              <div class="field-wrap">
-                <div class="field-label">提示词模板</div>
-                <NSelect
-                  v-model:value="templateId"
-                  :options="templateOptions"
-                  placeholder="选择模板"
-                />
-              </div>
-            </NFormItem>
+          <label class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-foreground">提示词模板</span>
+            <Select v-model="templateValue" :options="templateOptions" placeholder="选择模板" />
+            <span v-if="templateError" class="text-xs text-destructive" role="alert">{{ templateError }}</span>
+          </label>
 
-            <div v-if="authStore.isLogin && modelOptions.length > 0">
-              <div class="field-label">模型</div>
-              <NSelect
-                v-model:value="selectedModelId"
-                :options="modelOptions"
-                placeholder="留空则用自带 AI 或默认模型"
-                clearable
-              />
-            </div>
+          <label v-if="authStore.isLogin && modelOptionsForSelect.length > 0" class="flex flex-col gap-1.5">
+            <span class="text-sm font-medium text-foreground">模型</span>
+            <Select v-model="selectedModelValue" clearable :options="modelOptionsForSelect" placeholder="留空则用自带 AI 或默认模型" />
+          </label>
 
-            <NSpace>
-              <NButton
-                type="primary"
-                :loading="streaming"
-                :disabled="!configured"
-                @click="generate"
-              >
-                {{ configured ? '生成文案' : '未配置 API' }}
-              </NButton>
-              <NButton v-if="streaming" type="error" @click="stop">停止</NButton>
-              <NButton @click="uiStore.openModal('api')">自己的 AI</NButton>
-            </NSpace>
+          <div class="flex flex-wrap gap-2">
+            <Button type="submit" class="flex-1" :disabled="streaming || !configured">
+              {{ streaming ? '生成中…' : '生成文案' }}
+            </Button>
+            <Button v-if="streaming" variant="destructive" @click="stop">停止</Button>
+            <Button variant="outline" @click="uiStore.openModal('api')">自己的 AI</Button>
+          </div>
 
-            <!-- 流式预览：生成期间实时回显增量，结束/失败即隐藏 -->
-            <div v-if="streaming && streamPreview" class="stream-preview">
-              <div class="stream-label">生成中…</div>
-              <div class="stream-body">{{ streamPreview }}</div>
-            </div>
+          <div v-if="streaming && streamPreview" class="rounded-lg border border-solid border-border/90 bg-secondary/45 p-4" aria-live="polite">
+            <div class="mb-1.5 text-xs font-medium text-primary">生成中…</div>
+            <div class="ui-scrollbar max-h-64 overflow-y-auto whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">{{ streamPreview }}</div>
+          </div>
 
-            <NAlert v-if="!authStore.isLogin" type="info" :bordered="false">
-              游客每日 5 次（受 IP 限流）。历史按 IP 记录，同网络下他人可见。
-            </NAlert>
-          </NSpace>
-        </NForm>
+          <p v-if="!authStore.isLogin" class="m-0 rounded-md bg-muted px-3 py-2.5 text-xs leading-6 text-muted-foreground">
+            游客每日 5 次（受 IP 限流）。历史按 IP 记录，同网络下他人可见。
+          </p>
+        </form>
       </template>
 
       <template #history-extra>
-        <NPopconfirm @positive-click="handleClearHistory">
-          <template #trigger>
-            <NButton size="small" type="error" :disabled="history.length === 0">清空历史</NButton>
-          </template>
-          确认清空全部历史记录？
-        </NPopconfirm>
+        <Button size="sm" variant="outline" :disabled="history.length === 0" @click="clearDialogOpen = true">
+          清空历史
+        </Button>
       </template>
 
       <template #history>
-        <StateError v-if="historyError" @retry="loadHistory" />
-        <NDataTable
-          v-else
-          :columns="columns"
-          :data="history"
-          :loading="historyLoading"
-          :pagination="pagination"
-          :row-props="rowProps"
-          :scroll-x="700"
-          remote
-          striped
-          size="small"
-        >
-          <template #empty>
-            <BrandEmpty size="small" title="还没有生成记录" description="在左侧输入主题生成第一条文案吧" />
-          </template>
-        </NDataTable>
+        <div v-if="historyError" class="p-4">
+          <ErrorState title="历史加载失败" description="暂时无法取得生成历史，请重试。" @retry="loadHistory" />
+        </div>
+        <div v-else-if="historyLoading && history.length === 0" class="flex flex-col gap-3 p-4" aria-busy="true" aria-label="正在加载历史">
+          <Skeleton v-for="row in 5" :key="row" class="h-9 w-full" />
+        </div>
+        <Empty
+          v-else-if="history.length === 0"
+          class="m-4"
+          title="还没有生成记录"
+          description="在左侧输入主题生成第一条文案吧"
+        />
+        <template v-else>
+          <ul v-if="isMobile" class="m-0 list-none divide-y divide-border p-0">
+            <li v-for="row in history" :key="row.id" class="flex flex-col gap-3 p-5">
+              <div class="flex items-start justify-between gap-3">
+                <span class="text-xs text-muted-foreground">{{ formatTime(row.requestTime) }}</span>
+                <Badge :variant="row.status === 'failed' ? 'destructive' : 'secondary'">
+                  {{ row.status === 'failed' ? '失败' : row.result ? '已完成' : '处理中' }}
+                </Badge>
+              </div>
+              <p class="m-0 line-clamp-2 break-words text-sm leading-6 text-foreground">{{ row.prompt }}</p>
+              <div class="flex flex-wrap gap-2">
+                <Button size="sm" variant="outline" @click="openDrawer(row)">查看</Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  :disabled="deletingId === row.id"
+                  @click="confirmDeleteHistory(row)"
+                >
+                  {{ deletingId === row.id ? '删除中…' : '删除' }}
+                </Button>
+              </div>
+            </li>
+          </ul>
+
+          <Table v-else aria-label="文案生成历史">
+            <thead class="bg-secondary/60 text-xs text-muted-foreground">
+              <tr>
+                <th class="px-4 py-2.5 font-medium">请求时间</th>
+                <th class="px-4 py-2.5 font-medium">提示词</th>
+                <th class="px-4 py-2.5 font-medium">结果</th>
+                <th class="px-4 py-2.5 font-medium">耗时</th>
+                <th class="px-4 py-2.5 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border">
+              <tr
+                v-for="row in history"
+                :key="row.id"
+                class="cursor-pointer transition-colors hover:bg-secondary/45"
+                @click="openDrawer(row)"
+              >
+                <td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{{ formatTime(row.requestTime) }}</td>
+                <td class="max-w-md px-4 py-3">
+                  <span class="block truncate text-foreground" :title="row.prompt">{{ row.prompt }}</span>
+                </td>
+                <td class="max-w-56 px-4 py-3">
+                  <Badge v-if="row.status === 'failed'" variant="destructive" :title="row.errorMsg || '生成失败'">失败</Badge>
+                  <span v-else class="block truncate text-sm text-muted-foreground" :title="row.result || undefined">
+                    {{ row.result ? (row.result.length > 30 ? row.result.slice(0, 30) + '...' : row.result) : '-' }}
+                  </span>
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-xs tabular-nums text-muted-foreground">
+                  {{ row.durationMs != null ? `${row.durationMs} ms` : '-' }}
+                </td>
+                <td class="whitespace-nowrap px-4 py-3 text-right" @click.stop>
+                  <div class="inline-flex items-center gap-1">
+                    <Button size="sm" variant="ghost" @click="openDrawer(row)">查看</Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      class="text-destructive"
+                      :disabled="deletingId === row.id"
+                      @click="confirmDeleteHistory(row)"
+                    >
+                      {{ deletingId === row.id ? '删除中…' : '删除' }}
+                    </Button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </Table>
+
+          <TablePagination
+            v-if="!historyError"
+            :page="pagination.page"
+            :page-size="pagination.pageSize"
+            :total="pagination.itemCount"
+            :page-sizes="pagination.pageSizes"
+            @page-change="pagination.onChange"
+            @size-change="pagination.onUpdatePageSize"
+          />
+        </template>
       </template>
 
       <template #drawer>
@@ -363,54 +422,34 @@ onMounted(() => {
           @copy="copyText"
           @send-cover="sendToCover"
         />
-        <NEmpty v-else-if="drawerRow?.status === 'failed'" :description="drawerRow?.errorMsg || '该条生成失败'" />
-        <NEmpty v-else description="无结果内容" />
+        <Empty
+          v-else-if="drawerRow?.status === 'failed'"
+          title="该条生成失败"
+          :description="drawerRow?.errorMsg || undefined"
+        />
+        <Empty v-else title="无结果内容" description="该记录没有可展示的结果" />
       </template>
     </AiGeneratorLayout>
 
     <ApiSettingsModal />
+
+    <Dialog
+      v-model:open="clearDialogOpen"
+      title="清空全部历史？"
+      description="所有文案生成记录都会被移除，此操作无法撤销。"
+    >
+      <template #footer>
+        <Button variant="ghost" @click="clearDialogOpen = false">取消</Button>
+        <Button variant="destructive" @click="handleClearHistory">清空历史</Button>
+      </template>
+    </Dialog>
+    <AiConfirmDialog
+      v-model:open="confirmOpen"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      confirm-text="确认"
+      destructive
+      @confirm="executeConfirm"
+    />
   </div>
 </template>
-
-<style scoped>
-.copy-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-
-.field-wrap {
-  width: 100%;
-}
-
-.field-label {
-  font-size: var(--fs-sm);
-  font-weight: 500;
-  margin-bottom: 6px;
-  color: var(--c-text-3);
-}
-
-.stream-preview {
-  border: 1px solid var(--c-border);
-  border-radius: var(--r-md);
-  padding: 10px 12px;
-  background: var(--c-fill-2);
-}
-
-.stream-label {
-  font-size: var(--fs-xs);
-  color: var(--c-brand);
-  font-weight: 600;
-  margin-bottom: 6px;
-}
-
-.stream-body {
-  font-size: var(--fs-sm);
-  line-height: var(--lh-snug);
-  color: var(--c-text-2);
-  white-space: pre-wrap;
-  word-break: break-word;
-  max-height: 260px;
-  overflow-y: auto;
-}
-</style>

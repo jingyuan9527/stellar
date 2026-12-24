@@ -1,68 +1,42 @@
 <script setup lang="ts">
-import { computed, h, onMounted, reactive, ref } from 'vue'
-import {
-  NCard, NSpace, NButton, NDataTable, NTag, NDrawer, NDrawerContent,
-  NPopconfirm, NEmpty, useMessage,
-} from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
+import { onMounted, reactive, ref } from 'vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
 import { pageAllChatSessions, getChatMessagesAdmin, deleteChatSessionAdmin } from '@/api/chat'
 import type { AiChatSessionAdmin, AiChatMessage } from '@/types/api'
 import { formatTime } from '@/utils/format'
 import { useIsMobile } from '@/composables/useBreakpoint'
-import { useResponsiveColumns } from '@/composables/useResponsiveColumns'
-import SkeletonList from '@/components/SkeletonList.vue'
+import AiConfirmDialog from '../components/AiConfirmDialog.vue'
 
-const message = useMessage()
 const isMobile = useIsMobile()
-const drawerWidth = computed(() => (isMobile.value ? '100%' : 520))
-
 const loading = ref(false)
 const loadError = ref(false)
 const tableData = ref<AiChatSessionAdmin[]>([])
-const total = ref(0)
-const pagination = reactive({
-  page: 1,
-  pageSize: 10,
-  itemCount: 0,
-  showSizePicker: true,
-  pageSizes: [10, 20, 50],
-  onChange: (page: number) => { pagination.page = page; loadData() },
-  onUpdatePageSize: (size: number) => { pagination.pageSize = size; pagination.page = 1; loadData() },
-})
+const pagination = reactive({ page: 1, pageSize: 10, itemCount: 0 })
+const confirmOpen = ref(false)
+const confirmTitle = ref('')
+const confirmDescription = ref('')
+const confirmAction = ref<(() => Promise<void>) | null>(null)
 
+function askConfirm(title: string, description: string, action: () => Promise<void>) {
+  confirmTitle.value = title
+  confirmDescription.value = description
+  confirmAction.value = action
+  confirmOpen.value = true
+}
 
-
-const allColumns: DataTableColumns<AiChatSessionAdmin> = [
-  { title: 'ID', key: 'id', width: 70 },
-  { title: '标题', key: 'title', ellipsis: { tooltip: true } },
-  {
-    title: '主体', key: 'subjectType', width: 140,
-    render: (row) => h(NSpace, { size: 4, align: 'center' }, {
-      default: () => [
-        h(NTag, { size: 'small', bordered: false, type: row.subjectType === 'account' ? 'info' : 'warning' },
-          { default: () => row.subjectType === 'account' ? '账号' : 'IP' }),
-        h('span', { style: 'font-size: var(--fs-xs); color: var(--c-text-3)' },
-          row.username || row.subjectId),
-      ],
-    }),
-  },
-  { title: '创建时间', key: 'createTime', width: 160, render: (row) => formatTime(row.createTime) },
-  { title: '更新时间', key: 'updateTime', width: 160, render: (row) => formatTime(row.updateTime) },
-  {
-    title: '操作', key: 'actions', width: 160, fixed: 'right',
-    render: (row) => h(NSpace, { size: 'small' }, {
-      default: () => [
-        h(NButton, { size: 'small', onClick: () => viewMessages(row.id) }, { default: () => '查看消息' }),
-        h(NPopconfirm, { onPositiveClick: () => handleDelete(row.id) }, {
-          trigger: () => h(NButton, { size: 'small', type: 'error' }, { default: () => '删除' }),
-          default: () => '删除该会话及其消息？',
-        }),
-      ],
-    }),
-  },
-]
-
-const columns = useResponsiveColumns(allColumns, new Set(['id', 'updateTime']), isMobile)
+async function executeConfirm() {
+  const action = confirmAction.value
+  confirmAction.value = null
+  if (action) await action()
+}
 
 async function loadData() {
   loading.value = true
@@ -72,14 +46,15 @@ async function loadData() {
     pagination.itemCount = res.total
     loadError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
     loadError.value = true
   } finally {
     loading.value = false
   }
 }
 
-// ===== 消息详情抽屉 =====
+function changePage(page: number) { pagination.page = page; loadData() }
+function changeSize(size: number) { pagination.pageSize = size; pagination.page = 1; loadData() }
+
 const drawerShow = ref(false)
 const drawerLoading = ref(false)
 const drawerMessages = ref<AiChatMessage[]>([])
@@ -88,190 +63,74 @@ async function viewMessages(sessionId: number) {
   drawerShow.value = true
   drawerMessages.value = []
   drawerLoading.value = true
-  try {
-    drawerMessages.value = await getChatMessagesAdmin(sessionId)
-  } catch {
-    // 错误已由拦截器提示
-  } finally {
-    drawerLoading.value = false
-  }
+  try { drawerMessages.value = await getChatMessagesAdmin(sessionId) } catch { /* 拦截器负责提示 */ } finally { drawerLoading.value = false }
 }
 
 async function handleDelete(id: number) {
-  try {
-    await deleteChatSessionAdmin(id)
-    message.success('已删除')
-    loadData()
-  } catch {
-    // 错误已由拦截器提示
-  }
+  try { await deleteChatSessionAdmin(id); window.$message?.success('已删除'); loadData() } catch { /* 拦截器负责提示 */ }
+}
+
+function confirmDelete(row: AiChatSessionAdmin) {
+  askConfirm('删除会话', `删除会话「${row.title}」及其消息？此操作不可恢复。`, () => handleDelete(row.id))
 }
 
 onMounted(loadData)
 </script>
 
 <template>
-  <div class="history-page">
-    <NCard title="历史聊天管理" :bordered="false">
-      <StateError v-if="loadError" @retry="loadData" />
-      <NDataTable
-        v-else
-        :columns="columns"
-        :data="tableData"
-        :loading="loading"
-        :row-key="(row: AiChatSessionAdmin) => row.id"
-        :pagination="pagination"
-        :scroll-x="900"
-        remote
-        :bordered="false"
-      >
-        <template #empty>
-          <BrandEmpty size="small" title="暂无会话" description="用户发起 AI 对话后将在此展示" />
-        </template>
-      </NDataTable>
-    </NCard>
+  <div class="flex min-w-0 flex-col gap-5">
+    <PageHeading title="历史聊天管理" description="查看用户会话并处理历史消息。" />
+    <Card class="overflow-hidden">
+      <ErrorState v-if="loadError" @retry="loadData" />
+      <div v-else-if="loading" class="space-y-3 p-4"><Skeleton v-for="n in 5" :key="n" class="h-9" /></div>
+      <Empty v-else-if="tableData.length === 0" title="暂无会话" description="用户发起 AI 对话后将在此展示" />
+      <div v-else>
+        <div v-if="!isMobile" class="overflow-x-auto">
+          <table class="w-full min-w-[760px] border-collapse text-left text-sm">
+            <thead class="bg-muted/50 text-xs text-muted-foreground"><tr><th class="px-4 py-3">ID</th><th class="px-4 py-3">标题</th><th class="px-4 py-3">主体</th><th class="px-4 py-3">创建时间</th><th class="px-4 py-3">更新时间</th><th class="px-4 py-3 text-right">操作</th></tr></thead>
+            <tbody>
+              <tr v-for="row in tableData" :key="row.id" class="border-t border-border">
+                <td class="px-4 py-3 text-muted-foreground">{{ row.id }}</td><td class="max-w-xs truncate px-4 py-3 font-medium" :title="row.title">{{ row.title }}</td>
+                <td class="px-4 py-3"><span class="flex items-center gap-1.5"><Badge :variant="row.subjectType === 'account' ? 'default' : 'warning'">{{ row.subjectType === 'account' ? '账号' : 'IP' }}</Badge><span class="text-xs text-muted-foreground">{{ row.username || row.subjectId }}</span></span></td>
+                <td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td><td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{{ formatTime(row.updateTime) }}</td>
+                <td class="px-4 py-3"><div class="flex justify-end gap-1"><Button size="sm" variant="ghost" @click="viewMessages(row.id)">查看消息</Button><Button size="sm" variant="ghost" class="text-destructive" @click="confirmDelete(row)">删除</Button></div></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div v-else class="divide-y divide-border">
+          <article v-for="row in tableData" :key="row.id" class="space-y-2 p-4"><div class="flex items-start justify-between gap-2"><h2 class="m-0 text-sm font-semibold">{{ row.title }}</h2><Badge :variant="row.subjectType === 'account' ? 'default' : 'warning'">{{ row.subjectType === 'account' ? '账号' : 'IP' }}</Badge></div><p class="m-0 text-xs text-muted-foreground">{{ row.username || row.subjectId }} · {{ formatTime(row.updateTime) }}</p><div class="flex gap-1"><Button size="sm" variant="outline" @click="viewMessages(row.id)">查看消息</Button><Button size="sm" variant="ghost" class="text-destructive" @click="confirmDelete(row)">删除</Button></div></article>
+        </div>
+        <TablePagination :page="pagination.page" :page-size="pagination.pageSize" :total="pagination.itemCount" @page-change="changePage" @size-change="changeSize" />
+      </div>
+    </Card>
 
-    <NDrawer v-model:show="drawerShow" :width="drawerWidth" placement="right">
-      <NDrawerContent title="会话消息" closable>
-        <div v-if="drawerLoading" style="padding: 24px"><SkeletonList :rows="5" height="60px" /></div>
-        <div v-else class="msg-stream">
-          <template v-for="m in drawerMessages" :key="m.id">
-            <div v-if="m.role !== 'system'" class="msg-row" :class="m.role">
-              <div class="msg-role">{{ m.role === 'user' ? '用户' : 'AI' }}</div>
-              <div class="bubble">
-                <img
-                  v-if="m.attachmentType === 'image' && m.attachmentUrl"
-                  :src="m.attachmentUrl"
-                  class="msg-image"
-                  loading="lazy"
-                />
-                <audio
-                  v-else-if="m.attachmentType === 'audio' && m.attachmentUrl"
-                  :src="m.attachmentUrl"
-                  controls
-                  class="msg-audio"
-                />
-                <span v-if="m.content" class="msg-text">{{ m.content }}</span>
-                <div v-if="m.role === 'assistant' && m.refs && m.refs.length" class="msg-refs">
-                  <div class="refs-label">参考</div>
-                  <div class="refs-list">
-                    <template v-for="(r, i) in m.refs" :key="r.source + ':' + r.sourceKey">
-                      <a
-                        v-if="r.url"
-                        :href="r.url"
-                        target="_blank"
-                        rel="noopener"
-                        class="ref-link"
-                        :title="r.title ?? ''"
-                      >{{ r.title || '来源' + (i + 1) }}</a>
-                      <span v-else class="ref-text">{{ r.title || '来源' + (i + 1) }}</span>
-                    </template>
-                  </div>
-                </div>
+    <Drawer v-model:open="drawerShow" title="会话消息" :class="isMobile ? 'w-full' : 'w-[32rem]'">
+      <div v-if="drawerLoading" class="space-y-3 p-3"><Skeleton v-for="n in 5" :key="n" class="h-14" /></div>
+      <div v-else-if="drawerMessages.length === 0" class="py-12"><Empty title="无消息" description="该会话没有可展示的消息" /></div>
+      <div v-else class="flex flex-col gap-3">
+        <template v-for="message in drawerMessages" :key="message.id">
+          <article v-if="message.role !== 'system'" class="max-w-[92%]" :class="message.role === 'user' ? 'ml-auto' : ''">
+            <div class="mb-1 text-xs text-muted-foreground">{{ message.role === 'user' ? '用户' : 'AI' }}</div>
+            <div class="whitespace-pre-wrap break-words rounded-md border border-solid border-border px-3 py-2 text-sm" :class="message.role === 'user' ? 'bg-primary/10' : 'bg-muted'">
+              <img v-if="message.attachmentType === 'image' && message.attachmentUrl" :src="message.attachmentUrl" class="mb-2 max-h-72 max-w-full rounded-md object-contain" loading="lazy" alt="消息图片" />
+              <audio v-else-if="message.attachmentType === 'audio' && message.attachmentUrl" :src="message.attachmentUrl" controls class="mb-2 w-full max-w-sm" />
+              <span v-if="message.content">{{ message.content }}</span>
+              <div v-if="message.role === 'assistant' && message.refs && message.refs.length" class="mt-2 border-t border-dashed border-border pt-2 text-xs">
+                <div class="mb-1 text-muted-foreground">参考</div><div class="flex flex-wrap gap-1.5"><template v-for="(item, index) in message.refs" :key="item.source + ':' + item.sourceKey"><a v-if="item.url" :href="item.url ?? undefined" target="_blank" rel="noopener" class="max-w-full truncate rounded-sm bg-primary/10 px-2 py-0.5 text-primary hover:underline" :title="item.title ?? ''">{{ item.title || '来源' + (index + 1) }}</a><span v-else class="max-w-full truncate rounded-sm bg-muted px-2 py-0.5 text-muted-foreground">{{ item.title || '来源' + (index + 1) }}</span></template></div>
               </div>
             </div>
-          </template>
-          <NEmpty v-if="drawerMessages.length === 0" description="无消息" />
-        </div>
-      </NDrawerContent>
-    </NDrawer>
+          </article>
+        </template>
+      </div>
+    </Drawer>
+    <AiConfirmDialog
+      v-model:open="confirmOpen"
+      :title="confirmTitle"
+      :description="confirmDescription"
+      confirm-text="确认"
+      destructive
+      @confirm="executeConfirm"
+    />
   </div>
 </template>
-
-<style scoped>
-.history-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.msg-stream {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 4px 0;
-}
-.msg-row {
-  display: flex;
-  flex-direction: column;
-  max-width: 90%;
-}
-.msg-row.user {
-  align-self: flex-end;
-  align-items: flex-end;
-}
-.msg-row.assistant {
-  align-self: flex-start;
-}
-.msg-role {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  margin-bottom: 3px;
-}
-.bubble {
-  padding: 8px 12px;
-  border-radius: var(--r-md);
-  white-space: pre-wrap;
-  word-break: break-word;
-  line-height: 1.6;
-  font-size: var(--fs-sm);
-}
-.msg-image {
-  max-width: 100%;
-  max-height: 300px;
-  object-fit: contain;
-  border-radius: var(--r-md);
-  display: block;
-  margin-bottom: 8px;
-}
-.msg-audio {
-  width: 100%;
-  max-width: 260px;
-  display: block;
-  margin-bottom: 8px;
-}
-.msg-row.user .bubble {
-  background: var(--c-brand-bg);
-}
-.msg-row.assistant .bubble {
-  background: var(--c-fill-2);
-}
-.msg-text {
-  display: block;
-}
-.msg-refs {
-  margin-top: 8px;
-  padding-top: 6px;
-  border-top: 1px dashed var(--c-border);
-  font-size: var(--fs-xs);
-}
-.refs-label {
-  color: var(--c-text-3);
-  margin-bottom: 4px;
-}
-.refs-list {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.ref-link,
-.ref-text {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  padding: 2px 8px;
-  border-radius: 4px;
-  background: var(--c-info-bg);
-  font-size: var(--fs-xs);
-}
-.ref-link {
-  color: var(--c-info);
-}
-.ref-link:hover {
-  text-decoration: underline;
-}
-.ref-text {
-  color: var(--c-text-3);
-}
-</style>

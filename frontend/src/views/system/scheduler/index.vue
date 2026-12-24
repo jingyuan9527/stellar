@@ -1,22 +1,45 @@
 <script setup lang="ts">
-import { ref, reactive, h, onMounted } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import Input from '@/components/ui/input/Input.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Select from '@/components/ui/select/Select.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Table from '@/components/ui/table/Table.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
 import {
-  NButton, NCard, NDataTable, NModal, NForm, NFormItem, NInput, NSelect, NSwitch,
-  NSpace, NTag, NDrawer, NDrawerContent, NEmpty, useMessage, NPopconfirm,
-} from 'naive-ui'
-import type { DataTableColumns } from 'naive-ui'
-import {
-  getSchedulerPage, createScheduler, updateScheduler, deleteScheduler, runScheduler, getSchedulerLogs,
+  createScheduler,
+  deleteScheduler,
+  getSchedulerLogs,
+  getSchedulerPage,
+  runScheduler,
+  updateScheduler,
 } from '@/api/scheduler'
-import type { ScheduledTaskVO, ScheduledTaskLogVO } from '@/api/scheduler'
-import StateError from '@/components/StateError.vue'
+import type { ScheduledTaskLogVO, ScheduledTaskVO } from '@/api/scheduler'
 
-const message = useMessage()
 const loading = ref(false)
 const loadError = ref(false)
 const data = ref<ScheduledTaskVO[]>([])
 const total = ref(0)
 const page = reactive({ pageNum: 1, pageSize: 10 })
+const notice = ref<{ text: string; tone: 'neutral' | 'error' } | null>(null)
+let noticeTimer: number | null = null
+let refreshTimer: number | null = null
+
+function showNotice(text: string, tone: 'neutral' | 'error' = 'neutral') {
+  notice.value = { text, tone }
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  noticeTimer = window.setTimeout(() => {
+    notice.value = null
+    noticeTimer = null
+  }, 2800)
+}
 
 const typeOptions = [
   { label: 'AI 模板', value: 'AI_TEMPLATE' },
@@ -30,17 +53,6 @@ const payloadHints: Record<string, string> = {
   REPORT: '{"templateId":2,"email":"me@x.com","subject":"每日简报"}',
   WEEKLY_REPORT: '{}',
 }
-
-const showModal = ref(false)
-const editingId = ref<number | null>(null)
-const saving = ref(false)
-const form = reactive({
-  name: '',
-  type: 'AI_TEMPLATE',
-  cron: '0 9 * * *',
-  payload: '',
-  enabled: true,
-})
 
 async function load() {
   loading.value = true
@@ -56,229 +68,309 @@ async function load() {
   }
 }
 
+function onPageChange(nextPage: number) {
+  page.pageNum = nextPage
+  void load()
+}
+
+function onSizeChange(size: number) {
+  page.pageSize = size
+  page.pageNum = 1
+  void load()
+}
+
+const showModal = ref(false)
+const editingId = ref<number | null>(null)
+const saving = ref(false)
+const formError = ref('')
+const form = reactive({ name: '', type: 'AI_TEMPLATE', cron: '0 9 * * *', payload: '', enabled: true })
+const weeklyTypeLocked = ref(false)
+
+const typeValue = computed({
+  get: () => form.type,
+  set: (value: string | undefined) => {
+    if (!value) return
+    form.type = value
+    form.payload = payloadHints[value] ?? ''
+  },
+})
+
 function openCreate() {
   editingId.value = null
+  weeklyTypeLocked.value = false
+  formError.value = ''
   Object.assign(form, {
-    name: '', type: 'AI_TEMPLATE', cron: '0 9 * * *',
-    payload: payloadHints['AI_TEMPLATE'], enabled: true,
+    name: '',
+    type: 'AI_TEMPLATE',
+    cron: '0 9 * * *',
+    payload: payloadHints.AI_TEMPLATE,
+    enabled: true,
   })
   showModal.value = true
 }
 
 function openEdit(row: ScheduledTaskVO) {
   editingId.value = row.id
+  weeklyTypeLocked.value = row.type === 'WEEKLY_REPORT'
+  formError.value = ''
   Object.assign(form, {
-    name: row.name, type: row.type, cron: row.cron,
-    payload: row.payload ?? '', enabled: row.enabled === 1,
+    name: row.name,
+    type: row.type,
+    cron: row.cron,
+    payload: row.payload ?? '',
+    enabled: row.enabled === 1,
   })
   showModal.value = true
 }
 
 async function save() {
-  if (!form.name || !form.cron) {
-    message.warning('请填写名称与 cron 表达式')
+  formError.value = ''
+  if (!form.name.trim() || !form.cron.trim()) {
+    formError.value = '请填写名称与 cron 表达式'
     return
   }
   saving.value = true
   try {
     const payload = {
-      name: form.name, type: form.type, cron: form.cron,
-      payload: form.payload, enabled: form.enabled ? 1 : 0,
+      name: form.name,
+      type: form.type,
+      cron: form.cron,
+      payload: form.payload,
+      enabled: form.enabled ? 1 : 0,
     }
     if (editingId.value) await updateScheduler(editingId.value, payload)
     else await createScheduler(payload)
-    message.success('已保存')
+    showNotice('已保存')
     showModal.value = false
-    load()
+    await load()
   } catch {
-    // 拦截器已提示
+    // 请求拦截器负责展示错误。
   } finally {
     saving.value = false
   }
 }
 
-async function remove(row: ScheduledTaskVO) {
+const deleteTarget = ref<ScheduledTaskVO | null>(null)
+const deleting = ref(false)
+
+async function remove() {
+  if (!deleteTarget.value) return
+  deleting.value = true
   try {
-    await deleteScheduler(row.id)
-    message.success('已删除')
-    load()
+    await deleteScheduler(deleteTarget.value.id)
+    showNotice('已删除')
+    deleteTarget.value = null
+    await load()
   } catch {
-    // 拦截器已提示
+    // 请求拦截器负责展示错误。
+  } finally {
+    deleting.value = false
   }
 }
 
 async function run(row: ScheduledTaskVO) {
   try {
     await runScheduler(row.id)
-    message.success('已触发执行，稍后可在日志查看结果')
-    // 执行是异步的，延迟刷新列表让 status/lastRun 尽快跟上
-    setTimeout(load, 3000)
+    showNotice('已触发执行，稍后可在日志查看结果')
+    // 执行是异步的，延迟刷新列表让 status/lastRun 尽快跟上。
+    if (refreshTimer !== null) window.clearTimeout(refreshTimer)
+    refreshTimer = window.setTimeout(() => void load(), 3000)
   } catch {
-    // 拦截器已提示
+    // 请求拦截器负责展示错误。
   }
 }
 
-function statusTag(status: string) {
-  const map: Record<string, { type: 'success' | 'error' | 'info' | 'warning' | 'default'; text: string }> = {
-    idle: { type: 'default', text: '空闲' },
-    running: { type: 'warning', text: '运行中' },
-    success: { type: 'success', text: '成功' },
-    failed: { type: 'error', text: '失败' },
-  }
-  const s = map[status] ?? { type: 'default', text: status }
-  return h(NTag, { type: s.type, size: 'small' }, { default: () => s.text })
+const statusMap: Record<string, { variant: 'secondary' | 'warning' | 'success' | 'destructive'; text: string }> = {
+  idle: { variant: 'secondary', text: '空闲' },
+  running: { variant: 'warning', text: '运行中' },
+  success: { variant: 'success', text: '成功' },
+  failed: { variant: 'destructive', text: '失败' },
 }
 
 function typeLabel(type: string) {
-  return typeOptions.find((o) => o.value === type)?.label ?? type
+  return typeOptions.find((option) => option.value === type)?.label ?? type
 }
 
-// ===== 日志 =====
 const showLogs = ref(false)
 const logs = ref<ScheduledTaskLogVO[]>([])
 const logTotal = ref(0)
 const logPage = reactive({ pageNum: 1, pageSize: 10 })
 const logTaskId = ref<number | null>(null)
+const logLoading = ref(false)
+const logError = ref(false)
 
 async function openLogs(row: ScheduledTaskVO) {
   logTaskId.value = row.id
+  logPage.pageNum = 1
   showLogs.value = true
   await loadLogs()
 }
 
 async function loadLogs() {
   if (logTaskId.value == null) return
-  const res = await getSchedulerLogs(logTaskId.value, { pageNum: logPage.pageNum, pageSize: logPage.pageSize })
-  logs.value = res.records
-  logTotal.value = res.total
+  logLoading.value = true
+  logError.value = false
+  try {
+    const res = await getSchedulerLogs(logTaskId.value, { pageNum: logPage.pageNum, pageSize: logPage.pageSize })
+    logs.value = res.records
+    logTotal.value = res.total
+  } catch {
+    logError.value = true
+  } finally {
+    logLoading.value = false
+  }
 }
 
-const columns: DataTableColumns<ScheduledTaskVO> = [
-  { title: '名称', key: 'name', width: 160 },
-  { title: '类型', key: 'type', width: 100, render: (row) => typeLabel(row.type) },
-  { title: 'Cron', key: 'cron', width: 120 },
-  {
-    title: '启用', key: 'enabled', width: 70,
-    render: (row) => h(NTag, { type: row.enabled === 1 ? 'success' : 'default', size: 'small' },
-      { default: () => (row.enabled === 1 ? '开' : '关') }),
-  },
-  { title: '下次执行', key: 'nextRun', width: 160, render: (row) => row.nextRun ?? '-' },
-  { title: '状态', key: 'status', width: 90, render: (row) => statusTag(row.status) },
-  {
-    title: '操作', key: 'actions', width: 220, fixed: 'right',
-    render: (row) => h(NSpace, { size: 'small' }, {
-      default: () => [
-        h(NButton, { size: 'small', onClick: () => run(row) }, { default: () => '执行' }),
-        h(NButton, { size: 'small', onClick: () => openLogs(row) }, { default: () => '日志' }),
-        h(NButton, { size: 'small', onClick: () => openEdit(row) }, { default: () => '编辑' }),
-        h(NPopconfirm, { onPositiveClick: () => remove(row) }, {
-          default: () => '确认删除？',
-          trigger: () => h(NButton, { size: 'small', type: 'error' }, { default: () => '删除' }),
-        }),
-      ],
-    }),
-  },
-]
+function onLogPageChange(nextPage: number) {
+  logPage.pageNum = nextPage
+  void loadLogs()
+}
 
-const logColumns: DataTableColumns<ScheduledTaskLogVO> = [
-  {
-    title: '状态', key: 'status', width: 90,
-    render: (row) => h(NTag, { type: row.status === 'success' ? 'success' : 'error', size: 'small' },
-      { default: () => (row.status === 'success' ? '成功' : '失败') }),
-  },
-  { title: '耗时(ms)', key: 'durationMs', width: 100 },
-  { title: '输出', key: 'output', render: (row) => h('div', { class: 'log-output' }, row.output ?? (row.errorMsg ?? '')) },
-  { title: '时间', key: 'createTime', width: 180 },
-]
+function onLogSizeChange(size: number) {
+  logPage.pageSize = size
+  logPage.pageNum = 1
+  void loadLogs()
+}
 
 onMounted(load)
+onBeforeUnmount(() => {
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
+  if (refreshTimer !== null) window.clearTimeout(refreshTimer)
+})
 </script>
 
 <template>
-  <div class="scheduler-page">
-    <NCard title="定时任务" :bordered="false">
-      <template #header-extra>
-        <NButton type="primary" size="small" @click="openCreate">新建任务</NButton>
+  <div class="flex min-w-0 flex-col gap-5">
+    <div class="flex flex-wrap items-end justify-between gap-3">
+      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" title="定时任务" description="管理任务计划、执行状态与运行日志。" />
+      <Button @click="openCreate">新建任务</Button>
+    </div>
+
+    <div v-if="notice" role="status" class="rounded-md border border-solid px-3 py-2 text-sm" :class="notice.tone === 'error' ? 'border-destructive/30 bg-destructive/10 text-destructive' : 'border-border bg-muted text-foreground'">
+      {{ notice.text }}
+    </div>
+
+    <ErrorState v-if="loadError" @retry="load" />
+    <div v-else class="overflow-hidden rounded-lg border border-solid border-border bg-card shadow-ui">
+      <div v-if="loading" class="space-y-2 p-4" aria-label="正在加载定时任务">
+        <Skeleton v-for="index in 5" :key="index" class="h-10 w-full" />
+      </div>
+      <Empty v-else-if="!data.length" title="暂无定时任务" description="创建任务后可按计划自动执行" />
+      <template v-else>
+        <div class="hidden overflow-x-auto md:block">
+          <Table>
+            <thead>
+              <tr class="border-b border-solid border-border text-xs text-muted-foreground">
+                <th class="px-4 py-3 font-medium">名称</th>
+                <th class="px-4 py-3 font-medium">类型</th>
+                <th class="px-4 py-3 font-medium">Cron</th>
+                <th class="px-4 py-3 font-medium">启用</th>
+                <th class="px-4 py-3 font-medium">下次执行</th>
+                <th class="px-4 py-3 font-medium">状态</th>
+                <th class="px-4 py-3 text-right font-medium">操作</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-for="row in data" :key="row.id" class="border-b border-solid border-border last:border-0">
+                <td class="px-4 py-3 font-medium text-foreground">{{ row.name }}</td>
+                <td class="px-4 py-3 text-muted-foreground">{{ typeLabel(row.type) }}</td>
+                <td class="px-4 py-3 font-mono text-xs text-foreground">{{ row.cron }}</td>
+                <td class="px-4 py-3"><Badge :variant="row.enabled === 1 ? 'success' : 'secondary'">{{ row.enabled === 1 ? '开' : '关' }}</Badge></td>
+                <td class="whitespace-nowrap px-4 py-3 text-muted-foreground">{{ row.nextRun ?? '-' }}</td>
+                <td class="px-4 py-3"><Badge :variant="statusMap[row.status]?.variant ?? 'secondary'">{{ statusMap[row.status]?.text ?? row.status }}</Badge></td>
+                <td class="px-4 py-3">
+                  <div class="flex justify-end gap-1">
+                    <Button variant="ghost" size="sm" @click="run(row)">执行</Button>
+                    <Button variant="ghost" size="sm" @click="openLogs(row)">日志</Button>
+                    <Button variant="ghost" size="sm" @click="openEdit(row)">编辑</Button>
+                    <Button variant="ghost" size="sm" class="text-destructive hover:text-destructive" @click="deleteTarget = row">删除</Button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </Table>
+        </div>
+
+        <ul class="m-0 list-none divide-y divide-border p-0 md:hidden">
+          <li v-for="row in data" :key="row.id" class="flex flex-col gap-3 p-4">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="m-0 font-medium text-foreground">{{ row.name }}</p>
+                <p class="mb-0 mt-1 text-xs text-muted-foreground">{{ typeLabel(row.type) }} · {{ row.cron }}</p>
+              </div>
+              <Badge :variant="statusMap[row.status]?.variant ?? 'secondary'">{{ statusMap[row.status]?.text ?? row.status }}</Badge>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <Button variant="outline" size="sm" @click="run(row)">执行</Button>
+              <Button variant="outline" size="sm" @click="openLogs(row)">日志</Button>
+              <Button variant="outline" size="sm" @click="openEdit(row)">编辑</Button>
+              <Button variant="outline" size="sm" class="text-destructive" @click="deleteTarget = row">删除</Button>
+            </div>
+          </li>
+        </ul>
+        <TablePagination :page="page.pageNum" :page-size="page.pageSize" :total="total" @page-change="onPageChange" @size-change="onSizeChange" />
       </template>
-      <StateError v-if="loadError" @retry="load" />
-      <NDataTable
-        v-else
-        :columns="columns"
-        :data="data"
-        :loading="loading"
-        :pagination="{ page: page.pageNum, pageSize: page.pageSize, itemCount: total, showSizePicker: true,
-          pageSizes: [10, 20, 50], onUpdatePage: (p: number) => { page.pageNum = p; load() },
-          onUpdatePageSize: (s: number) => { page.pageSize = s; page.pageNum = 1; load() } }"
-        :scroll-x="900"
-        :row-key="(row: ScheduledTaskVO) => row.id"
-      />
-      <div class="hint">Cron 为 6 字段（秒 分 时 日 月 周）。任务由后台每分钟扫描 next_run 到期任务执行；多实例已用 Redis 锁防重。</div>
-    </NCard>
+    </div>
+    <p class="m-0 text-xs leading-6 text-muted-foreground">
+      Cron 为 6 字段（秒 分 时 日 月 周）。任务由后台每分钟扫描 next_run 到期任务执行；多实例已用 Redis 锁防重。
+    </p>
 
-    <NModal v-model:show="showModal" preset="card" :title="editingId ? '编辑任务' : '新建任务'" style="width: min(92vw, 560px)">
-      <NForm :model="form" label-placement="left" label-width="90">
-        <NFormItem label="名称">
-          <NInput v-model:value="form.name" placeholder="任务名称" />
-        </NFormItem>
-        <NFormItem label="类型">
-          <NSelect
-            v-model:value="form.type"
-            :options="typeOptions"
-            :disabled="editingId != null && form.type === 'WEEKLY_REPORT'"
-            @update:value="(v: string) => (form.payload = payloadHints[v])"
-          />
-          <span v-if="editingId != null && form.type === 'WEEKLY_REPORT'" class="type-lock-hint">
-            周报任务类型不可更改，仅可调整 cron / 启用 / 参数
-          </span>
-        </NFormItem>
-        <NFormItem label="Cron">
-          <NInput v-model:value="form.cron" placeholder="0 9 * * *" />
-        </NFormItem>
-        <NFormItem label="参数(JSON)">
-          <NInput v-model:value="form.payload" type="textarea" :rows="4" placeholder="动作参数" />
-        </NFormItem>
-        <NFormItem label="启用">
-          <NSwitch v-model:value="form.enabled" />
-        </NFormItem>
-        <NFormItem :label="''">
-          <NSpace>
-            <NButton type="primary" :loading="saving" @click="save">保存</NButton>
-          </NSpace>
-        </NFormItem>
-      </NForm>
-    </NModal>
+    <Dialog v-model:open="showModal" :title="editingId ? '编辑任务' : '新建任务'" description="配置任务名称、触发类型和 Cron 计划。">
+      <form class="grid gap-5" novalidate @submit.prevent="save">
+        <label class="grid gap-1.5 text-sm font-medium">
+          名称
+          <Input v-model="form.name" placeholder="任务名称" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          类型
+          <Select v-model="typeValue" :options="typeOptions" :disabled="weeklyTypeLocked" placeholder="选择任务类型" />
+          <span v-if="weeklyTypeLocked" class="text-xs font-normal text-muted-foreground">周报任务类型不可更改，仅可调整 cron、启用状态或参数。</span>
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          Cron
+          <Input v-model="form.cron" placeholder="0 9 * * *" />
+        </label>
+        <label class="grid gap-1.5 text-sm font-medium">
+          参数（JSON）
+          <Textarea v-model="form.payload" class="min-h-28 font-mono text-xs" placeholder="动作参数" />
+        </label>
+        <label class="flex items-center gap-2 text-sm font-medium">
+          <input v-model="form.enabled" type="checkbox" class="size-4 accent-primary" />
+          启用任务
+        </label>
+        <p v-if="formError" role="alert" class="m-0 text-sm text-destructive">{{ formError }}</p>
+        <div class="flex justify-end gap-2 pt-1">
+          <Button variant="outline" :disabled="saving" @click="showModal = false">取消</Button>
+          <Button type="submit" :disabled="saving">{{ saving ? '保存中...' : '保存' }}</Button>
+        </div>
+      </form>
+    </Dialog>
 
-    <NDrawer v-model:show="showLogs" :width="620" placement="right">
-      <NDrawerContent title="执行日志" closable>
-        <NDataTable
-          v-if="logs.length"
-          :columns="logColumns"
-          :data="logs"
-          :pagination="{ page: logPage.pageNum, pageSize: logPage.pageSize, itemCount: logTotal,
-            onUpdatePage: (p: number) => { logPage.pageNum = p; loadLogs() } }"
-          :scroll-x="700"
-          :row-key="(row: ScheduledTaskLogVO) => row.id"
-        />
-        <NEmpty v-else description="暂无执行记录" />
-      </NDrawerContent>
-    </NDrawer>
+    <Dialog :open="Boolean(deleteTarget)" title="删除定时任务" :description="deleteTarget ? `确认删除「${deleteTarget.name}」？` : ''" @update:open="(value) => { if (!value && !deleting) deleteTarget = null }">
+      <template #footer>
+        <Button variant="outline" :disabled="deleting" @click="deleteTarget = null">取消</Button>
+        <Button variant="destructive" :disabled="deleting" @click="remove">{{ deleting ? '删除中...' : '删除' }}</Button>
+      </template>
+    </Dialog>
+
+    <Drawer v-model:open="showLogs" title="执行日志" class="w-[min(38rem,calc(100%-1rem))]">
+      <ErrorState v-if="logError" @retry="loadLogs" />
+      <div v-else-if="logLoading" class="space-y-2">
+        <Skeleton v-for="index in 5" :key="index" class="h-12 w-full" />
+      </div>
+      <Empty v-else-if="!logs.length" title="暂无执行记录" description="任务执行后将在此显示结果。" />
+      <template v-else>
+        <div class="space-y-3">
+          <article v-for="row in logs" :key="row.id" class="rounded-md border border-solid border-border p-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <Badge :variant="row.status === 'success' ? 'success' : 'destructive'">{{ row.status === 'success' ? '成功' : '失败' }}</Badge>
+              <span class="text-xs text-muted-foreground">{{ row.durationMs }} ms · {{ row.createTime }}</span>
+            </div>
+            <pre class="mb-0 mt-3 max-h-32 overflow-auto whitespace-pre-wrap break-all text-xs leading-5 text-muted-foreground">{{ row.output ?? row.errorMsg ?? '' }}</pre>
+          </article>
+        </div>
+        <TablePagination :page="logPage.pageNum" :page-size="logPage.pageSize" :total="logTotal" @page-change="onLogPageChange" @size-change="onLogSizeChange" />
+      </template>
+    </Drawer>
   </div>
 </template>
-
-<style scoped>
-.scheduler-page {
-  display: flex;
-  flex-direction: column;
-  gap: 16px;
-}
-.hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-top: 10px; line-height: 1.7; }
-.type-lock-hint { font-size: var(--fs-xs); color: var(--c-text-3); margin-left: 10px; }
-.log-output {
-  font-size: var(--fs-xs);
-  color: var(--c-text-2);
-  max-height: 120px;
-  overflow: auto;
-  white-space: pre-wrap;
-  word-break: break-all;
-}
-</style>

@@ -1,24 +1,25 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import {
-  NButton, NCard, NDrawer, NDrawerContent, NEmpty, NIcon, NInput, NPopconfirm,
-  NTag, NTooltip, useMessage,
-} from 'naive-ui'
-import { TrashOutline, TimeOutline, SendOutline, DocumentTextOutline } from '@vicons/ionicons5'
-import SkeletonList from '@/components/SkeletonList.vue'
-import BrandEmpty from '@/components/BrandEmpty.vue'
-import StateError from '@/components/StateError.vue'
+import Badge from '@/components/ui/badge/Badge.vue'
+import Button from '@/components/ui/button/Button.vue'
+import Card from '@/components/ui/card/Card.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
+import Empty from '@/components/ui/empty/Empty.vue'
+import ErrorState from '@/components/ui/error-state/ErrorState.vue'
+import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import Textarea from '@/components/ui/textarea/Textarea.vue'
+import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
 import {
   addWeeklyRecord, deleteWeeklyRecord, generateWeeklyReport, getWeeklyCurrentRecords,
   getWeeklyOverview, getWeeklyReportPage,
 } from '@/api/weekly'
 import type { WeeklyOverviewVO, WeeklyRecordVO, WeeklyReportVO } from '@/api/weekly'
 import { formatTime } from '@/utils/format'
+import { iconMap } from '@/utils/icons'
 import { useAiNotifyStore } from '@/store/aiNotify'
-import { useIsMobile } from '@/composables/useBreakpoint'
 
-const message = useMessage()
-const isMobile = useIsMobile()
 const aiNotify = useAiNotifyStore()
 
 // 周报正文 Markdown 渲染：统一走 utils/markdown（sanitize 白名单净化，防外部内容 XSS）
@@ -37,6 +38,8 @@ const reportsError = ref(false)
 
 const drawerVisible = ref(false)
 const drawerReport = ref<WeeklyReportVO | null>(null)
+const confirmGenerate = ref(false)
+const deleteTarget = ref<WeeklyRecordVO | null>(null)
 
 // 记录按日期分组展示
 const groupedRecords = computed(() => {
@@ -85,14 +88,14 @@ async function loadReports() {
 async function submitRecord() {
   const content = recordInput.value.trim()
   if (!content) {
-    message.warning('先写点什么吧')
+    window.$message?.warning('先写点什么吧')
     return
   }
   submitting.value = true
   try {
     await addWeeklyRecord(content)
     recordInput.value = ''
-    message.success('已记录')
+    window.$message?.success('已记录')
     await loadAll()
   } finally {
     submitting.value = false
@@ -101,7 +104,8 @@ async function submitRecord() {
 
 async function removeRecord(id: number) {
   await deleteWeeklyRecord(id)
-  message.success('已删除')
+  window.$message?.success('已删除')
+  deleteTarget.value = null
   await loadAll()
 }
 
@@ -110,7 +114,8 @@ async function generateNow() {
   generating.value = true
   try {
     await generateWeeklyReport()
-    message.success('已触发生成，完成后会在页面右上角提醒')
+    window.$message?.success('已触发生成，完成后会在页面右上角提醒')
+    confirmGenerate.value = false
   } finally {
     generating.value = false
   }
@@ -121,8 +126,8 @@ async function openReport(report: WeeklyReportVO) {
   drawerReport.value = report
 }
 
-function statusType(report: WeeklyReportVO) {
-  return report.status === 'failed' ? 'error' : 'success'
+function statusVariant(report: WeeklyReportVO) {
+  return report.status === 'failed' ? 'destructive' as const : 'success' as const
 }
 
 function statusText(report: WeeklyReportVO) {
@@ -136,9 +141,9 @@ onMounted(async () => {
   offNotify = aiNotify.onTaskNotify((msg) => {
     if (msg.type !== 'weekly') return
     if (msg.status === 'completed') {
-      message.success('本周周报已生成')
+      window.$message?.success('本周周报已生成')
     } else {
-      message.error('周报生成失败，可在状态卡重试')
+      window.$message?.error('周报生成失败，可在状态卡重试')
     }
     loadReports()
     loadAll()
@@ -149,396 +154,252 @@ onBeforeUnmount(() => {
   offNotify?.()
 })
 
-const drawerWidth = computed(() => (isMobile.value ? '100%' : 640))
 </script>
 
 <template>
-  <div class="weekly-page">
-    <div class="weekly-grid">
-      <!-- 状态卡 -->
-      <NCard class="overview-card area-overview" :bordered="false">
-        <div class="overview-row">
-          <div class="overview-stat">
-            <span class="stat-value">{{ overview?.weekKey ?? '—' }}</span>
-            <span class="stat-label">本周</span>
+  <main class="flex min-w-0 flex-col gap-5 pb-6">
+    <PageHeading eyebrow="本周记录" title="把这一周，慢慢留下来。" description="平时随手记，周五自动汇成一份可以回看的周报。" />
+
+    <Card class="border-primary/15 bg-accent/35 p-4 shadow-none sm:p-5">
+      <div class="flex flex-col gap-4 lg:flex-row lg:items-center">
+        <dl class="m-0 grid flex-1 grid-cols-2 gap-4 sm:grid-cols-3">
+          <div>
+            <dt class="text-xs text-muted-foreground">本周</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold text-foreground">{{ overview?.weekKey ?? '—' }}</dd>
           </div>
-          <div class="overview-stat">
-            <span class="stat-value">{{ overview?.recordCount ?? 0 }}</span>
-            <span class="stat-label">已记条数</span>
+          <div>
+            <dt class="text-xs text-muted-foreground">已记条数</dt>
+            <dd class="m-0 mt-1 text-xl font-semibold text-foreground">{{ overview?.recordCount ?? 0 }}</dd>
           </div>
-          <div class="overview-stat">
-            <NTooltip :disabled="!overview?.nextGenerateTime">
-              <template #trigger>
-                <span class="stat-value stat-time">
-                  <NIcon :component="TimeOutline" />
-                  {{ overview?.nextGenerateTime ? formatTime(overview.nextGenerateTime) : '未排期' }}
+          <div class="col-span-2 sm:col-span-1">
+            <dt class="text-xs text-muted-foreground">自动生成</dt>
+            <dd class="m-0 mt-1 text-base font-medium text-foreground">
+              <Tooltip v-if="overview?.nextGenerateTime" :content="'下次自动生成时间（可在定时任务中心调整）'">
+                <span class="inline-flex items-center gap-1.5">
+                  <component :is="iconMap.timer" class="size-4 text-muted-foreground" />
+                  {{ formatTime(overview.nextGenerateTime) }}
                 </span>
-              </template>
-              下次自动生成时间（可在定时任务中心调整）
-            </NTooltip>
-            <span class="stat-label">自动生成</span>
+              </Tooltip>
+              <span v-else>未排期</span>
+            </dd>
           </div>
-          <div class="overview-action">
-            <NPopconfirm @positive-click="generateNow">
-              <template #trigger>
-                <NButton type="primary" size="small" :loading="generating">立即生成本周周报</NButton>
-              </template>
-              将汇总本周 {{ overview?.recordCount ?? 0 }} 条速记并覆盖已有本周周报，确认生成？
-            </NPopconfirm>
-          </div>
-        </div>
-        <!-- 最近一份周报：overview 已返回，给状态卡一个直达入口 -->
-        <div v-if="overview?.latestReport" class="overview-latest" @click="openReport(overview.latestReport)">
-          <NIcon :component="DocumentTextOutline" />
-          <span class="latest-title">{{ overview.latestReport.title || `周报 ${overview.latestReport.weekKey}` }}</span>
-          <span class="latest-meta">
-            {{ overview.latestReport.weekKey }} · {{ overview.latestReport.recordCount }} 条速记
-          </span>
-        </div>
-      </NCard>
+        </dl>
+        <Button :disabled="generating" @click="confirmGenerate = true">立即生成本周周报</Button>
+      </div>
 
-      <!-- 速记 + 本周时间线 -->
-      <NCard class="area-record" :bordered="false" title="本周速记">
-        <NInput
-          v-model:value="recordInput"
-          type="textarea"
-          placeholder="今天做了什么？随手记一条（Ctrl + Enter 提交）"
-          :autosize="{ minRows: 2, maxRows: 5 }"
-          :maxlength="2000"
-          show-count
-          @keydown.ctrl.enter.prevent="submitRecord"
-        />
-        <template #footer>
-          <div class="record-actions">
-            <span class="record-hint">工作日随手记，周五 17:00 自动总结成周报</span>
-            <NButton type="primary" size="small" :loading="submitting" @click="submitRecord">
-              <template #icon><NIcon :component="SendOutline" /></template>
-              记一条
-            </NButton>
-          </div>
-        </template>
-      </NCard>
+      <button
+        v-if="overview?.latestReport"
+        type="button"
+        class="ui-focus mt-4 flex w-full min-w-0 items-center gap-2 rounded-md border border-solid border-border bg-muted/40 px-3 py-2 text-left transition-colors duration-ui hover:bg-muted"
+        @click="openReport(overview.latestReport)"
+      >
+        <component :is="iconMap.log" class="size-4 shrink-0 text-muted-foreground" />
+        <span class="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
+          {{ overview.latestReport.title || `周报 ${overview.latestReport.weekKey}` }}
+        </span>
+        <span class="hidden text-xs text-muted-foreground sm:inline">
+          {{ overview.latestReport.weekKey }} · {{ overview.latestReport.recordCount }} 条速记
+        </span>
+      </button>
+    </Card>
 
-      <NCard class="area-timeline" :bordered="false" title="本周记录时间线">
-        <StateError v-if="loadError" @retry="loadAll" />
-        <SkeletonList v-else-if="loading" :rows="4" />
-        <BrandEmpty
-          v-else-if="!currentRecords.length"
-          size="small"
-          title="本周还没有速记"
-          description="在上方输入框随手记一条工作内容"
-        />
-        <div v-else class="timeline">
-          <div v-for="group in groupedRecords" :key="group.date" class="timeline-group">
-            <div class="timeline-date">
-              {{ group.date.slice(5) }} {{ weekdayLabel(group.date) }}
-              <span class="timeline-count">{{ group.items.length }} 条</span>
-            </div>
-            <div v-for="item in group.items" :key="item.id" class="timeline-item">
-              <span class="timeline-time">{{ formatTime(item.createTime) }}</span>
-              <span class="timeline-content">{{ item.content }}</span>
-              <NPopconfirm @positive-click="removeRecord(item.id)">
-                <template #trigger>
-                  <NButton quaternary circle size="tiny" class="timeline-delete">
-                    <NIcon :component="TrashOutline" />
-                  </NButton>
-                </template>
-                删除这条速记？
-              </NPopconfirm>
+    <div class="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)] lg:items-start">
+      <div class="flex min-w-0 flex-col gap-4">
+        <Card class="p-4 shadow-none sm:p-5">
+          <h2 class="m-0 text-base font-semibold text-foreground">本周速记</h2>
+          <Textarea
+            v-model="recordInput"
+            class="mt-3 min-h-24 resize-y"
+            maxlength="2000"
+            placeholder="今天做了什么？随手记一条（Ctrl + Enter 提交）"
+            aria-label="本周速记内容"
+            @keydown.ctrl.enter.prevent="submitRecord"
+            @keydown.meta.enter.prevent="submitRecord"
+          />
+          <div class="mt-3 flex flex-wrap items-center justify-between gap-3">
+            <span class="text-xs text-muted-foreground">工作日随手记，周五 17:00 自动总结成周报</span>
+            <div class="flex items-center gap-3">
+              <span class="text-xs tabular-nums text-muted-foreground">{{ recordInput.length }}/2000</span>
+              <Button :disabled="submitting" @click="submitRecord">
+                <component :is="iconMap.add" class="size-4" />
+                {{ submitting ? '记录中…' : '记一条' }}
+              </Button>
             </div>
           </div>
-        </div>
-      </NCard>
+        </Card>
 
-      <!-- 历史周报 -->
-      <NCard class="area-reports" :bordered="false" title="历史周报">
-        <StateError v-if="reportsError" @retry="loadReports" />
-        <SkeletonList v-else-if="reportsLoading" :rows="3" />
-        <NEmpty v-else-if="!reports.length" description="还没有周报，生成第一份吧" />
-        <div v-else class="report-list">
-          <div
-            v-for="report in reports"
-            :key="report.id"
-            class="report-item"
-            @click="openReport(report)"
-          >
-            <div class="report-main">
-              <span class="report-title">{{ report.title || `周报 ${report.weekKey}` }}</span>
-              <span class="report-meta">
-                {{ report.weekKey }} · {{ report.recordCount }} 条速记 ·
-                {{ formatTime(report.updateTime) }}
+        <Card class="min-w-0 p-4 shadow-none sm:p-5">
+          <h2 class="m-0 text-base font-semibold text-foreground">本周记录时间线</h2>
+          <ErrorState v-if="loadError" class="mt-4" @retry="loadAll" />
+          <div v-else-if="loading" class="mt-4 space-y-2" aria-label="正在加载">
+            <Skeleton v-for="index in 4" :key="index" class="h-12" />
+          </div>
+          <Empty
+            v-else-if="!currentRecords.length"
+            class="mt-4"
+            title="本周还没有速记"
+            description="在上方输入框随手记一条工作内容"
+          />
+          <div v-else class="mt-4 space-y-5">
+            <section v-for="group in groupedRecords" :key="group.date">
+              <h3 class="m-0 mb-2 text-sm font-semibold text-foreground">
+                {{ group.date.slice(5) }} {{ weekdayLabel(group.date) }}
+                <span class="ml-1 font-normal text-muted-foreground">{{ group.items.length }} 条</span>
+              </h3>
+              <ul class="m-0 list-none space-y-2 p-0">
+                <li
+                  v-for="item in group.items"
+                  :key="item.id"
+                  class="flex min-w-0 items-start gap-3 rounded-md border border-solid border-border px-3 py-2"
+                >
+                  <time class="shrink-0 pt-0.5 text-xs text-muted-foreground">{{ formatTime(item.createTime) }}</time>
+                  <span class="min-w-0 flex-1 whitespace-pre-wrap break-words text-sm leading-6 text-foreground">
+                    {{ item.content }}
+                  </span>
+                  <button
+                    type="button"
+                    class="ui-focus inline-flex shrink-0 rounded-sm p-1 text-muted-foreground hover:bg-muted hover:text-destructive"
+                    :aria-label="'删除速记：' + item.content"
+                    @click="deleteTarget = item"
+                  >
+                    <component :is="iconMap.trash" class="size-3.5" />
+                  </button>
+                </li>
+              </ul>
+            </section>
+          </div>
+        </Card>
+      </div>
+
+      <Card class="min-w-0 p-4 shadow-none sm:p-5 lg:sticky lg:top-4">
+        <h2 class="m-0 text-base font-semibold text-foreground">历史周报</h2>
+        <ErrorState v-if="reportsError" class="mt-4" @retry="loadReports" />
+        <div v-else-if="reportsLoading" class="mt-4 space-y-2" aria-label="正在加载">
+          <Skeleton v-for="index in 3" :key="index" class="h-16" />
+        </div>
+        <Empty v-else-if="!reports.length" class="mt-4" title="还没有周报" description="生成第一份吧" />
+        <ul v-else class="m-0 mt-3 list-none divide-y divide-border p-0">
+          <li v-for="report in reports" :key="report.id">
+            <button
+              type="button"
+              class="ui-focus flex w-full min-w-0 flex-col gap-2 rounded-md px-2 py-3 text-left transition-colors duration-ui hover:bg-muted/60 sm:flex-row sm:items-center"
+              @click="openReport(report)"
+            >
+              <span class="min-w-0 flex-1">
+                <span class="block truncate text-sm font-medium text-foreground">
+                  {{ report.title || `周报 ${report.weekKey}` }}
+                </span>
+                <span class="mt-1 block text-xs text-muted-foreground">
+                  {{ report.weekKey }} · {{ report.recordCount }} 条速记 · {{ formatTime(report.updateTime) }}
+                </span>
               </span>
-            </div>
-            <div class="report-side">
-              <NTag size="small" round :type="statusType(report)">{{ statusText(report) }}</NTag>
-              <NTag size="small" round :bordered="false">
-                {{ report.generateType === 'AUTO' ? '定时' : '手动' }}
-              </NTag>
-            </div>
-          </div>
-        </div>
-      </NCard>
+              <span class="flex shrink-0 gap-1.5">
+                <Badge :variant="statusVariant(report)">{{ statusText(report) }}</Badge>
+                <Badge variant="secondary">{{ report.generateType === 'AUTO' ? '定时' : '手动' }}</Badge>
+              </span>
+            </button>
+          </li>
+        </ul>
+      </Card>
     </div>
 
-    <NDrawer v-model:show="drawerVisible" :width="drawerWidth">
-      <NDrawerContent
-        :title="drawerReport?.title || `周报 ${drawerReport?.weekKey ?? ''}`"
-        closable
-      >
-        <div v-if="drawerReport?.status === 'failed'" class="report-failed">
-          <p>生成失败：{{ drawerReport.errorMsg || '未知错误' }}</p>
-          <NButton size="small" type="primary" @click="generateNow">重试生成</NButton>
-        </div>
-        <!-- 周报正文：MarkdownIt(html:false) 渲染 + sanitize 双保险 -->
-        <div
-          v-else-if="drawerReport?.content"
-          class="markdown-body"
-          v-html="renderMarkdown(drawerReport.content)"
-        />
-        <NEmpty v-else description="暂无内容" />
-      </NDrawerContent>
-    </NDrawer>
-  </div>
+    <Dialog
+      v-model:open="confirmGenerate"
+      title="立即生成本周周报？"
+      :description="`将汇总本周 ${overview?.recordCount ?? 0} 条速记并覆盖已有本周周报。`"
+    >
+      <template #footer>
+        <Button variant="ghost" @click="confirmGenerate = false">取消</Button>
+        <Button :disabled="generating" @click="generateNow">
+          {{ generating ? '生成中…' : '确认生成' }}
+        </Button>
+      </template>
+    </Dialog>
+
+    <Dialog
+      :open="deleteTarget !== null"
+      title="删除这条速记？"
+      description="删除后无法恢复。"
+      @update:open="(open) => { if (!open) deleteTarget = null }"
+    >
+      <p v-if="deleteTarget" class="m-0 whitespace-pre-wrap break-words text-sm leading-6 text-muted-foreground">
+        {{ deleteTarget.content }}
+      </p>
+      <template #footer>
+        <Button variant="ghost" @click="deleteTarget = null">取消</Button>
+        <Button
+          variant="destructive"
+          @click="deleteTarget && removeRecord(deleteTarget.id)"
+        >
+          删除
+        </Button>
+      </template>
+    </Dialog>
+
+    <Drawer
+      v-model:open="drawerVisible"
+      :title="drawerReport?.title || `周报 ${drawerReport?.weekKey ?? ''}`"
+      class="w-[min(40rem,calc(100%-1rem))]"
+    >
+      <div v-if="drawerReport?.status === 'failed'" class="flex flex-col items-start gap-3">
+        <p class="m-0 text-sm text-muted-foreground">
+          生成失败：{{ drawerReport.errorMsg || '未知错误' }}
+        </p>
+        <Button size="sm" :disabled="generating" @click="generateNow">重试生成</Button>
+      </div>
+      <div
+        v-else-if="drawerReport?.content"
+        class="weekly-markdown text-sm leading-7 text-foreground"
+        v-html="renderMarkdown(drawerReport.content)"
+      />
+      <Empty v-else title="暂无内容" />
+    </Drawer>
+  </main>
 </template>
 
 <style scoped>
-.weekly-page {
-  height: calc(var(--content-height) - 32px);
-  overflow-y: auto;
+.weekly-markdown :deep(p),
+.weekly-markdown :deep(ul),
+.weekly-markdown :deep(ol),
+.weekly-markdown :deep(blockquote),
+.weekly-markdown :deep(pre) {
+  margin: 0 0 1rem;
 }
 
-.weekly-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
-  grid-template-areas:
-    'overview overview'
-    'record reports'
-    'timeline reports';
-  gap: var(--sp-4);
-  align-items: start;
-}
-
-/* 网格项允许收缩到 0：防止内部不可断内容（时间戳/输入框）把 1fr 轨道撑出视口 */
-.weekly-grid > * {
-  min-width: 0;
-}
-
-.area-overview { grid-area: overview; }
-.area-record { grid-area: record; }
-.area-timeline { grid-area: timeline; }
-.area-reports { grid-area: reports; }
-
-.overview-row {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-6);
-  flex-wrap: wrap;
-}
-
-.overview-stat {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-}
-
-.stat-value {
-  font-size: var(--fs-2xl);
+.weekly-markdown :deep(h1),
+.weekly-markdown :deep(h2),
+.weekly-markdown :deep(h3) {
+  margin: 1.25rem 0 0.75rem;
+  color: rgb(var(--ui-foreground));
   font-weight: 600;
-  color: var(--c-text-1);
-  display: inline-flex;
-  align-items: center;
-  gap: var(--sp-1);
+  line-height: 1.4;
 }
 
-.stat-time {
-  font-size: var(--fs-lg);
+.weekly-markdown :deep(a) {
+  color: rgb(var(--ui-primary));
+  text-decoration: underline;
 }
 
-.stat-label {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
+.weekly-markdown :deep(code) {
+  border-radius: 0.25rem;
+  background: rgb(var(--ui-muted));
+  padding: 0.1rem 0.3rem;
+  font-size: 0.875em;
 }
 
-.overview-action {
-  margin-left: auto;
+.weekly-markdown :deep(pre) {
+  overflow-x: auto;
+  border-radius: 0.5rem;
+  background: rgb(var(--ui-muted));
+  padding: 0.75rem;
 }
 
-.record-actions {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
+.weekly-markdown :deep(pre code) {
+  background: transparent;
+  padding: 0;
 }
 
-.record-hint {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.overview-latest {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: var(--sp-3);
-  padding: 8px 12px;
-  border-radius: var(--r-md);
-  background: var(--c-fill-2);
-  cursor: pointer;
-  transition: background 0.2s ease;
-  min-width: 0;
-}
-
-.overview-latest:hover {
-  background: var(--c-brand-bg);
-}
-
-.latest-title {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--c-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  min-width: 0;
-}
-
-.latest-meta {
-  flex-shrink: 0;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.timeline-group {
-  margin-bottom: var(--sp-4);
-}
-
-.timeline-date {
-  font-size: var(--fs-sm);
-  font-weight: 600;
-  color: var(--c-text-2);
-  margin-bottom: var(--sp-2);
-}
-
-.timeline-count {
-  font-weight: 400;
-  color: var(--c-text-3);
-  margin-left: var(--sp-2);
-  font-size: var(--fs-xs);
-}
-
-.timeline-item {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--sp-2);
-  padding: var(--sp-2) var(--sp-3);
-  border-radius: var(--r-md);
-  background: var(--c-fill-2);
-  margin-bottom: var(--sp-2);
-}
-
-.timeline-time {
-  flex-shrink: 0;
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-  line-height: var(--lh-snug);
-}
-
-.timeline-content {
-  flex: 1;
-  font-size: var(--fs-md);
-  color: var(--c-text-1);
-  line-height: var(--lh-snug);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.timeline-delete {
-  opacity: 0;
-  transition: opacity 0.15s;
-}
-
-.timeline-item:hover .timeline-delete {
-  opacity: 1;
-}
-
-.report-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-}
-
-.report-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--sp-3);
-  padding: var(--sp-3) var(--sp-4);
-  border: 1px solid var(--c-border);
-  border-radius: var(--card-radius);
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-}
-
-.report-item:hover {
-  border-color: var(--c-brand);
-  background: var(--c-brand-bg);
-}
-
-.report-main {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-1);
-  min-width: 0;
-}
-
-.report-title {
-  font-size: var(--fs-md);
-  font-weight: 600;
-  color: var(--c-text-1);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.report-meta {
-  font-size: var(--fs-xs);
-  color: var(--c-text-3);
-}
-
-.report-side {
-  display: flex;
-  gap: var(--sp-2);
-  flex-shrink: 0;
-}
-
-.report-failed {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-3);
-  color: var(--c-text-2);
-}
-
-/* 移动端单列 */
-@media (max-width: 768px) {
-  .weekly-page {
-    height: calc(var(--content-height) - 24px);
-  }
-
-  .weekly-grid {
-    grid-template-columns: 1fr;
-    grid-template-areas:
-      'overview'
-      'record'
-      'timeline'
-      'reports';
-  }
-
-  .overview-action {
-    margin-left: 0;
-  }
-
-  .timeline-delete {
-    opacity: 1;
-  }
+.weekly-markdown :deep(img) {
+  max-width: 100%;
 }
 </style>

@@ -1,14 +1,12 @@
 <script setup lang="ts">
-import { h } from 'vue'
-import { NIcon, NDropdown, NButton } from 'naive-ui'
-import type { DropdownOption } from 'naive-ui'
 import { useRouter } from 'vue-router'
+import Button from '@/components/ui/button/Button.vue'
+import DropdownMenu from '@/components/ui/dropdown-menu/DropdownMenu.vue'
 import { useTabStore } from '@/store/tab'
 import { iconMap } from '@/utils/icons'
 
 const router = useRouter()
 const tabStore = useTabStore()
-
 const emit = defineEmits<{ refresh: [] }>()
 
 function navigate(path: string) {
@@ -21,125 +19,63 @@ function closeTab(path: string) {
   tabStore.removeTab(path)
 }
 
-function renderIcon(name: string) {
-  const Icon = iconMap[name]
-  if (!Icon) return null
-  return h(NIcon, { size: 16 }, { default: () => h(Icon) })
-}
-
-const actionOptions: DropdownOption[] = [
-  { label: '刷新当前', key: 'refresh', icon: () => renderIcon('refresh') },
-  { type: 'divider', key: 'd1' },
-  { label: '关闭其他', key: 'others', icon: () => renderIcon('expand') },
-  { label: '关闭全部', key: 'all', icon: () => renderIcon('close') },
+const actionOptions = [
+  { label: '刷新当前', value: 'refresh' },
+  { separator: true, label: '' },
+  { label: '关闭其他', value: 'others' },
+  { label: '关闭全部', value: 'all' },
 ]
 
-function handleAction(key: string) {
-  if (key === 'refresh') {
+function handleAction(item: { value?: string }) {
+  if (item.value === 'refresh') {
     emit('refresh')
-  } else if (key === 'others') {
+  } else if (item.value === 'others') {
     tabStore.removeOthers(tabStore.activePath)
-  } else if (key === 'all') {
+  } else if (item.value === 'all') {
     tabStore.removeAll()
   }
 }
 </script>
 
 <template>
-  <div class="tabs-bar">
-    <div class="tabs-scroll">
+  <div class="flex h-10 shrink-0 items-center border-b border-solid border-border bg-background/95 px-2">
+    <div class="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       <div
         v-for="tab in tabStore.tabs"
         :key="tab.path"
-        class="tab-item"
-        :class="{ active: tab.path === tabStore.activePath }"
-        @click="navigate(tab.path)"
+        class="flex h-7 shrink-0 items-center rounded-md border border-solid transition-colors duration-ui"
+        :class="tab.path === tabStore.activePath
+          ? 'border-primary/20 bg-accent text-accent-foreground'
+          : 'border-transparent text-muted-foreground hover:bg-muted hover:text-foreground'"
       >
-        <span class="tab-title">{{ tab.title }}</span>
-        <NIcon
+        <button
+          type="button"
+          class="ui-focus min-w-0 truncate border-0 bg-transparent px-2.5 text-xs"
+          :class="tab.path === tabStore.activePath && 'font-medium'"
+          :aria-current="tab.path === tabStore.activePath ? 'page' : undefined"
+          @click="navigate(tab.path)"
+        >
+          {{ tab.title }}
+        </button>
+        <button
           v-if="tab.closable"
-          class="tab-close"
-          size="14"
+          type="button"
+          class="ui-focus mr-1 flex size-5 items-center justify-center rounded-sm border-0 bg-transparent text-muted-foreground transition-colors duration-ui hover:bg-secondary hover:text-foreground"
+          :aria-label="`关闭 ${tab.title}`"
           @click.stop="closeTab(tab.path)"
         >
-          <component :is="iconMap.close" />
-        </NIcon>
+          <component :is="iconMap.close" class="size-3" />
+        </button>
       </div>
     </div>
-    <div class="tabs-actions">
-      <NDropdown :options="actionOptions" trigger="click" @select="handleAction">
-        <NButton text>
-          <NIcon size="16">
-            <component :is="iconMap.menu" />
-          </NIcon>
-        </NButton>
-      </NDropdown>
+    <div class="flex shrink-0 items-center pl-2">
+      <DropdownMenu :items="actionOptions" align="end" @select="handleAction">
+        <template #trigger>
+          <Button variant="ghost" size="icon" aria-label="页签操作" title="页签操作">
+            <component :is="iconMap.menu" class="size-4" />
+          </Button>
+        </template>
+      </DropdownMenu>
     </div>
   </div>
 </template>
-
-<style scoped>
-.tabs-bar {
-  display: flex;
-  align-items: center;
-  height: 40px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--n-border-color, rgba(0, 0, 0, 0.06));
-}
-
-.tabs-scroll {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  flex: 1;
-  overflow-x: auto;
-  overflow-y: hidden;
-  scrollbar-width: none;
-}
-
-.tabs-scroll::-webkit-scrollbar {
-  display: none;
-}
-
-.tab-item {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 10px;
-  border-radius: var(--r-md);
-  font-size: var(--fs-sm);
-  color: var(--c-text-2);
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background 0.2s, color 0.2s;
-  flex-shrink: 0;
-}
-
-.tab-item:hover {
-  background: var(--c-fill-2);
-  color: var(--c-text-1);
-}
-
-/* active 态：品牌浅底 + 主题色字（bento pill 语言，去底部竖条） */
-.tab-item.active {
-  background: var(--c-brand-bg);
-  color: var(--c-brand);
-  font-weight: 600;
-}
-
-.tab-close {
-  border-radius: 50%;
-  padding: 1px;
-}
-
-.tab-close:hover {
-  background: var(--c-fill-2);
-}
-
-.tabs-actions {
-  display: flex;
-  align-items: center;
-  padding: 0 4px;
-}
-</style>

@@ -1,14 +1,13 @@
 <script setup lang="ts">
-// 批量改分类弹窗：选中目标分类后整批迁移，API 调用自持。
 import { computed, ref, watch } from 'vue'
-import { NButton, NModal, NSelect, NSpace, useMessage } from 'naive-ui'
-import type { SelectOption } from 'naive-ui'
+import Button from '@/components/ui/button/Button.vue'
+import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Select from '@/components/ui/select/Select.vue'
 import { batchBookmarkCategory } from '@/api/bookmarks'
 import type { BookmarkCategory } from '@/types/api'
 
 const props = defineProps<{
   show: boolean
-  /** 待迁移的书签 id 列表（父页勾选状态） */
   ids: number[]
   categories: BookmarkCategory[]
 }>()
@@ -18,24 +17,23 @@ const emit = defineEmits<{
   (e: 'done'): void
 }>()
 
-const message = useMessage()
-const value = ref<number | null>(null)
+const value = ref('')
 const submitting = ref(false)
 
-const categoryOptions = computed<SelectOption[]>(() => [
-  { label: '未分类', value: -1 },
-  ...props.categories.map((c) => ({ label: c.name, value: c.id })),
+const categoryOptions = computed(() => [
+  { label: '未分类', value: '-1' },
+  ...props.categories.map((c) => ({ label: c.name, value: String(c.id) })),
 ])
 
 watch(() => props.show, (v) => {
-  if (v) value.value = null
+  if (v) value.value = ''
 })
 
 async function submit() {
   submitting.value = true
   try {
-    await batchBookmarkCategory([...props.ids], value.value)
-    message.success('已批量改分类')
+    await batchBookmarkCategory([...props.ids], value.value ? Number(value.value) : null)
+    window.$message?.success('已批量改分类')
     emit('update:show', false)
     emit('done')
   } finally {
@@ -45,19 +43,17 @@ async function submit() {
 </script>
 
 <template>
-  <n-modal
-    :show="show"
-    preset="card"
+  <Dialog
+    :open="show"
     title="批量改分类"
-    style="width: min(92vw, 420px)"
-    @update:show="(v: boolean) => emit('update:show', v)"
+    :description="`为选中的 ${ids.length} 条书签选择目标分类。`"
+    class="max-w-md"
+    @update:open="(v) => { if (v !== undefined) emit('update:show', v) }"
   >
-    <n-select v-model:value="value" :options="categoryOptions" placeholder="选择目标分类" clearable />
+    <Select v-model="value" :options="categoryOptions" placeholder="选择目标分类" />
     <template #footer>
-      <n-space justify="end">
-        <n-button @click="emit('update:show', false)">取消</n-button>
-        <n-button type="primary" :loading="submitting" @click="submit">确认</n-button>
-      </n-space>
+      <Button variant="outline" @click="emit('update:show', false)">取消</Button>
+      <Button :disabled="submitting" @click="submit">{{ submitting ? '处理中…' : '确认' }}</Button>
     </template>
-  </n-modal>
+  </Dialog>
 </template>
