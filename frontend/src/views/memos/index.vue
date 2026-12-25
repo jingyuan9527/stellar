@@ -1,18 +1,16 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { renderMarkdown } from '@/utils/markdown'
 import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
-import Card from '@/components/ui/card/Card.vue'
 import Dialog from '@/components/ui/dialog/Dialog.vue'
 import Drawer from '@/components/ui/drawer/Drawer.vue'
 import DropdownMenu, { type MenuItem } from '@/components/ui/dropdown-menu/DropdownMenu.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
-import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select, { type SelectOption } from '@/components/ui/select/Select.vue'
-import Table from '@/components/ui/table/Table.vue'
+import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import {
@@ -33,14 +31,10 @@ import { usePagedTable } from '@/composables/usePagedTable'
 import SyncLogDrawer from './components/SyncLogDrawer.vue'
 import MemosSettingsDrawer from './components/MemosSettingsDrawer.vue'
 import { formatDuration, relativeTime, syncStatusMeta, syncTriggerLabel } from './memosSyncFormat'
+import { MEMOS_DEFAULT_PAGE_SIZE, memoPreviewText, syncAttentionTagsOf } from './memosList'
 
 const isMobile = useIsMobile()
 const drawerWidth = computed(() => (isMobile.value ? '100%' : 660))
-// 撑满视口：基于布局令牌 --content-height（header 56 + 多标签 40），再扣除内容区上下 padding（桌面 16×2 / 移动 12×2）
-// 应用壳滚动容器不提供稳定的子级高度链，因此按视口计算，表格内部滚动。
-const pageHeight = computed(() =>
-  isMobile.value ? 'calc(var(--content-height) - 24px)' : 'calc(var(--content-height) - 32px)',
-)
 
 // 详情原文 Markdown 渲染：统一走 utils/markdown（sanitize 白名单净化，防外部内容 XSS）
 
@@ -52,7 +46,7 @@ function hasContentLink(content: string) {
   return /https?:\/\//.test(content)
 }
 
-/** 复制笔记 Markdown 原文（表格悬浮图标/移动卡片/详情抽屉三处共用） */
+/** 复制笔记 Markdown 原文（列表与详情抽屉共用） */
 async function copyMemoContent(content: string) {
   try {
     await navigator.clipboard.writeText(content)
@@ -70,6 +64,21 @@ function openSyncLogDrawer() {
 
 const latestSync = ref<MemosSyncLog | null>(null)
 const syncLogDrawerShow = ref(false)
+
+const syncSummaryText = computed(() => {
+  const sync = latestSync.value
+  if (!sync) return '暂无同步记录'
+  const label = syncStatusMeta[sync.status]?.label ?? sync.status
+  return `${label} · ${relativeTime(sync.createTime)}`
+})
+
+const syncStatusDotClass = computed(() => {
+  const type = latestSync.value ? syncStatusMeta[latestSync.value.status]?.type : undefined
+  if (type === 'success') return 'bg-success'
+  if (type === 'warning') return 'bg-warning'
+  if (type === 'error') return 'bg-destructive'
+  return 'bg-muted-foreground'
+})
 
 
 /** 相对时间（x分钟/小时前），超过 24h 回退完整时间 */
@@ -277,22 +286,34 @@ async function handleRebuildRag() {
 
 // ===== 更多操作（下拉） =====
 
-const moreOptions: MenuItem[] = [
-  { label: '同步标签到 Memos', value: 'push' },
-  { label: '重建RAG索引', value: 'rebuild' },
-  { label: '设置', value: 'setting' },
-]
+const moreOptions = computed<MenuItem[]>(() => [
+  { label: '同步记录', value: 'sync-log' },
+  { label: '同步标签到 Memos', value: 'push', disabled: pushing.value },
+  {
+    label: ragStatus.value
+      ? `重建 RAG 索引 (${ragStatus.value.embedded}/${ragStatus.value.total})`
+      : '重建 RAG 索引',
+    value: 'rebuild',
+    disabled: rebuilding.value,
+  },
+])
 
 function handleMoreSelect(item: MenuItem) {
   const key = item.value
-  if (key === 'push') void handlePushTags()
+  if (key === 'sync-log') openSyncLogDrawer()
+  else if (key === 'push') void handlePushTags()
   else if (key === 'rebuild') void handleRebuildRag()
-  else if (key === 'setting') settingShow.value = true
 }
 
 // ===== RAG 索引状态（是否已构建：已向量化数/总数 + 上次全量重建时间）=====
 
 const ragStatus = ref<{ total: number; embedded: number; pending: number; lastRebuildAt: string } | null>(null)
+
+const ragStatusHint = computed(() => {
+  const status = ragStatus.value
+  if (!status) return ''
+  return status.lastRebuildAt ? `上次重建 ${formatTime(status.lastRebuildAt)}` : '尚未执行全量重建'
+})
 
 async function loadRagStatus() {
   try {
@@ -310,22 +331,13 @@ async function loadStats() {
   stats.value = await getMemosStats()
 }
 
-const statTags = computed(() => [
-  { label: '总数', value: stats.value.total },
-  { label: '存活', value: stats.value.active },
-  { label: '已删', value: stats.value.deleted },
-  { label: '未打标', value: stats.value.untagged },
-  { label: '待写回', value: stats.value.pendingPush },
-  { label: '冲突', value: stats.value.conflicts },
-])
-
 // ===== 列表 =====
 
 const query = reactive({
   keyword: '',
   remoteDeleted: -1 as number,
   pageNum: 1,
-  pageSize: 10,
+  pageSize: MEMOS_DEFAULT_PAGE_SIZE,
 })
 
 const loading = ref(false)
@@ -346,6 +358,12 @@ const deletedFilter = computed({
     query.remoteDeleted = value === undefined ? -1 : Number(value)
   },
 })
+const isFiltered = computed(() => Boolean(query.keyword.trim()) || query.remoteDeleted !== -1)
+
+function handleFilterChange(value: string | undefined) {
+  deletedFilter.value = value
+  handleSearch()
+}
 
 function escapeRegExp(s: string) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -362,7 +380,7 @@ function splitHighlight(text: string, keyword: string) {
   }))
 }
 
-/** 同步状态标签对（状态级冲突/本地编辑 + 写回级已同步/待写回）：桌面表格/移动卡片/详情抽屉三处共用 */
+/** 同步状态标签对（状态级冲突/本地编辑 + 写回级已同步/待写回）：列表与详情抽屉共用 */
 interface SyncTagDesc {
   label: string
   type: 'success' | 'warning' | 'error'
@@ -415,10 +433,15 @@ async function confirmApplyRemote() {
 }
 
 function toggleAllRows(checked: boolean) {
+  const pageIds = tableData.value.map((row) => row.id)
   checkedKeys.value = checked
-    ? tableData.value.filter((row) => !checkedKeys.value.includes(row.id)).map((row) => row.id).concat(checkedKeys.value)
-    : []
+    ? [...new Set([...checkedKeys.value, ...pageIds])]
+    : checkedKeys.value.filter((id) => !pageIds.includes(id))
 }
+
+const allRowsChecked = computed(() =>
+  tableData.value.length > 0 && tableData.value.every((row) => checkedKeys.value.includes(row.id)),
+)
 
 /** 移动端卡片勾选（AI 打标签用） */
 function toggleCheck(id: number, checked: boolean) {
@@ -431,7 +454,11 @@ function toggleCheck(id: number, checked: boolean) {
 
 const pagination = usePagedTable(loadData, { query })
 
+let requestSeq = 0
+let searchTimer: ReturnType<typeof setTimeout> | null = null
+
 async function loadData() {
+  const seq = ++requestSeq
   loading.value = true
   try {
     const r = await getMemosPage({
@@ -440,22 +467,33 @@ async function loadData() {
       keyword: query.keyword || undefined,
       remoteDeleted: query.remoteDeleted === -1 ? undefined : query.remoteDeleted,
     })
-    tableData.value = r.records
-    total.value = r.total
-    pagination.itemCount = r.total
-    loadError.value = false
+    if (seq === requestSeq) {
+      tableData.value = r.records
+      total.value = r.total
+      pagination.itemCount = r.total
+      loadError.value = false
+    }
   } catch {
-    loadError.value = true
+    if (seq === requestSeq) loadError.value = true
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
 function handleSearch() {
+  if (searchTimer) {
+    clearTimeout(searchTimer)
+    searchTimer = null
+  }
   query.pageNum = 1
   pagination.page = 1
   loadData()
 }
+
+watch(() => query.keyword, () => {
+  if (searchTimer) clearTimeout(searchTimer)
+  searchTimer = setTimeout(handleSearch, 300)
+})
 
 // ===== 详情抽屉 =====
 
@@ -537,369 +575,245 @@ function startWebhookPolling() {
 }
 onBeforeUnmount(() => {
   if (pollTimer) clearInterval(pollTimer)
+  if (searchTimer) clearTimeout(searchTimer)
 })
 </script>
 
 <!-- 单一根节点：多个根会卡死 BasicLayout 的 Transition out-in（leave 过渡无法落根元素，新组件永不挂载） -->
 <template>
   <div class="memos-root">
-    <div class="memos-page" :style="{ height: pageHeight }">
-      <PageHeading class="memo-page-heading" eyebrow="备忘同步" title="Memos 同步" description="把散落的笔记备份下来，也可以继续标注、编辑和写回。" />
-      <Card class="flex-none p-4 shadow-none">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-2">
-            <Button :disabled="pulling" @click="handlePull">
-              <component :is="iconMap.sync" class="size-4" aria-hidden="true" />
-              {{ pulling ? '同步中…' : '立即同步' }}
-            </Button>
-            <Button
-              variant="secondary"
-              :disabled="tagging || checkedKeys.length === 0"
-              @click="openTagModal"
-            >
-              AI 打标签<span v-if="checkedKeys.length"> ({{ checkedKeys.length }})</span>
-            </Button>
-
-            <DropdownMenu
-              v-if="isMobile"
-              :items="moreOptions"
-              @select="handleMoreSelect"
-            >
-              <template #trigger>
-                <Button variant="outline" :disabled="pushing || rebuilding">
-                  <component :is="iconMap.ellipsis" class="size-4" aria-hidden="true" />
-                  更多
-                </Button>
-              </template>
-            </DropdownMenu>
-            <template v-else>
-              <Button variant="outline" :disabled="pushing" @click="handlePushTags">
-                {{ pushing ? '写回中…' : '同步标签到 Memos' }}
-              </Button>
-              <Button variant="outline" :disabled="rebuilding" @click="handleRebuildRag">
-                {{ rebuilding ? '重建中…' : '重建 RAG 索引' }}
-              </Button>
-              <Button variant="ghost" @click="settingShow = true">
-                <component :is="iconMap.settings" class="size-4" aria-hidden="true" />
-                设置
+    <div class="memos-page">
+      <header class="memos-pagebar">
+        <div class="min-w-0">
+          <div class="flex items-baseline gap-2.5">
+            <p class="m-0 text-xs font-semibold text-primary">备忘同步</p>
+            <h1 class="m-0 text-2xl font-semibold leading-tight tracking-[-0.025em] text-foreground">Memos</h1>
+          </div>
+          <p class="memo-description mb-0 mt-1 text-xs leading-5 text-muted-foreground">
+            把散落的笔记备份下来，也可以继续标注、编辑和写回。
+          </p>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button
+            v-if="latestSync"
+            type="button"
+            class="ui-focus hidden items-center gap-1.5 rounded-sm bg-transparent px-1 text-xs text-muted-foreground transition-colors duration-ui hover:text-foreground sm:inline-flex"
+            title="查看同步记录"
+            @click="openSyncLogDrawer"
+          >
+            <span class="size-1.5 rounded-full" :class="syncStatusDotClass" aria-hidden="true" />
+            {{ syncSummaryText }}
+          </button>
+          <Button :disabled="pulling" :aria-busy="pulling" aria-label="立即同步" @click="handlePull">
+            <component :is="iconMap.sync" class="size-4" :class="pulling && 'animate-spin motion-reduce:animate-none'" aria-hidden="true" />
+            <span class="hidden sm:inline">{{ pulling ? '同步中…' : '立即同步' }}</span>
+          </Button>
+          <DropdownMenu :items="moreOptions" align="end" @select="handleMoreSelect">
+            <template #trigger>
+              <Button variant="outline" size="icon" aria-label="更多同步操作" title="更多同步操作">
+                <component :is="iconMap.ellipsis" class="size-4" aria-hidden="true" />
               </Button>
             </template>
-          </div>
-
-          <div class="flex flex-wrap items-center gap-1.5">
-            <template v-if="isMobile">
-              <Badge variant="secondary">总数 {{ stats.total }}</Badge>
-              <Badge variant="warning">待写回 {{ stats.pendingPush }}</Badge>
-              <button
-                v-if="stats.conflicts > 0"
-                type="button"
-                class="ui-focus rounded-full"
-                @click="openConflictModal"
-              >
-                <Badge variant="destructive">冲突 {{ stats.conflicts }}</Badge>
-              </button>
-            </template>
-            <template v-else>
-              <Badge
-                v-for="item in statTags"
-                :key="item.label"
-                variant="secondary"
-              >
-                {{ item.label }} {{ item.value }}
-              </Badge>
-            </template>
-            <template v-if="ragStatus">
-              <Badge :variant="ragStatus.pending === 0 ? 'success' : 'warning'">
-                RAG 索引 {{ ragStatus.embedded }}/{{ ragStatus.total }}
-              </Badge>
-              <span v-if="ragStatus.lastRebuildAt" class="text-xs text-muted-foreground">
-                上次重建 {{ formatTime(ragStatus.lastRebuildAt) }}
-              </span>
-            </template>
-          </div>
+          </DropdownMenu>
+          <Button variant="outline" size="icon" aria-label="Memos 设置" title="Memos 设置" @click="settingShow = true">
+            <component :is="iconMap.settings" class="size-4" aria-hidden="true" />
+          </Button>
         </div>
-      </Card>
+      </header>
 
-      <Card class="flex-none p-4 shadow-none">
-        <div class="flex items-start justify-between gap-3">
-          <h2 class="m-0 text-sm font-semibold text-foreground">同步状态</h2>
-          <Button variant="ghost" size="sm" @click="openSyncLogDrawer">查看记录</Button>
-        </div>
-        <div v-if="latestSync" class="mt-3 flex flex-wrap items-center gap-2 text-sm">
-          <Badge :variant="latestSync.triggerType === 'scheduled' ? 'secondary' : 'outline'">
-            {{ syncTriggerLabel[latestSync.triggerType] }}
-          </Badge>
-          <Badge :variant="badgeVariant(syncStatusMeta[latestSync.status]?.type === 'error' ? 'error' : syncStatusMeta[latestSync.status]?.type === 'warning' ? 'warning' : 'success')">
-            {{ syncStatusMeta[latestSync.status]?.label ?? latestSync.status }}
-          </Badge>
-          <span class="text-muted-foreground">
-            {{ relativeTime(latestSync.createTime) }}
-            <span class="text-xs">({{ formatTime(latestSync.createTime) }})</span>
-            · 耗时 {{ formatDuration(latestSync.durationMs) }}
-          </span>
-          <span class="w-full text-muted-foreground">
-            拉取 {{ latestSync.fetched }} · 新增 {{ latestSync.created }} · 更新 {{ latestSync.updated }}
-            · 标记删除 {{ latestSync.markedDeleted }}
-            <span :class="latestSync.errors > 0 ? 'font-medium text-destructive' : ''">
-              · 失败 {{ latestSync.errors }}
-            </span>
-          </span>
-          <span v-if="latestSync.errorMessage" class="w-full text-destructive">
-            原因：{{ latestSync.errorMessage }}
-          </span>
-        </div>
-        <p v-else class="mb-0 mt-3 text-sm text-muted-foreground">
-          暂无同步记录，点「立即同步」或等每 4 小时定时同步后查看。
-        </p>
-      </Card>
-
-      <Card class="flex min-h-0 flex-1 flex-col shadow-none">
-        <div class="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 class="m-0 text-sm font-semibold text-foreground">笔记备份</h2>
-            <p class="mb-0 mt-1 text-xs text-muted-foreground">
-              共 {{ total }} 条；勾选后可批量 AI 打标签。
-            </p>
-          </div>
-          <form class="flex w-full flex-wrap items-center gap-2 sm:w-auto" role="search" @submit.prevent="handleSearch">
+      <section class="memos-controls" aria-label="筛选笔记">
+        <form class="memo-filters flex min-w-0 flex-1 flex-wrap items-center gap-2" role="search" @submit.prevent="handleSearch">
+          <label class="relative w-full min-w-0 sm:w-[360px]">
+            <span class="sr-only">搜索笔记</span>
+            <component :is="iconMap.search" class="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
             <Input
               v-model="query.keyword"
-              class="min-w-0 flex-1 sm:w-64 sm:flex-none"
-              placeholder="搜索内容 / UID / 标签，空格或逗号分隔多词"
+              class="h-[34px] pl-8 text-xs"
+              placeholder="搜索内容、标签或 UID"
               aria-label="搜索笔记"
             />
-            <Select
-              v-model="deletedFilter"
-              :options="deletedOptions"
-              class="w-32"
-              placeholder="远端状态"
+          </label>
+          <Select
+            :model-value="deletedFilter"
+            :options="deletedOptions"
+            class="h-[34px] w-28 text-xs"
+            placeholder="远端状态"
+            @update:model-value="handleFilterChange"
+          />
+        </form>
+        <div class="memo-actions flex shrink-0 items-center gap-2">
+          <div class="flex items-center gap-2">
+            <label class="inline-flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+              <input
+                type="checkbox"
+                :checked="allRowsChecked"
+                :disabled="loading || !tableData.length"
+                aria-label="全选当前页"
+                class="ui-focus size-[15px] accent-primary disabled:cursor-not-allowed"
+                @change="toggleAllRows(($event.target as HTMLInputElement).checked)"
+              />
+              <span class="hidden sm:inline">全选本页</span>
+            </label>
+            <span class="memo-summary whitespace-nowrap text-xs text-muted-foreground" aria-live="polite">
+              <template v-if="checkedKeys.length">
+                已选 <strong class="font-semibold text-primary">{{ checkedKeys.length }}</strong> 条
+              </template>
+              <template v-else-if="isFiltered">
+                筛选到 <strong class="font-semibold text-foreground">{{ total }}</strong> 条
+              </template>
+              <template v-else>
+                共 <strong class="font-semibold text-foreground">{{ total }}</strong> 条
+              </template>
+              <span v-if="!isFiltered && stats.pendingPush > 0" class="hidden sm:inline">
+                · <span class="text-warning">{{ stats.pendingPush }} 待写回</span>
+              </span>
+              <span v-if="!isFiltered && stats.conflicts > 0">
+                · <button type="button" class="ui-focus rounded-sm bg-transparent p-0 text-destructive hover:underline" @click="openConflictModal">
+                  {{ stats.conflicts }} 冲突
+                </button>
+              </span>
+            </span>
+          </div>
+          <Button
+            variant="secondary"
+            size="sm"
+            :disabled="tagging || checkedKeys.length === 0"
+            :aria-label="checkedKeys.length ? `AI 打标签，已选 ${checkedKeys.length} 条` : 'AI 打标签'"
+            @click="openTagModal"
+          >
+            <component :is="iconMap.sparkles" class="size-3.5" aria-hidden="true" />
+            <span class="hidden sm:inline">AI 打标签</span>
+            <span v-if="checkedKeys.length" class="ml-0.5">({{ checkedKeys.length }})</span>
+          </Button>
+        </div>
+      </section>
+
+      <ErrorState v-if="loadError" @retry="loadData" />
+      <div v-else class="min-h-0 flex-1">
+        <div class="overflow-hidden rounded-lg border border-solid border-border bg-card">
+          <div
+            class="divide-y divide-border"
+            :aria-busy="loading"
+            :class="loading && tableData.length ? 'opacity-60 transition-opacity duration-ui' : ''"
+          >
+            <template v-if="loading && !tableData.length">
+              <div v-for="item in 6" :key="item" class="space-y-2.5 p-3.5">
+                <Skeleton class="h-4 w-[86%]" />
+                <Skeleton class="h-3 w-1/3" />
+              </div>
+            </template>
+            <Empty
+              v-else-if="!tableData.length"
+              class="m-3 border-0"
+              title="暂无笔记"
+              description="同步 Memos 或调整筛选条件后查看。"
             />
-            <Button type="submit" size="sm">查询</Button>
-          </form>
-        </div>
-
-        <div class="mt-4 min-h-0 flex-1">
-          <ErrorState v-if="loadError" @retry="loadData" />
-          <template v-else>
-            <div v-if="!isMobile" class="flex h-full min-h-[200px] flex-col overflow-hidden rounded-lg border border-solid border-border">
-              <div class="min-h-0 flex-1 overflow-auto ui-scrollbar" :aria-busy="loading">
-                <Table class="min-w-[840px]">
-                  <thead class="sticky top-0 z-10 bg-muted text-xs text-muted-foreground">
-                    <tr>
-                      <th class="w-10 px-3 py-2.5">
-                        <input
-                          type="checkbox"
-                          :checked="tableData.length > 0 && tableData.every((row) => checkedKeys.includes(row.id))"
-                          aria-label="全选当前页"
-                          class="ui-focus accent-primary"
-                          @change="toggleAllRows(($event.target as HTMLInputElement).checked)"
-                        />
-                      </th>
-                      <th class="min-w-80 px-3 py-2.5 font-medium">内容</th>
-                      <th class="w-44 px-3 py-2.5 font-medium">标签</th>
-                      <th class="w-32 px-3 py-2.5 font-medium">同步状态</th>
-                      <th class="w-24 px-3 py-2.5 font-medium">远端状态</th>
-                      <th class="w-36 px-3 py-2.5 text-right font-medium">操作</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr v-if="loading && !tableData.length">
-                      <td colspan="6" class="p-4">
-                        <div class="space-y-2">
-                          <div v-for="item in 5" :key="item" class="h-8 animate-pulse rounded-md bg-muted motion-reduce:animate-none" />
-                        </div>
-                      </td>
-                    </tr>
-                    <tr v-else-if="!tableData.length">
-                      <td colspan="6" class="p-6">
-                        <Empty title="暂无笔记" description="同步 Memos 或调整筛选条件后查看。" />
-                      </td>
-                    </tr>
-                    <tr
-                      v-for="row in tableData"
-                      v-else
-                      :key="row.id"
-                      class="border-t border-solid border-border align-top"
-                      :class="row.remoteDeleted === 1 ? 'text-muted-foreground line-through' : 'text-foreground'"
-                    >
-                      <td class="px-3 py-3">
-                        <input
-                          type="checkbox"
-                          :checked="checkedKeys.includes(row.id)"
-                          :aria-label="`勾选笔记 ${row.id}`"
-                          class="ui-focus accent-primary"
-                          @change="toggleCheck(row.id, ($event.target as HTMLInputElement).checked)"
-                        />
-                      </td>
-                      <td class="px-3 py-3">
-                        <div class="flex items-start gap-1.5">
-                          <p
-                            v-if="row.content"
-                            class="m-0 line-clamp-2 min-w-0 flex-1 whitespace-pre-wrap break-words leading-6"
-                            :title="row.content"
-                          >
-                            <template v-for="(part, index) in splitHighlight(row.content, query.keyword)" :key="index">
-                              <mark v-if="part.hit" class="rounded-sm bg-warning/20 px-0.5 text-inherit">{{ part.text }}</mark>
-                              <template v-else>{{ part.text }}</template>
-                            </template>
-                          </p>
-                          <span v-else class="text-muted-foreground">-</span>
-                          <component :is="iconMap.image" v-if="hasContentImage(row.content)" class="mt-0.5 size-3.5 shrink-0 text-warning" aria-label="含图片" />
-                          <component :is="iconMap.link" v-if="hasContentLink(row.content)" class="mt-0.5 size-3.5 shrink-0 text-primary" aria-label="含链接" />
-                          <Button
-                            v-if="row.content"
-                            variant="ghost"
-                            size="icon"
-                            class="size-6 shrink-0 border-0 text-muted-foreground"
-                            aria-label="复制笔记原文"
-                            title="复制原文"
-                            @click="copyMemoContent(row.content)"
-                          >
-                            <component :is="iconMap.copy" class="size-3.5" aria-hidden="true" />
-                          </Button>
-                        </div>
-                      </td>
-                      <td class="px-3 py-3">
-                        <div v-if="row.tags.length" class="flex flex-wrap gap-1">
-                          <Badge v-for="tag in row.tags.slice(0, 3)" :key="tag" variant="secondary">#{{ tag }}</Badge>
-                          <Badge v-if="row.tags.length > 3" variant="outline">+{{ row.tags.length - 3 }}</Badge>
-                        </div>
-                        <span v-else class="text-muted-foreground">-</span>
-                      </td>
-                      <td class="px-3 py-3">
-                        <div class="flex flex-wrap gap-1">
-                          <Badge v-for="tag in syncTagsOf(row)" :key="tag.label" :variant="badgeVariant(tag.type)">
-                            {{ tag.label }}
-                          </Badge>
-                        </div>
-                      </td>
-                      <td class="px-3 py-3">
-                        <Badge :variant="row.remoteDeleted === 1 ? 'destructive' : 'success'">
-                          {{ row.remoteDeleted === 1 ? '已删除' : '存活' }}
-                        </Badge>
-                      </td>
-                      <td class="px-3 py-3">
-                        <div class="flex justify-end gap-1">
-                          <Button variant="ghost" size="sm" @click="viewDetail(row)">
-                            <component :is="iconMap.eye" class="size-3.5" aria-hidden="true" />
-                            查看
-                          </Button>
-                          <Button
-                            v-if="hasLocalDivergence(row)"
-                            variant="ghost"
-                            size="sm"
-                            :disabled="applyingRemoteId === row.id"
-                            @click="requestApplyRemote(row)"
-                          >
-                            以远端为准
-                          </Button>
-                        </div>
-                      </td>
-                    </tr>
-                  </tbody>
-                </Table>
-              </div>
-              <TablePagination
-                v-if="total > 0"
-                :page="pagination.page"
-                :page-size="pagination.pageSize"
-                :total="total"
-                @page-change="(page) => { pagination.page = page; query.pageNum = page; loadData() }"
-                @size-change="(size) => { pagination.pageSize = size; pagination.page = 1; query.pageSize = size; query.pageNum = 1; loadData() }"
-              />
-            </div>
-
-            <div v-else class="flex h-full min-h-0 flex-col">
-              <div class="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto ui-scrollbar p-0.5" :aria-busy="loading">
-                <template v-if="loading && !tableData.length">
-                  <div v-for="item in 4" :key="item" class="h-28 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />
-                </template>
-                <Empty
-                  v-else-if="!tableData.length"
-                  title="暂无笔记"
-                  description="同步 Memos 或调整筛选条件后查看。"
+            <article
+              v-for="row in tableData"
+              v-else
+              :key="row.id"
+              class="note-row"
+              :class="checkedKeys.includes(row.id) && 'is-selected'"
+            >
+              <label class="flex items-start justify-center pt-1">
+                <input
+                  type="checkbox"
+                  :checked="checkedKeys.includes(row.id)"
+                  :aria-label="`勾选笔记 ${row.uid || row.id}`"
+                  class="ui-focus size-[15px] accent-primary"
+                  @change="toggleCheck(row.id, ($event.target as HTMLInputElement).checked)"
                 />
-                <article
-                  v-for="row in tableData"
-                  v-else
-                  :key="row.id"
-                  class="rounded-lg border border-solid border-border bg-background p-3"
-                  :class="row.remoteDeleted === 1 ? 'text-muted-foreground' : ''"
+              </label>
+              <div class="min-w-0">
+                <button
+                  v-if="row.content"
+                  type="button"
+                  class="ui-focus block w-full rounded-sm bg-transparent p-0 text-left"
+                  :aria-label="`查看笔记 ${row.uid || row.id}`"
+                  @click="viewDetail(row)"
                 >
-                  <div class="flex items-start gap-2">
-                    <input
-                      type="checkbox"
-                      :checked="checkedKeys.includes(row.id)"
-                      :aria-label="`勾选笔记 ${row.id}`"
-                      class="ui-focus mt-1 accent-primary"
-                      @change="toggleCheck(row.id, ($event.target as HTMLInputElement).checked)"
-                    />
-                    <button
-                      v-if="row.content"
-                      type="button"
-                      class="ui-focus min-w-0 flex-1 rounded-sm bg-transparent p-0 text-left text-sm leading-6 text-inherit"
-                      @click="viewDetail(row)"
-                    >
-                      <span
-                        class="line-clamp-3 break-words"
-                        :class="row.remoteDeleted === 1 ? 'line-through' : ''"
-                      >
-                        <template v-for="(part, index) in splitHighlight(row.content, query.keyword)" :key="index">
-                          <mark v-if="part.hit" class="rounded-sm bg-warning/20 px-0.5 text-inherit">{{ part.text }}</mark>
-                          <template v-else>{{ part.text }}</template>
-                        </template>
-                      </span>
-                    </button>
-                    <span v-else class="flex-1 text-sm text-muted-foreground">-</span>
-                    <Button
-                      v-if="row.content"
-                      variant="ghost"
-                      size="icon"
-                      class="size-7 shrink-0 border-0 text-muted-foreground"
-                      aria-label="复制笔记原文"
-                      @click="copyMemoContent(row.content)"
-                    >
-                      <component :is="iconMap.copy" class="size-3.5" aria-hidden="true" />
-                    </Button>
-                  </div>
-                  <div class="mt-2 flex flex-wrap items-center gap-1 pl-5">
-                    <Badge v-for="tag in row.tags.slice(0, 3)" :key="tag" variant="secondary">#{{ tag }}</Badge>
-                    <Badge v-if="row.tags.length > 3" variant="outline">+{{ row.tags.length - 3 }}</Badge>
-                    <Badge v-for="tag in syncTagsOf(row)" :key="tag.label" :variant="badgeVariant(tag.type)">
-                      {{ tag.label }}
-                    </Badge>
-                    <Badge :variant="row.remoteDeleted === 1 ? 'destructive' : 'success'">
-                      {{ row.remoteDeleted === 1 ? '已删' : '存活' }}
-                    </Badge>
-                    <Button
-                      v-if="hasLocalDivergence(row)"
-                      variant="ghost"
-                      size="sm"
-                      :disabled="applyingRemoteId === row.id"
-                      @click="requestApplyRemote(row)"
-                    >
-                      以远端为准
-                    </Button>
-                    <span class="ml-auto text-xs text-muted-foreground">
-                      {{ formatTime(row.remoteUpdateTime || row.createTime) }}
-                    </span>
-                  </div>
-                </article>
+                  <span class="note-excerpt" :class="row.remoteDeleted === 1 && 'is-deleted'">
+                    <template v-for="(part, index) in splitHighlight(memoPreviewText(row.content), query.keyword)" :key="index">
+                      <mark v-if="part.hit" class="rounded-sm bg-warning/20 px-0.5 text-inherit">{{ part.text }}</mark>
+                      <template v-else>{{ part.text }}</template>
+                    </template>
+                  </span>
+                </button>
+                <span v-else class="block text-sm text-muted-foreground">-</span>
+                <div class="mt-1.5 flex min-h-5 flex-wrap items-center gap-x-1.5 gap-y-1">
+                  <Badge v-for="tag in row.tags.slice(0, 3)" :key="tag" class="note-tag" variant="secondary">#{{ tag }}</Badge>
+                  <Badge v-if="row.tags.length > 3" class="note-tag" variant="outline">+{{ row.tags.length - 3 }}</Badge>
+                  <span v-if="row.remoteDeleted === 1" class="text-[11px] text-destructive">远端已删</span>
+                  <component :is="iconMap.image" v-if="hasContentImage(row.content)" class="size-3.5 text-warning" aria-label="含图片" />
+                  <component :is="iconMap.link" v-if="hasContentLink(row.content)" class="size-3.5 text-primary" aria-label="含链接" />
+                </div>
               </div>
-              <TablePagination
-                v-if="total > 0"
-                :page="pagination.page"
-                :page-size="pagination.pageSize"
-                :total="total"
-                @page-change="(page) => { pagination.page = page; query.pageNum = page; loadData() }"
-                @size-change="(size) => { pagination.pageSize = size; pagination.page = 1; query.pageSize = size; query.pageNum = 1; loadData() }"
-              />
-            </div>
-          </template>
+              <div class="flex min-w-0 flex-col items-end justify-between gap-2 pl-3 sm:border-l sm:border-solid sm:border-border">
+                <div v-if="syncAttentionTagsOf(row).length" class="flex flex-wrap justify-end gap-1.5">
+                  <span
+                    v-for="tag in syncAttentionTagsOf(row)"
+                    :key="tag.label"
+                    class="note-status"
+                    :class="tag.type === 'error' ? 'text-destructive' : tag.type === 'warning' ? 'text-warning' : 'text-success'"
+                  >
+                    {{ tag.label }}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1">
+                  <time class="whitespace-nowrap text-[11px] tabular-nums text-muted-foreground">
+                    {{ formatTime(row.remoteUpdateTime || row.createTime) }}
+                  </time>
+                  <Button
+                    v-if="row.content"
+                    variant="ghost"
+                    size="icon"
+                    class="size-7 border-0 text-muted-foreground"
+                    aria-label="复制笔记原文"
+                    title="复制原文"
+                    @click="copyMemoContent(row.content)"
+                  >
+                    <component :is="iconMap.copy" class="size-3.5" aria-hidden="true" />
+                  </Button>
+                </div>
+                <div v-if="hasLocalDivergence(row)" class="flex flex-wrap justify-end gap-1">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    :disabled="applyingRemoteId === row.id"
+                    @click="requestApplyRemote(row)"
+                  >
+                    以远端为准
+                  </Button>
+                </div>
+              </div>
+            </article>
+          </div>
+          <TablePagination
+            v-if="total > 0 && !loadError"
+            :page="pagination.page"
+            :page-size="pagination.pageSize"
+            :total="total"
+            :page-sizes="[10, 20, 50]"
+            @page-change="pagination.onChange"
+            @size-change="pagination.onUpdatePageSize"
+          />
         </div>
-      </Card>
+        <div class="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 px-1 text-[11px] text-muted-foreground">
+          <span>
+            <template v-if="loading">正在刷新列表…</template>
+            <template v-else-if="tableData.length">
+              显示第 {{ (pagination.page - 1) * pagination.pageSize + 1 }}–{{ (pagination.page - 1) * pagination.pageSize + tableData.length }} 条，共 {{ total }} 条
+            </template>
+            <template v-else>暂无符合条件的笔记</template>
+          </span>
+          <span v-if="ragStatus" class="whitespace-nowrap" :title="ragStatusHint">
+            RAG {{ ragStatus.embedded }}/{{ ragStatus.total }}
+            <span v-if="ragStatus.pending > 0"> · {{ ragStatus.pending }} 待索引</span>
+            <span v-if="ragStatus.lastRebuildAt"> · {{ ragStatusHint }}</span>
+          </span>
+        </div>
+      </div>
     </div>
-
     <SyncLogDrawer v-model:show="syncLogDrawerShow" :width="drawerWidth" />
     <MemosSettingsDrawer v-model:show="settingShow" :width="drawerWidth" />
 
@@ -1108,13 +1022,158 @@ onBeforeUnmount(() => {
 <style scoped>
 .memos-page {
   display: flex;
+  width: 100%;
+  max-width: 1320px;
+  min-height: 100%;
+  margin: 0 auto;
   min-width: 0;
   flex-direction: column;
-  gap: 1rem;
 }
 
-.memo-page-heading {
-  flex: none;
+.memos-pagebar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.memos-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 8px;
+  margin-bottom: 9px;
+}
+
+.note-row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) minmax(104px, max-content);
+  gap: 11px;
+  padding: 12px 13px 11px 12px;
+  transition: background-color var(--ui-motion);
+}
+
+.note-row:hover {
+  background: rgb(var(--ui-muted) / 0.34);
+}
+
+.note-row.is-selected {
+  background: rgb(var(--ui-primary) / 0.055);
+  box-shadow: inset 3px 0 0 rgb(var(--ui-primary));
+}
+
+.note-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: rgb(var(--ui-foreground));
+  font-size: 0.9375rem;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.note-excerpt.is-deleted {
+  color: rgb(var(--ui-muted-foreground));
+  text-decoration: line-through;
+}
+
+.note-tag {
+  padding: 1px 5px;
+  font-size: 10px;
+  line-height: 1.45;
+}
+
+.note-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+  font-size: 10px;
+  line-height: 1.4;
+}
+
+.note-status::before {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: currentColor;
+  content: "";
+  opacity: 0.78;
+}
+
+@media (max-width: 768px) {
+  .memo-description {
+    display: none;
+  }
+
+  .memos-pagebar {
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  .memos-controls {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 7px;
+    margin-top: 4px;
+    margin-bottom: 8px;
+  }
+
+  .memo-filters {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 104px;
+    width: 100%;
+  }
+
+  .memo-filters > label {
+    width: 100%;
+  }
+
+  .memo-filters > :last-child {
+    width: 104px;
+  }
+
+  .memo-actions {
+    justify-content: space-between;
+  }
+
+  .memo-actions > :last-child {
+    flex: 1;
+  }
+
+  .note-row {
+    grid-template-columns: 18px minmax(0, 1fr);
+    gap: 8px;
+    padding: 12px 11px 11px 9px;
+  }
+
+  .note-row > :last-child {
+    grid-column: 2;
+    flex-direction: row;
+    align-items: center;
+    gap: 8px;
+    padding-left: 0;
+    border-left: 0;
+  }
+
+  .note-row > :last-child > :first-child {
+    justify-content: flex-start;
+  }
+
+  .note-excerpt {
+    font-size: 0.875rem;
+    line-height: 1.67;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .note-row {
+    transition: none;
+  }
 }
 
 .markdown-body {

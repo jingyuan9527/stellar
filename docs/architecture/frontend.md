@@ -23,6 +23,7 @@
 - 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`
 - 模型配置 `/ai/config`（菜单名「模型配置」）：供应商+模型两级，`api/ai.ts`
 - AI 生成器历史表：统一使用本地语义 `Table` 外壳，内部横向滚动兜底；移动端切换为紧凑列表，保留查看和删除操作
+- Memos 同步 `/memos`（admin）：`api/memos.ts`，`views/memos/index.vue`（顶部紧凑页头与同步状态，同步记录/写回/重建 RAG 收进更多菜单；搜索防抖、远端状态筛选、统一舒展列表行展示两行正文摘要/标签/时间/异常同步状态，点击正文打开详情抽屉，保留勾选批量 AI 打标签、冲突裁决、本地编辑与单条以远端为准；默认每页 20 条，分页可选 10/20/50 条，桌面与移动端共用同一列表）
 - 文案/图片/视频/TTS：`AiGeneratorLayout.vue` 公共骨架（左 360 sticky + 右历史 + Drawer，<1024 栈叠），历史 remote 分页 + 抽屉回看
 - 文件管理 `/system/file`：分页+过滤+抽屉+批量删；来源列标注用途，删除被引用文件时弹窗展示引用明细可强制删除
 - TTS：Edge+AI Tab，`constants/tts-voices.ts`，`api/tts.ts`
