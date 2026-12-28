@@ -14,6 +14,6 @@ public class ConchAskResultVO {
     /** 回答文本 */
     private String answerText;
 
-    /** 音频地址（GET /tts/conch/answer/{id}/audio） */
+    /** 音频地址（GET /game/conch/answer/{id}/audio） */
     private String audioUrl;
 }

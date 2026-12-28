@@ -177,7 +177,7 @@ export const routes: RouteRecordRaw[] = [
             path: 'conch',
             name: 'GameConch',
             component: () => import('@/views/game/conch/index.vue'),
-            meta: { title: '神奇海螺', icon: 'conch', order: 2, requiresAuth: false, description: '海绵宝宝占卜道具', navGroup: '工具', navParent: '效率工具', navOrder: 3 },
+            meta: { title: '神奇海螺', icon: 'conch', order: 2, requiresAuth: false, fullScreen: true, description: '海绵宝宝占卜道具', navGroup: '工具', navParent: '效率工具', navOrder: 3 },
           },
           {
             path: 'conch/share/:token',

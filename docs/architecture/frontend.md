@@ -20,7 +20,7 @@
 - 周报 `/weekly`：`api/weekly.ts`，`views/weekly/index.vue`（登录用户单页四区：状态卡 weekKey/已记条数/下次自动生成/「立即生成本周周报」二次确认、速记输入（Ctrl+Enter 提交，≤2000 字）、本周记录时间线（日期分组、悬停显示删除）、历史周报列表（生成状态+定时/手动标签）→ Drawer 内 Markdown 详情（MarkdownIt html:false + `sanitizeHtml` 双保险）；aiNotify SSE `type=weekly` 事件驱动自动刷新，三态占位 + 768 断点单列）
 - 收集箱 `/inbox`（admin）：`api/inbox.ts`，`views/inbox/index.vue`（灵感速记单页：页头展示待处理/全部计数，右上角「丢入内容」Dialog 内自动聚焦并支持 Ctrl+Enter，全局仍可用 `Alt+I` 快速丢入；状态过滤 tabs + stats 徽标（全部/整理中/待审核/失败/已推送）；分页卡片网格 4/3/2/1 列，默认每页 8 条且可选 8/16/32；卡片固定 200px 高，标题/目的/原文各最多 2 行，超长内容只截断不撑高网格，分页栏固定在列表底部；审核 Drawer 原始内容只读 + 本地表单编辑标题/目的/标签/整理正文（Markdown 预览走 `renderMarkdown`），重新整理/保存/推送 Memos（有变更先保存再推送）；整理中条目 3s 轮询自动刷新完成即停）+ 全局快速丢入 `components/QuickCaptureModal.vue`（挂 App.vue，任意页面 `Alt+I` 唤起，仅 admin 监听，丢入成功派发 `inbox:captured` 事件供收集箱页即时刷新）
 - `/home` + `/about`：公开，读 `/public/profile`，头像上传走 `/file/upload`
-- 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`
+- 游戏/海螺：公开，`api/game.ts` / `api/conch.ts`。`/game/conch` 使用 `fullScreen` 隐藏公共页脚，桌面端锁定浏览器单屏，移动端由页面自身内部滚动；视觉是“海风占卜机”，读数盘海螺为 CSS/SVG 线稿，不使用实物照片。提问返回的 `audioUrl` 统一为 `/game/conch/answer/{id}/audio`，与音频读取接口一致。`/game/conch-admin` 为紧凑管理台：顶部汇总 AI 匹配策略与回答库指标，预设回答采用表格/移动卡片列表并通过右侧抽屉新增编辑，提问历史独立页签并保留加载、空态与错误重试。
 - 模型配置 `/ai/config`（菜单名「模型配置」）：供应商+模型两级，`api/ai.ts`
 - AI 生成器历史表：统一使用本地语义 `Table` 外壳，内部横向滚动兜底；移动端切换为紧凑列表，保留查看和删除操作
 - Memos 同步 `/memos`（admin）：`api/memos.ts`，`views/memos/index.vue`（顶部紧凑页头与同步状态，同步记录/写回/重建 RAG 收进更多菜单；搜索防抖、远端状态筛选、统一舒展列表行展示两行正文摘要/标签/时间/异常同步状态，点击正文打开详情抽屉，保留勾选批量 AI 打标签、冲突裁决、本地编辑与单条以远端为准；默认每页 20 条，分页可选 10/20/50 条，桌面与移动端共用同一列表）

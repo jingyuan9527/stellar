@@ -108,7 +108,7 @@ class ConchServiceTest {
             vo = conchService.ask(dtoWith("q"));
         }
         assertTrue(List.of(1L, 2L, 3L).contains(vo.getAnswerId()));
-        assertEquals("/tts/conch/answer/" + vo.getAnswerId() + "/audio", vo.getAudioUrl());
+        assertEquals("/game/conch/answer/" + vo.getAnswerId() + "/audio", vo.getAudioUrl());
         verify(aiChatService).chatCompletion(anyString());
         verify(recordMapper).insert(any(ConchRecord.class));
     }

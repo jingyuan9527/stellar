@@ -3,25 +3,30 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import Badge from '@/components/ui/badge/Badge.vue'
 import Button from '@/components/ui/button/Button.vue'
 import Dialog from '@/components/ui/dialog/Dialog.vue'
+import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
-import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
 import Tabs from '@/components/ui/tabs/Tabs.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
-import TablePagination from '@/components/ui/table/TablePagination.vue'
-import { iconMap } from '@/utils/icons'
 import {
-  getConchAnswerPage, createConchAnswer, updateConchAnswer,
-  deleteConchAnswer, toggleConchAnswerEnabled, getConchRecordPage,
+  createConchAnswer,
+  deleteConchAnswer,
   getConchAnswerAudio,
+  getConchAnswerPage,
+  getConchRecordPage,
+  toggleConchAnswerEnabled,
+  updateConchAnswer,
 } from '@/api/conch'
-import { formatTime } from '@/utils/format'
-import { uploadFile } from '@/api/file'
 import { getSetting, setSetting } from '@/api/ai'
+import { uploadFile } from '@/api/file'
 import type { ConchAnswer, ConchAnswerQuery, ConchRecord } from '@/types/api'
+import { formatTime } from '@/utils/format'
+import { iconMap } from '@/utils/icons'
+
 const notice = ref('')
 let noticeTimer: number | null = null
 
@@ -31,48 +36,47 @@ function showNotice(text: string) {
   noticeTimer = window.setTimeout(() => {
     notice.value = ''
     noticeTimer = null
-  }, 2400)
+  }, 2600)
 }
 
-// ===== AI 匹配开关 =====
-const conchAiEnabled = ref(1)
-const aiSwitchLoading = ref(false)
+const aiEnabled = ref(1)
+const aiLoading = ref(false)
 
 async function loadAiConfig() {
   try {
-    const v = await getSetting('conch_ai_enabled')
-    conchAiEnabled.value = v === '0' ? 0 : 1
+    const value = await getSetting('conch_ai_enabled')
+    aiEnabled.value = value === '0' ? 0 : 1
   } catch {
-    // 静默
+    // 设置读取失败时保持服务端默认策略。
   }
 }
 
-async function handleToggleAi(v: number) {
-  conchAiEnabled.value = v
-  aiSwitchLoading.value = true
+async function toggleAi() {
+  const previous = aiEnabled.value
+  const next = previous === 1 ? 0 : 1
+  aiEnabled.value = next
+  aiLoading.value = true
   try {
-    await setSetting('conch_ai_enabled', String(v))
-    showNotice(v === 1 ? '已开启 AI 匹配' : '已关闭 AI 匹配（纯随机）')
+    await setSetting('conch_ai_enabled', String(next))
+    showNotice(next === 1 ? '已开启 AI 语义匹配' : '已切换为纯随机模式')
   } catch {
-    conchAiEnabled.value = v === 1 ? 0 : 1
+    aiEnabled.value = previous
   } finally {
-    aiSwitchLoading.value = false
+    aiLoading.value = false
   }
 }
 
-// ===== 预设管理 =====
-const query = reactive<ConchAnswerQuery>({ answerText: '', enabled: null, pageNum: 1, pageSize: 10 })
-const loading = ref(false)
-const loadError = ref(false)
-const tableData = ref<ConchAnswer[]>([])
-const total = ref(0)
 const activeTab = ref('answers')
-const pendingDeleteId = ref<number | null>(null)
+const query = reactive<ConchAnswerQuery>({ answerText: '', enabled: null, pageNum: 1, pageSize: 10 })
+const answerTotal = ref(0)
+const answerLoading = ref(false)
+const answerError = ref(false)
+const answerRows = ref<ConchAnswer[]>([])
 
 const enabledOptions = [
   { value: 'all', label: '全部状态' },
-  { value: '1', label: '启用' },
-  { value: '0', label: '禁用' },
+  { value: '1', label: '已启用' },
+  { value: '0', label: '已禁用' },
 ]
 const enabledValue = computed({
   get: () => (query.enabled === null ? 'all' : String(query.enabled)),
@@ -81,96 +85,78 @@ const enabledValue = computed({
   },
 })
 
-
-
-const currentAudioId = ref<number | null>(null)
-const currentAudioUrl = ref<string | null>(null)
-const audioLoadingId = ref<number | null>(null)
-
-function revokeAudioUrl() {
-  if (currentAudioUrl.value) {
-    URL.revokeObjectURL(currentAudioUrl.value)
-    currentAudioUrl.value = null
+async function loadAnswers(background = false) {
+  if (!background) {
+    answerLoading.value = true
+    answerError.value = false
   }
-}
-
-async function togglePlay(id: number) {
-  if (currentAudioId.value === id) {
-    currentAudioId.value = null
-    revokeAudioUrl()
-    return
-  }
-  revokeAudioUrl()
-  audioLoadingId.value = id
-  try {
-    const blob = await getConchAnswerAudio(id)
-    currentAudioUrl.value = URL.createObjectURL(blob)
-    currentAudioId.value = id
-  } catch {
-    // 错误已由拦截器提示
-  } finally {
-    audioLoadingId.value = null
-  }
-}
-
-async function loadData() {
-  loading.value = true
   try {
     const res = await getConchAnswerPage(query)
-    tableData.value = res.records
-    total.value = res.total
-    loadError.value = false
+    answerRows.value = res.records
+    answerTotal.value = res.total
+    answerError.value = false
   } catch {
-    // 页面级错误占位 + 重试，替代静默失败
-    loadError.value = true
+    answerError.value = true
   } finally {
-    loading.value = false
+    answerLoading.value = false
   }
 }
 
-function handleSearch() {
+function searchAnswers() {
   query.pageNum = 1
-  loadData()
+  void loadAnswers()
 }
 
-function handlePageChange(page: number) {
+function changeAnswerPage(page: number) {
   query.pageNum = page
-  loadData()
+  void loadAnswers()
 }
 
-async function handleToggle(id: number, enabled: number) {
+async function toggleAnswer(row: ConchAnswer, enabled: number) {
   try {
-    await toggleConchAnswerEnabled(id, enabled)
-    showNotice(enabled === 1 ? '已启用' : '已禁用')
-    loadData()
+    await toggleConchAnswerEnabled(row.id, enabled)
+    showNotice(enabled === 1 ? '预设已启用' : '预设已禁用')
+    await loadAnswers(true)
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误提示。
   }
 }
 
-async function handleDelete(id: number) {
+const pendingDelete = ref<ConchAnswer | null>(null)
+const deleteLoading = ref(false)
+
+async function confirmDelete() {
+  if (!pendingDelete.value || deleteLoading.value) return
+  deleteLoading.value = true
   try {
-    await deleteConchAnswer(id)
-    showNotice('已删除')
-    loadData()
+    await deleteConchAnswer(pendingDelete.value.id)
+    showNotice('预设已删除')
+    pendingDelete.value = null
+    await loadAnswers(true)
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误提示。
+  } finally {
+    deleteLoading.value = false
   }
 }
 
-// ===== 新增/编辑 =====
-const editShow = ref(false)
+const editOpen = ref(false)
 const editError = ref('')
 const editSaving = ref(false)
-const editing = ref<{ id: number | null; answerText: string; matchDescription: string; fileId: number | null } | null>(null)
+const editing = ref<{
+  id: number | null
+  answerText: string
+  matchDescription: string
+  fileId: number | null
+} | null>(null)
 
-function startAdd() {
+function openCreate() {
   editing.value = { id: null, answerText: '', matchDescription: '', fileId: null }
   editError.value = ''
-  editShow.value = true
+  editOpen.value = true
 }
 
-function startEdit(row: ConchAnswer) {
+function openEdit(row: ConchAnswer) {
   editing.value = {
     id: row.id,
     answerText: row.answerText,
@@ -178,23 +164,20 @@ function startEdit(row: ConchAnswer) {
     fileId: row.fileId,
   }
   editError.value = ''
-  editShow.value = true
+  editOpen.value = true
 }
 
-function parseFileId(url: string): number {
+function fileIdFromUrl(url: string) {
   return Number(url.split('/').pop())
 }
 
-async function customUpload(event: Event) {
+async function uploadAudio(event: Event) {
   const input = event.target as HTMLInputElement
-  const f = input.files?.[0]
-  if (!f) {
-    return
-  }
+  const file = input.files?.[0]
+  if (!file || !editing.value) return
   try {
-    // 海螺预设音频游客可播放，需标记公开
-    const url = await uploadFile(f, true, 'conch-audio')
-    editing.value!.fileId = parseFileId(url)
+    const url = await uploadFile(file, true, 'conch-audio')
+    editing.value.fileId = fileIdFromUrl(url)
     editError.value = ''
     showNotice('音频上传成功')
   } catch {
@@ -204,9 +187,10 @@ async function customUpload(event: Event) {
   }
 }
 
-async function handleSave() {
+async function saveAnswer() {
   if (!editing.value || editSaving.value) return
-  if (!editing.value.answerText.trim()) {
+  const answerText = editing.value.answerText.trim()
+  if (!answerText) {
     editError.value = '请输入回答文本'
     return
   }
@@ -216,260 +200,794 @@ async function handleSave() {
   }
   editSaving.value = true
   try {
-    if (editing.value.id) {
-      await updateConchAnswer({
-        id: editing.value.id,
-        answerText: editing.value.answerText,
-        matchDescription: editing.value.matchDescription || undefined,
-        fileId: editing.value.fileId,
-      })
-    } else {
-      await createConchAnswer({
-        answerText: editing.value.answerText,
-        matchDescription: editing.value.matchDescription || undefined,
-        fileId: editing.value.fileId,
-      })
+    const payload = {
+      answerText,
+      matchDescription: editing.value.matchDescription.trim() || undefined,
+      fileId: editing.value.fileId,
     }
-    showNotice('已保存')
-    editShow.value = false
-    loadData()
+    if (editing.value.id) {
+      await updateConchAnswer({ id: editing.value.id, ...payload })
+    } else {
+      await createConchAnswer(payload)
+    }
+    showNotice(editing.value.id ? '预设已更新' : '预设已新增')
+    editOpen.value = false
+    await loadAnswers(true)
   } catch {
-    // 错误已由拦截器提示
+    // 请求拦截器负责即时错误提示。
   } finally {
     editSaving.value = false
   }
 }
 
-// ===== 提问历史 =====
-const recordLoading = ref(false)
-const recordData = ref<ConchRecord[]>([])
-const recordTotal = ref(0)
+const currentAudioId = ref<number | null>(null)
+const currentAudioUrl = ref<string | null>(null)
+const audioLoadingId = ref<number | null>(null)
+
+function revokeAudio() {
+  if (currentAudioUrl.value) {
+    URL.revokeObjectURL(currentAudioUrl.value)
+    currentAudioUrl.value = null
+  }
+}
+
+async function toggleAudio(row: ConchAnswer) {
+  if (currentAudioId.value === row.id) {
+    currentAudioId.value = null
+    revokeAudio()
+    return
+  }
+  revokeAudio()
+  audioLoadingId.value = row.id
+  try {
+    const blob = await getConchAnswerAudio(row.id)
+    currentAudioUrl.value = URL.createObjectURL(blob)
+    currentAudioId.value = row.id
+  } catch {
+    // 请求拦截器负责即时错误提示。
+  } finally {
+    audioLoadingId.value = null
+  }
+}
+
 const recordPage = reactive({ pageNum: 1, pageSize: 10 })
+const recordLoading = ref(false)
+const recordError = ref(false)
+const records = ref<ConchRecord[]>([])
+const recordTotal = ref(0)
+let recordsLoaded = false
 
 async function loadRecords() {
   recordLoading.value = true
+  recordError.value = false
   try {
     const res = await getConchRecordPage(recordPage.pageNum, recordPage.pageSize)
-    recordData.value = res.records
+    records.value = res.records
     recordTotal.value = res.total
   } catch {
-    // 错误已由拦截器提示
+    recordError.value = true
   } finally {
     recordLoading.value = false
   }
 }
 
-function handleRecordPageChange(page: number) {
+function changeRecordPage(page: number) {
   recordPage.pageNum = page
-  loadRecords()
+  void loadRecords()
 }
 
-function handleTabChange(name: string | undefined) {
-  if (name === 'records' && recordData.value.length === 0) {
-    loadRecords()
+function changeTab(value: string | undefined) {
+  activeTab.value = value || 'answers'
+  if (activeTab.value === 'records' && !recordsLoaded && !recordLoading.value) {
+    recordsLoaded = true
+    void loadRecords()
   }
 }
-
-async function confirmDelete() {
-  const id = pendingDeleteId.value
-  pendingDeleteId.value = null
-  if (id !== null) {
-    await handleDelete(id)
-  }
-}
-
-onBeforeUnmount(() => {
-  revokeAudioUrl()
-  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
-})
 
 onMounted(() => {
-  loadData()
-  loadAiConfig()
+  void loadAiConfig()
+  void loadAnswers()
+})
+
+onBeforeUnmount(() => {
+  revokeAudio()
+  if (noticeTimer !== null) window.clearTimeout(noticeTimer)
 })
 </script>
 
 <template>
-  <div class="mx-auto flex w-full max-w-7xl flex-col gap-6 pb-8">
-    <PageHeading title="神奇海螺" description="维护回答库、匹配开关与游客提问记录。" />
-
-    <section class="flex flex-col gap-4 rounded-lg border border-solid border-border bg-card p-4 text-card-foreground sm:flex-row sm:items-center sm:justify-between">
+  <main class="conch-admin flex min-h-full flex-col gap-4 overflow-y-auto ui-scrollbar">
+    <header class="conch-admin-heading">
       <div>
-        <label for="conch-ai-toggle" class="text-sm font-semibold">AI 语义匹配</label>
-        <p class="m-0 mt-1 text-xs leading-5 text-muted-foreground">
-          {{ conchAiEnabled === 1 ? '开启：AI 选 top-3 随机选 1（调用模型，较慢）' : '关闭：纯随机，不调用模型（较快）' }}
-        </p>
+        <p class="conch-admin-eyebrow">工具 / 神奇海螺</p>
+        <h1>海螺管理</h1>
+        <p>维护回答库、音频与语义匹配策略，并回看游客和登录用户的提问。</p>
       </div>
-      <button
-        id="conch-ai-toggle"
-        class="conch-ai-toggle ui-focus relative inline-flex h-6 w-11 shrink-0 items-center rounded-full border border-solid border-transparent transition-colors duration-ui disabled:opacity-50"
-        type="button"
-        role="switch"
-        :aria-checked="conchAiEnabled === 1"
-        :disabled="aiSwitchLoading"
-        :class="conchAiEnabled === 1 ? 'bg-primary' : 'bg-muted'"
-        @click="handleToggleAi(conchAiEnabled === 1 ? 0 : 1)"
-      >
-        <span class="size-5 rounded-full bg-card shadow-sm transition-[margin] duration-ui" :class="conchAiEnabled === 1 ? 'ml-5' : 'ml-0'" />
-        <span class="sr-only">切换 AI 语义匹配</span>
-      </button>
+      <div class="conch-admin-heading-actions">
+        <Button size="sm" variant="outline" @click="loadAnswers()">
+          <component :is="iconMap.refresh" class="size-3.5" />刷新
+        </Button>
+        <Button size="sm" @click="openCreate">
+          <component :is="iconMap.add" class="size-3.5" />新增预设
+        </Button>
+      </div>
+    </header>
+
+    <p v-if="notice" class="conch-admin-notice" role="status">{{ notice }}</p>
+
+    <section class="conch-admin-overview" aria-label="当前策略">
+      <div class="conch-admin-strategy">
+        <div class="conch-admin-strategy-icon" aria-hidden="true"><component :is="iconMap.sparkles" /></div>
+        <div>
+          <div class="conch-admin-strategy-title">
+            <h2>AI 语义匹配</h2>
+            <Badge :variant="aiEnabled === 1 ? 'success' : 'secondary'">{{ aiEnabled === 1 ? '已开启' : '纯随机' }}</Badge>
+          </div>
+          <p>{{ aiEnabled === 1 ? '先理解问题语义，再从最接近的几条回答里随机选一条。回答更贴合，但会调用模型。' : '不调用模型，直接从全部启用回答里随机挑一条。速度更快，相关性会弱一些。' }}</p>
+        </div>
+        <button
+          class="conch-admin-switch ui-focus"
+          type="button"
+          role="switch"
+          :aria-checked="aiEnabled === 1"
+          :aria-label="aiEnabled === 1 ? '关闭 AI 语义匹配' : '开启 AI 语义匹配'"
+          :disabled="aiLoading"
+          :class="aiEnabled === 1 ? 'is-on' : 'is-off'"
+          @click="toggleAi"
+        >
+          <span />
+        </button>
+      </div>
+      <div class="conch-admin-metrics">
+        <div><span>当前页启用</span><strong>{{ answerRows.filter((row) => row.enabled === 1).length }}<small>/ {{ answerRows.length }}</small></strong></div>
+        <div><span>回答库总数</span><strong>{{ answerTotal }}</strong></div>
+        <div><span>当前页命中</span><strong>{{ answerRows.reduce((sum, row) => sum + (row.hits || 0), 0) }}</strong></div>
+      </div>
     </section>
 
     <Tabs v-model="activeTab" :items="[
-      { value: 'answers', label: '预设管理' },
+      { value: 'answers', label: '预设回答' },
       { value: 'records', label: '提问历史' },
-    ]" @update:model-value="handleTabChange">
+    ]" class="conch-admin-tabs" @update:model-value="changeTab">
       <template #content-answers>
-        <section class="rounded-lg border border-solid border-border bg-card text-card-foreground">
-          <form class="flex flex-wrap items-end gap-2 border-b border-solid border-border p-4" @submit.prevent="handleSearch">
-            <label class="flex min-w-40 flex-1 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-              回答文本
-              <Input v-model="query.answerText" placeholder="回答文本" aria-label="回答文本" />
-            </label>
-            <label class="flex w-32 flex-col gap-1.5 text-xs font-medium text-muted-foreground">
-              状态
-              <Select v-model="enabledValue" :options="enabledOptions" placeholder="全部状态" @update:model-value="handleSearch" />
-            </label>
-            <Button type="submit" variant="outline"><component :is="iconMap.search" class="size-4" />搜索</Button>
-            <Button type="button" @click="startAdd"><component :is="iconMap.add" class="size-4" />新增预设</Button>
+        <section class="conch-admin-panel flex min-h-0 flex-col">
+          <form class="conch-admin-toolbar" @submit.prevent="searchAnswers">
+            <div class="conch-admin-search">
+              <component :is="iconMap.search" aria-hidden="true" />
+              <Input v-model="query.answerText" type="search" aria-label="搜索回答文本" placeholder="搜索回答文本或匹配描述" />
+            </div>
+            <div class="conch-admin-filter">
+              <Select v-model="enabledValue" :options="enabledOptions" class="w-full" trigger-label="按启用状态筛选" @update:model-value="searchAnswers" />
+            </div>
+            <Button type="submit" size="sm" variant="outline">筛选</Button>
           </form>
 
-          <ErrorState v-if="loadError" class="p-6" @retry="loadData" />
-          <Empty v-else-if="!loading && !tableData.length" title="暂无预设回答" description="添加海螺可选择的回答，并上传对应音频。" class="py-12" />
-          <div v-else-if="loading && !tableData.length" class="space-y-2 p-4" aria-label="正在加载">
-            <Skeleton v-for="i in 5" :key="i" class="h-11 w-full" />
+          <ErrorState v-if="answerError" class="conch-admin-state" description="回答库加载失败，请稍后重试" @retry="loadAnswers()" />
+          <div v-else-if="answerLoading && !answerRows.length" class="conch-admin-loading" aria-label="正在加载回答库">
+            <Skeleton v-for="index in 6" :key="index" class="h-12 w-full" />
           </div>
-          <div v-else class="hidden overflow-x-auto md:block">
-            <table class="w-full min-w-[860px] border-collapse text-left text-sm">
-              <thead class="text-xs text-muted-foreground">
-                <tr class="border-b border-solid border-border">
-                  <th class="w-16 px-4 py-2.5 font-medium">ID</th>
-                  <th class="px-3 py-2.5 font-medium">回答文本</th>
-                  <th class="px-3 py-2.5 font-medium">匹配描述</th>
-                  <th class="w-20 px-3 py-2.5 text-right font-medium">命中</th>
-                  <th class="w-20 px-3 py-2.5 font-medium">启用</th>
-                  <th class="w-20 px-3 py-2.5 font-medium">音频</th>
-                  <th class="w-40 px-3 py-2.5 font-medium">创建时间</th>
-                  <th class="w-32 px-4 py-2.5 text-right font-medium">操作</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr v-for="row in tableData" :key="row.id" class="border-b border-solid border-border last:border-0">
-                  <td class="px-4 py-3 tabular-nums text-muted-foreground">{{ row.id }}</td>
-                  <td class="max-w-72 px-3 py-3 font-medium">{{ row.answerText }}</td>
-                  <td class="max-w-64 px-3 py-3 text-xs leading-5 text-muted-foreground">{{ row.matchDescription || '—' }}</td>
-                  <td class="px-3 py-3 text-right tabular-nums">{{ row.hits ?? 0 }}</td>
-                  <td class="px-3 py-3">
-                    <button type="button" role="switch" :aria-checked="row.enabled === 1" :aria-label="`启用 ${row.answerText}`" class="ui-focus inline-flex rounded-md px-1 py-1 text-xs font-medium" :class="row.enabled === 1 ? 'text-success' : 'text-muted-foreground'" @click="handleToggle(row.id, row.enabled === 1 ? 0 : 1)">
-                      {{ row.enabled === 1 ? '已启用' : '已禁用' }}
-                    </button>
-                  </td>
-                  <td class="px-3 py-3">
-                    <Button size="sm" variant="link" :disabled="audioLoadingId === row.id" @click="togglePlay(row.id)">
-                      {{ audioLoadingId === row.id ? '加载中…' : currentAudioId === row.id ? '停止' : '试听' }}
-                    </Button>
-                  </td>
-                  <td class="whitespace-nowrap px-3 py-3 text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
-                  <td class="px-4 py-3">
-                    <div class="flex justify-end gap-1">
-                      <Button size="sm" variant="ghost" @click="startEdit(row)">编辑</Button>
-                      <Button size="sm" variant="ghost" class="text-destructive" @click="pendingDeleteId = row.id">删除</Button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-          <div class="divide-y divide-solid divide-border md:hidden">
-            <article v-for="row in tableData" :key="row.id" class="p-4">
-              <div class="flex items-start justify-between gap-3">
-                <p class="m-0 font-medium">{{ row.answerText }}</p>
-                <span class="shrink-0 text-xs text-muted-foreground">{{ row.enabled === 1 ? '启用' : '禁用' }}</span>
-              </div>
-              <p v-if="row.matchDescription" class="mb-0 mt-1.5 text-xs leading-5 text-muted-foreground">{{ row.matchDescription }}</p>
-              <div class="mt-3 flex flex-wrap items-center gap-1">
-                <Button size="sm" variant="outline" :disabled="audioLoadingId === row.id" @click="togglePlay(row.id)">{{ currentAudioId === row.id ? '停止' : '试听' }}</Button>
-                <Button size="sm" variant="ghost" @click="handleToggle(row.id, row.enabled === 1 ? 0 : 1)">{{ row.enabled === 1 ? '禁用' : '启用' }}</Button>
-                <Button size="sm" variant="ghost" @click="startEdit(row)">编辑</Button>
-                <Button size="sm" variant="ghost" class="text-destructive" @click="pendingDeleteId = row.id">删除</Button>
-              </div>
-            </article>
-          </div>
-          <TablePagination :page="query.pageNum" :page-size="query.pageSize" :total="total" :page-sizes="[10]" @page-change="handlePageChange" />
-        </section>
-        <audio v-if="currentAudioUrl" :src="currentAudioUrl" controls autoplay class="mt-4 w-full" />
-      </template>
-
-      <template #content-records>
-        <section class="overflow-hidden rounded-lg border border-solid border-border bg-card text-card-foreground">
-          <div v-if="recordLoading && !recordData.length" class="space-y-2 p-4"><Skeleton v-for="i in 5" :key="i" class="h-10 w-full" /></div>
-          <Empty v-else-if="!recordData.length" title="暂无提问记录" class="py-12" />
+          <Empty v-else-if="!answerRows.length" title="还没有预设回答" description="新增回答并上传音频后，神奇海螺才会开始说话。">
+            <Button size="sm" @click="openCreate">新增预设</Button>
+          </Empty>
           <template v-else>
-            <div class="hidden overflow-x-auto md:block">
-              <table class="w-full min-w-[740px] border-collapse text-left text-sm">
-                <thead class="text-xs text-muted-foreground"><tr class="border-b border-solid border-border"><th class="w-16 px-4 py-2.5 font-medium">ID</th><th class="px-3 py-2.5 font-medium">问题</th><th class="px-3 py-2.5 font-medium">命中回答</th><th class="w-24 px-3 py-2.5 font-medium">用户</th><th class="w-40 px-4 py-2.5 font-medium">时间</th></tr></thead>
+            <div class="conch-admin-table-wrap ui-scrollbar overflow-x-auto">
+              <table class="conch-admin-table">
+                <thead>
+                  <tr>
+                    <th class="w-20">回答</th>
+                    <th>匹配描述</th>
+                    <th class="w-20">状态</th>
+                    <th class="w-20">命中</th>
+                    <th class="w-20">音频</th>
+                    <th class="w-36">创建时间</th>
+                    <th class="w-32 text-right">操作</th>
+                  </tr>
+                </thead>
                 <tbody>
-                  <tr v-for="row in recordData" :key="row.id" class="border-b border-solid border-border last:border-0">
-                    <td class="px-4 py-3 tabular-nums text-muted-foreground">{{ row.id }}</td>
-                    <td class="max-w-80 px-3 py-3">{{ row.questionText }}</td>
-                    <td class="max-w-64 px-3 py-3 text-sm">{{ row.answerText || '—' }}</td>
-                    <td class="px-3 py-3"><Badge variant="secondary">{{ row.userId || '游客' }}</Badge></td>
-                    <td class="whitespace-nowrap px-4 py-3 text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+                  <tr v-for="row in answerRows" :key="row.id">
+                    <td>
+                      <div class="conch-admin-answer">
+                        <span class="conch-admin-answer-id">#{{ row.id }}</span>
+                        <strong>{{ row.answerText }}</strong>
+                      </div>
+                    </td>
+                    <td><p class="conch-admin-description">{{ row.matchDescription || '—' }}</p></td>
+                    <td><Badge :variant="row.enabled === 1 ? 'success' : 'secondary'">{{ row.enabled === 1 ? '启用' : '禁用' }}</Badge></td>
+                    <td class="tabular-nums">{{ row.hits ?? 0 }}</td>
+                    <td>
+                      <Button size="sm" variant="link" :disabled="audioLoadingId === row.id" @click="toggleAudio(row)">
+                        {{ audioLoadingId === row.id ? '加载中' : currentAudioId === row.id ? '停止' : '试听' }}
+                      </Button>
+                    </td>
+                    <td class="whitespace-nowrap text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+                    <td>
+                      <div class="conch-admin-row-actions">
+                        <Button size="sm" variant="ghost" @click="openEdit(row)">编辑</Button>
+                        <Button size="sm" variant="ghost" class="text-destructive" @click="pendingDelete = row">删除</Button>
+                      </div>
+                    </td>
                   </tr>
                 </tbody>
               </table>
             </div>
-            <div class="divide-y divide-solid divide-border md:hidden">
-              <article v-for="row in recordData" :key="row.id" class="p-4">
-                <p class="m-0 text-sm font-medium">{{ row.questionText }}</p>
-                <p class="mb-0 mt-1.5 text-sm text-muted-foreground">{{ row.answerText || '未命中预设' }}</p>
-                <p class="mb-0 mt-2 text-xs text-muted-foreground">{{ row.userId || '游客' }} · {{ formatTime(row.createTime) }}</p>
+            <div class="conch-admin-mobile-list">
+              <article v-for="row in answerRows" :key="row.id" class="conch-admin-mobile-card">
+                <div class="conch-admin-mobile-card-head">
+                  <div class="conch-admin-answer">
+                    <span class="conch-admin-answer-id">#{{ row.id }}</span>
+                    <strong>{{ row.answerText }}</strong>
+                  </div>
+                  <Badge :variant="row.enabled === 1 ? 'success' : 'secondary'">{{ row.enabled === 1 ? '启用' : '禁用' }}</Badge>
+                </div>
+                <p v-if="row.matchDescription" class="conch-admin-description">{{ row.matchDescription }}</p>
+                <div class="conch-admin-mobile-meta">
+                  <span>命中 {{ row.hits ?? 0 }} 次</span>
+                  <span>{{ formatTime(row.createTime) }}</span>
+                </div>
+                <div class="conch-admin-row-actions">
+                  <Button size="sm" variant="outline" :disabled="audioLoadingId === row.id" @click="toggleAudio(row)">
+                    {{ audioLoadingId === row.id ? '加载中' : currentAudioId === row.id ? '停止' : '试听' }}
+                  </Button>
+                  <Button size="sm" variant="ghost" @click="toggleAnswer(row, row.enabled === 1 ? 0 : 1)">{{ row.enabled === 1 ? '禁用' : '启用' }}</Button>
+                  <Button size="sm" variant="ghost" @click="openEdit(row)">编辑</Button>
+                  <Button size="sm" variant="ghost" class="text-destructive" @click="pendingDelete = row">删除</Button>
+                </div>
               </article>
             </div>
           </template>
-          <TablePagination :page="recordPage.pageNum" :page-size="recordPage.pageSize" :total="recordTotal" :page-sizes="[10]" @page-change="handleRecordPageChange" />
+          <TablePagination :page="query.pageNum" :page-size="query.pageSize" :total="answerTotal" :page-sizes="[10]" @page-change="changeAnswerPage" />
+        </section>
+        <audio v-if="currentAudioUrl" :src="currentAudioUrl" controls autoplay class="mt-3 w-full" @ended="currentAudioId = null"></audio>
+      </template>
+
+      <template #content-records>
+        <section class="conch-admin-panel flex min-h-0 flex-col">
+          <ErrorState v-if="recordError" class="conch-admin-state" description="提问历史加载失败，请稍后重试" @retry="loadRecords" />
+          <div v-else-if="recordLoading && !records.length" class="conch-admin-loading" aria-label="正在加载提问历史">
+            <Skeleton v-for="index in 6" :key="index" class="h-12 w-full" />
+          </div>
+          <Empty v-else-if="!records.length" title="还没有提问记录" description="游客和登录用户在神奇海螺页面提问后，会出现在这里。" />
+          <template v-else>
+            <div class="conch-admin-table-wrap ui-scrollbar overflow-x-auto">
+              <table class="conch-admin-table conch-admin-records-table">
+                <thead>
+                  <tr>
+                    <th class="w-20">记录</th>
+                    <th>用户问题</th>
+                    <th>命中回答</th>
+                    <th class="w-24">用户</th>
+                    <th class="w-36">提问时间</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr v-for="row in records" :key="row.id">
+                    <td class="tabular-nums text-muted-foreground">#{{ row.id }}</td>
+                    <td><p class="conch-admin-question">{{ row.questionText }}</p></td>
+                    <td><p class="conch-admin-description">{{ row.answerText || '未命中预设' }}</p></td>
+                    <td><Badge variant="secondary">{{ row.userId || '游客' }}</Badge></td>
+                    <td class="whitespace-nowrap text-xs text-muted-foreground">{{ formatTime(row.createTime) }}</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="conch-admin-mobile-list">
+              <article v-for="row in records" :key="row.id" class="conch-admin-mobile-card">
+                <p class="conch-admin-question">{{ row.questionText }}</p>
+                <p class="conch-admin-description">{{ row.answerText || '未命中预设' }}</p>
+                <div class="conch-admin-mobile-meta">
+                  <Badge variant="secondary">{{ row.userId || '游客' }}</Badge>
+                  <span>{{ formatTime(row.createTime) }}</span>
+                </div>
+              </article>
+            </div>
+          </template>
+          <TablePagination :page="recordPage.pageNum" :page-size="recordPage.pageSize" :total="recordTotal" :page-sizes="[10]" @page-change="changeRecordPage" />
         </section>
       </template>
     </Tabs>
 
-    <Dialog v-model:open="editShow" :title="editing?.id ? '编辑预设' : '新增预设'" :description="editing?.id ? '更新回答文本、匹配描述或音频。' : '添加一条海螺可选择的回答。'" class="max-w-xl">
-      <form v-if="editing" class="grid gap-4" @submit.prevent="handleSave">
-        <label class="grid gap-1.5 text-sm font-medium">回答文本<Input v-model="editing.answerText" maxlength="200" placeholder="如：确实如此" aria-label="回答文本" /></label>
-        <label class="grid gap-1.5 text-sm font-medium">匹配描述<Textarea v-model="editing.matchDescription" maxlength="500" rows="3" placeholder="辅助 AI 语义匹配，如：适合肯定类问题" aria-label="匹配描述" /></label>
-        <div class="grid gap-2">
-          <span class="text-sm font-medium">音频</span>
-          <div class="flex flex-wrap items-center gap-3">
-            <label class="ui-focus inline-flex h-9 cursor-pointer items-center rounded-md border border-solid border-input bg-card px-4 text-sm font-medium">
-              {{ editing.fileId ? '重新上传' : '上传音频' }}
-              <input type="file" accept="audio/*" class="sr-only" @change="customUpload" />
-            </label>
-            <audio v-if="editing.fileId" :src="`/file/${editing.fileId}`" controls class="h-9 max-w-full" />
-          </div>
+    <Drawer v-model:open="editOpen" :title="editing?.id ? '编辑预设回答' : '新增预设回答'" class="conch-admin-drawer">
+      <form v-if="editing" class="conch-admin-edit-form" @submit.prevent="saveAnswer">
+        <div class="conch-admin-form-intro">
+          <span aria-hidden="true"><component :is="iconMap.conch" /></span>
+          <p>{{ editing.id ? '修改回答后，海螺会立即使用新版本。' : '回答会进入海螺的声音库，选得越具体，匹配越准确。' }}</p>
         </div>
-        <p v-if="editError" class="m-0 text-sm text-destructive" role="alert">{{ editError }}</p>
-        <footer class="mt-2 flex justify-end gap-2">
-          <Button type="button" variant="ghost" @click="editShow = false">取消</Button>
-          <Button type="submit" :disabled="editSaving">{{ editSaving ? '保存中…' : '保存' }}</Button>
-        </footer>
+        <label>
+          <span>回答文本</span>
+          <Textarea v-model="editing.answerText" :rows="3" maxlength="200" placeholder="如：先别急着找答案，把问题再说得具体一点。" aria-label="回答文本" />
+          <small>{{ editing.answerText.length }} / 200</small>
+        </label>
+        <label>
+          <span>匹配描述</span>
+          <Textarea v-model="editing.matchDescription" :rows="4" maxlength="500" placeholder="帮助 AI 理解这条回答适合什么问题，如：适合犹豫不决、需要鼓励的问题。" aria-label="匹配描述" />
+          <small>{{ editing.matchDescription.length }} / 500</small>
+        </label>
+        <div class="conch-admin-audio-field">
+          <span>回答音频</span>
+          <audio v-if="editing.fileId" :src="`/file/${editing.fileId}`" controls class="h-10 max-w-full" />
+          <label class="conch-admin-upload">
+            <component :is="iconMap.volume" class="size-4" />
+            {{ editing.fileId ? '重新上传音频' : '上传音频' }}
+            <input type="file" accept="audio/*" class="sr-only" @change="uploadAudio" />
+          </label>
+          <small>游客也会听到这段语音，上传后请试听确认。</small>
+        </div>
+        <p v-if="editError" class="conch-admin-form-error" role="alert">{{ editError }}</p>
+        <div class="conch-admin-form-actions">
+          <Button type="button" variant="outline" @click="editOpen = false">取消</Button>
+          <Button type="submit" :disabled="editSaving">{{ editSaving ? '保存中…' : editing.id ? '保存修改' : '新增回答' }}</Button>
+        </div>
       </form>
-    </Dialog>
+    </Drawer>
 
-    <Dialog :open="pendingDeleteId !== null" title="删除这条预设？" description="删除后，海螺将不再使用这条回答，此操作无法撤销。"
-      @update:open="(open: boolean | undefined) => { if (!open) pendingDeleteId = null }">
-      <footer class="flex justify-end gap-2">
-        <Button variant="ghost" @click="pendingDeleteId = null">取消</Button>
-        <Button variant="destructive" @click="confirmDelete">删除</Button>
-      </footer>
+    <Dialog :open="pendingDelete !== null" title="删除这条预设？" description="删除后，海螺将不再使用这条回答，此操作无法撤销。"
+      @update:open="(open: boolean | undefined) => { if (!open) pendingDelete = null }">
+      <p class="conch-admin-delete-copy">确定删除“{{ pendingDelete?.answerText }}”？</p>
+      <template #footer>
+        <Button variant="outline" @click="pendingDelete = null">取消</Button>
+        <Button variant="destructive" :disabled="deleteLoading" @click="confirmDelete">{{ deleteLoading ? '删除中…' : '确认删除' }}</Button>
+      </template>
     </Dialog>
-
-    <p v-if="notice" class="fixed inset-x-0 bottom-6 z-50 mx-auto w-fit rounded-md bg-foreground px-4 py-2 text-sm text-background shadow-ui" role="status">{{ notice }}</p>
-  </div>
+  </main>
 </template>
 
 <style scoped>
+.conch-admin {
+  width: 100%;
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 0 0 16px;
+  color: rgb(var(--ui-foreground));
+}
+
+.conch-admin-heading {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 20px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid rgb(var(--ui-border));
+}
+
+.conch-admin-eyebrow {
+  margin: 0 0 6px;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .06em;
+}
+
+.conch-admin-heading h1 {
+  margin: 0;
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -.03em;
+}
+
+.conch-admin-heading p:last-child {
+  max-width: 42em;
+  margin: 7px 0 0;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.conch-admin-heading-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.conch-admin-notice {
+  margin: 0;
+  padding: 8px 12px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 6px;
+  color: rgb(var(--ui-foreground));
+  background: rgb(var(--ui-muted) / .48);
+  font-size: 12px;
+}
+
+.conch-admin-overview {
+  display: grid;
+  grid-template-columns: minmax(0, 1.55fr) minmax(260px, .85fr);
+  gap: 12px;
+}
+
+.conch-admin-strategy {
+  min-height: 112px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 17px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 8px;
+  background: rgb(var(--ui-card));
+}
+
+.conch-admin-strategy-icon {
+  width: 34px;
+  height: 34px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 7px;
+  color: rgb(var(--ui-primary));
+  background: rgb(var(--ui-accent));
+}
+
+.conch-admin-strategy-icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+.conch-admin-strategy-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.conch-admin-strategy-title h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.conch-admin-strategy p {
+  max-width: 42em;
+  margin: 6px 0 0;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 12px;
+  line-height: 1.65;
+}
+
+.conch-admin-switch {
+  width: 42px;
+  height: 24px;
+  flex: 0 0 auto;
+  margin: 2px 0 0 auto;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(var(--ui-muted));
+  transition: background-color 160ms ease;
+}
+
+.conch-admin-switch span {
+  width: 20px;
+  height: 20px;
+  display: block;
+  border-radius: 50%;
+  background: rgb(var(--ui-card));
+  box-shadow: 0 1px 3px rgb(0 0 0 / .2);
+  transition: transform 160ms ease;
+}
+
+.conch-admin-switch.is-on { background: rgb(var(--ui-primary)); }
+.conch-admin-switch.is-on span { transform: translateX(18px); }
+.conch-admin-switch:disabled { cursor: wait; opacity: .6; }
+
+.conch-admin-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.conch-admin-metrics > div {
+  min-width: 0;
+  padding: 13px 12px;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 8px;
+  background: rgb(var(--ui-card));
+}
+
+.conch-admin-metrics span {
+  display: block;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.conch-admin-metrics strong {
+  display: block;
+  margin-top: 8px;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.conch-admin-metrics small {
+  margin-left: 3px;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.conch-admin-tabs {
+  min-height: 0;
+  flex: 1;
+}
+
+.conch-admin-panel {
+  overflow: hidden;
+  border: 1px solid rgb(var(--ui-border));
+  border-radius: 8px;
+  background: rgb(var(--ui-card));
+}
+
+.conch-admin-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px;
+  border-bottom: 1px solid rgb(var(--ui-border));
+  background: rgb(var(--ui-muted) / .22);
+}
+
+.conch-admin-search {
+  min-width: 180px;
+  flex: 1;
+  position: relative;
+}
+
+.conch-admin-search > svg {
+  width: 15px;
+  height: 15px;
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  z-index: 1;
+  color: rgb(var(--ui-muted-foreground));
+  transform: translateY(-50%);
+}
+
+.conch-admin-search :deep(input) {
+  padding-left: 31px;
+}
+
+.conch-admin-filter {
+  flex: 0 0 auto;
+  width: 164px;
+}
+
+.conch-admin-table-wrap {
+  overflow-x: auto;
+}
+
+.conch-admin-table {
+  width: 100%;
+  min-width: 880px;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 13px;
+}
+
+.conch-admin-records-table { min-width: 760px; }
+
+.conch-admin-table th {
+  padding: 9px 12px;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.conch-admin-table td {
+  padding: 11px 12px;
+  border-top: 1px solid rgb(var(--ui-border));
+  vertical-align: middle;
+}
+
+.conch-admin-table tbody tr:hover {
+  background: rgb(var(--ui-muted) / .28);
+}
+
+.conch-admin-answer {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.conch-admin-answer strong {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.conch-admin-answer-id {
+  flex: 0 0 auto;
+  color: rgb(var(--ui-muted-foreground));
+  font-family: var(--mono-font);
+  font-size: 10px;
+}
+
+.conch-admin-description {
+  max-width: 26em;
+  margin: 0;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.conch-admin-question {
+  max-width: 28em;
+  margin: 0;
+  font-weight: 500;
+  line-height: 1.65;
+}
+
+.conch-admin-row-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 2px;
+}
+
+.conch-admin-state,
+.conch-admin-loading {
+  min-height: 260px;
+  padding: 20px;
+}
+
+.conch-admin-loading {
+  display: grid;
+  align-content: center;
+  gap: 8px;
+}
+
+.conch-admin-mobile-list { display: none; }
+
+.conch-admin-mobile-card {
+  padding: 15px;
+  border-top: 1px solid rgb(var(--ui-border));
+}
+
+.conch-admin-mobile-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.conch-admin-mobile-card-head .conch-admin-answer strong {
+  white-space: normal;
+}
+
+.conch-admin-mobile-card > .conch-admin-description {
+  margin-top: 8px;
+}
+
+.conch-admin-mobile-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 11px;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 11px;
+}
+
+.conch-admin-mobile-card .conch-admin-row-actions {
+  justify-content: flex-start;
+  margin-top: 12px;
+}
+
+.conch-admin-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 19px;
+}
+
+.conch-admin-form-intro {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 12px;
+  border-radius: 6px;
+  background: rgb(var(--ui-muted) / .55);
+}
+
+.conch-admin-form-intro > span {
+  width: 24px;
+  height: 24px;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  color: rgb(var(--ui-primary));
+}
+
+.conch-admin-form-intro svg { width: 17px; height: 17px; }
+.conch-admin-form-intro p { margin: 2px 0 0; color: rgb(var(--ui-muted-foreground)); font-size: 12px; line-height: 1.65; }
+
+.conch-admin-edit-form label > span,
+.conch-admin-audio-field > span {
+  display: block;
+  margin-bottom: 7px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.conch-admin-edit-form label > small,
+.conch-admin-audio-field > small {
+  display: block;
+  margin-top: 6px;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 11px;
+  line-height: 1.55;
+}
+
+.conch-admin-edit-form label > small { text-align: right; }
+
+.conch-admin-audio-field {
+  padding: 14px;
+  border: 1px dashed rgb(var(--ui-border));
+  border-radius: 8px;
+}
+
+.conch-admin-audio-field audio { margin-bottom: 10px; }
+
+.conch-admin-upload {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid rgb(var(--ui-input));
+  border-radius: 6px;
+  color: rgb(var(--ui-foreground));
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.conch-admin-upload:hover { background: rgb(var(--ui-muted)); }
+
+.conch-admin-form-error {
+  margin: 0;
+  color: rgb(var(--ui-destructive));
+  font-size: 12px;
+}
+
+.conch-admin-form-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgb(var(--ui-border));
+}
+
+.conch-admin-delete-copy {
+  margin: 0;
+  color: rgb(var(--ui-muted-foreground));
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+@media (max-width: 1024px) {
+  .conch-admin-overview { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 768px) {
+  .conch-admin { padding-bottom: 18px; }
+  .conch-admin-heading { align-items: flex-start; flex-direction: column; gap: 14px; }
+  .conch-admin-heading-actions { width: 100%; }
+  .conch-admin-heading-actions > * { flex: 1; }
+  .conch-admin-strategy { padding: 14px; }
+  .conch-admin-metrics { gap: 6px; }
+  .conch-admin-metrics > div { padding: 11px 9px; }
+  .conch-admin-metrics strong { font-size: 20px; }
+  .conch-admin-toolbar { align-items: stretch; flex-wrap: wrap; }
+  .conch-admin-search { flex: 1 0 100%; }
+  .conch-admin-filter { flex: 1; width: auto; }
+  .conch-admin-table-wrap { display: none; }
+  .conch-admin-mobile-list { display: block; }
+  .conch-admin-mobile-card:first-child { border-top: 0; }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .conch-ai-toggle span {
-    transition: none;
-  }
+  .conch-admin-switch,
+  .conch-admin-switch span { transition: none; }
 }
 </style>

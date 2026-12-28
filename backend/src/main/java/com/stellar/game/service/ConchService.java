@@ -131,7 +131,7 @@ public class ConchService {
         ConchAskResultVO vo = new ConchAskResultVO();
         vo.setAnswerId(answerId);
         vo.setAnswerText(picked.getAnswerText());
-        vo.setAudioUrl("/tts/conch/answer/" + answerId + "/audio");
+        vo.setAudioUrl("/game/conch/answer/" + answerId + "/audio");
         return vo;
     }
 
