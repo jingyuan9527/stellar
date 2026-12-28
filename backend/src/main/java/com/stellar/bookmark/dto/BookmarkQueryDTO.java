@@ -28,4 +28,7 @@ public class BookmarkQueryDTO {
 
     /** 分类 ID：null 全部；-1 未分类；其他 指定分类 */
     private Long categoryId;
+
+    /** 公开页排序：default 置顶优先 + 最新；oldest 最早；title 标题 */
+    private String sort;
 }

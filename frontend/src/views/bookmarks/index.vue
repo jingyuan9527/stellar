@@ -6,11 +6,11 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
-import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Select from '@/components/ui/select/Select.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
 import DropdownMenu from '@/components/ui/dropdown-menu/DropdownMenu.vue'
 import Dialog from '@/components/ui/dialog/Dialog.vue'
+import BookmarkCard from './components/BookmarkCard.vue'
 import BookmarkEditModal from './components/BookmarkEditModal.vue'
 import BatchCreateModal from './components/BatchCreateModal.vue'
 import BatchCategoryModal from './components/BatchCategoryModal.vue'
@@ -162,6 +162,7 @@ function openClassify() {
   classifyShow.value = true
 }
 function openCatCreate() { catEditing.value = null; catModalShow.value = true }
+function openCategoryDrawer() { categoryDrawer.value = true }
 function openCatEdit(c: BookmarkCategory) { catEditing.value = c; catModalShow.value = true }
 
 const fileInput = ref<HTMLInputElement | null>(null)
@@ -299,6 +300,29 @@ function onMoreSelect(item: { value?: string }) {
     case 'batch-delete': askConfirm('批量删除', `确认删除选中的 ${checkedKeys.value.length} 项？`, '确认删除', handleBatchDelete); break
   }
 }
+const globalToolItems = computed(() => {
+  const items = [
+    { label: '检测全部链接', value: 'check-all', disabled: globalBusy.value },
+    { label: '刷新全部 AI 简介', value: 'summary-all', disabled: globalBusy.value },
+    { label: '批量新增', value: 'batch-create' },
+    { label: '管理分类', value: 'manage-categories' },
+    { separator: true, label: '' },
+    { label: '导入 HTML（仅书签）', value: 'import-html', disabled: importing.value },
+    { label: '导入 HTML（按文件夹建分类）', value: 'import-html-folders', disabled: importing.value },
+  ]
+  if (importing.value) items.push({ label: '导入中…', value: 'importing', disabled: true })
+  return items
+})
+function onGlobalToolSelect(item: { value?: string }) {
+  if (item.value === 'check-all') handleCheckAll()
+  else if (item.value === 'summary-all') handleRefreshAllSummary()
+  else if (item.value === 'batch-create') openBatchCreate()
+  else if (item.value === 'manage-categories') openCategoryDrawer()
+  else if (item.value === 'import-html' || item.value === 'import-html-folders') {
+    createCategories.value = item.value === 'import-html-folders'
+    fileInput.value?.click()
+  }
+}
 function cardMoreItems(b: Bookmark) {
   return [
     { label: '编辑', value: 'edit' }, { label: b.isPublic === 1 ? '设为私有' : '设为公开', value: 'toggle-public' },
@@ -348,105 +372,250 @@ function toggleAll() { checkedKeys.value = isAllChecked.value ? [] : list.value.
 </script>
 
 <template>
-  <main class="mx-auto flex min-w-0 flex-col gap-5 pb-6">
-    <PageHeading title="把值得的东西，留在手边。" description="整理、分类和发布你的收藏。" />
+  <main class="flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-background">
+    <header class="shrink-0 border-b border-solid border-border bg-card/45">
+      <div class="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5 md:flex-nowrap md:px-4">
+        <div class="flex shrink-0 items-baseline gap-2">
+          <h1 class="m-0 text-base font-semibold tracking-[-0.02em] text-foreground">书签管理</h1>
+          <span class="hidden text-xs tabular-nums text-muted-foreground sm:inline">{{ total }} 条</span>
+        </div>
 
-    <section class="flex flex-wrap items-center gap-2 rounded-xl border border-solid border-border bg-card p-3">
-      <label class="relative min-w-[220px] flex-1 basis-full sm:basis-auto">
-        <span class="sr-only">搜索书签</span>
-        <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-        <Input v-model="query.keyword" type="search" placeholder="搜索标题 / 网址 / 简介 / 备注" class="pl-9" @input="onSearch" @keydown.esc="clearSearch" />
-      </label>
-      <Select v-model="viewFilter" :options="viewOptions" class="w-[110px]" @update:model-value="applyViewFilter" />
-      <div class="flex flex-1 flex-wrap items-center justify-end gap-2">
-        <Button v-if="isMobile" variant="outline" size="sm" @click="categoryDrawer = true"><component :is="iconMap.folder" class="size-4" aria-hidden="true" />分类</Button>
-        <Button v-if="!isMobile" variant="outline" size="sm" :disabled="globalBusy" @click="handleCheckAll"><component :is="iconMap.pulse" class="size-4" aria-hidden="true" />检测全部</Button>
-        <Button v-if="!isMobile" variant="outline" size="sm" :disabled="globalBusy" @click="handleRefreshAllSummary"><component :is="iconMap.refresh" class="size-4" aria-hidden="true" />刷新全部简介</Button>
-        <Button size="sm" @click="openCreate"><component :is="iconMap.add" class="size-4" aria-hidden="true" />新增书签</Button>
-        <Button variant="outline" size="sm" :disabled="importing" @click="fileInput?.click()">{{ importing ? '导入中…' : '导入 HTML' }}</Button>
-        <input ref="fileInput" class="hidden" type="file" accept=".html,.htm" @change="onImportBookmarks" />
-        <label class="flex items-center gap-1.5 text-xs text-muted-foreground"><input v-model="createCategories" type="checkbox" class="size-3.5 accent-primary" />按文件夹建分类</label>
-        <Button variant="outline" size="sm" @click="openBatchCreate"><component :is="iconMap.add" class="size-4" aria-hidden="true" />批量新增</Button>
+        <div class="order-3 flex w-full min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:order-none md:w-auto md:flex-1 [&::-webkit-scrollbar]:hidden">
+          <button
+            v-for="g in virtualGroups"
+            :key="g.key"
+            type="button"
+            class="ui-focus inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-solid border-transparent px-2.5 text-xs font-medium transition-colors duration-ui"
+            :class="isVirtualActive(g.key)
+              ? 'bg-accent text-accent-foreground'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+            :aria-pressed="isVirtualActive(g.key)"
+            @click="selectVirtual(g)"
+          >
+            <component :is="iconMap[g.icon]" class="size-3.5" aria-hidden="true" />
+            {{ g.label }}
+          </button>
+          <span class="mx-1 h-4 w-px shrink-0 bg-border" aria-hidden="true" />
+          <button
+            v-for="c in categories"
+            :key="c.id"
+            type="button"
+            class="ui-focus inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-solid border-transparent px-2.5 text-xs font-medium transition-colors duration-ui"
+            :class="activeCategory === c.id
+              ? 'bg-accent text-accent-foreground'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+            :aria-pressed="activeCategory === c.id"
+            @click="selectCategory(c.id)"
+          >
+            <component :is="iconMap.folder" class="size-3.5" aria-hidden="true" />
+            {{ c.name }}
+            <span class="font-mono text-[10px] opacity-60">{{ c.count }}</span>
+          </button>
+          <Button variant="ghost" size="icon" class="size-7 shrink-0" aria-label="新增分类" title="新增分类" @click="openCatCreate">
+            <component :is="iconMap.add" class="size-3.5" aria-hidden="true" />
+          </Button>
+        </div>
+
+        <div class="ml-auto flex w-full min-w-0 items-center gap-2 lg:w-auto">
+          <div class="relative min-w-0 flex-1 lg:w-[240px] lg:flex-none">
+            <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+            <Input
+              v-model="query.keyword"
+              type="search"
+              aria-label="搜索书签"
+              placeholder="搜索标题、网址或简介"
+              class="h-9 pl-9 pr-9"
+              @input="onSearch"
+              @keydown.esc="clearSearch"
+            />
+            <button
+              v-if="query.keyword"
+              type="button"
+              class="ui-focus absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              <component :is="iconMap.close" class="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <Select v-model="viewFilter" :options="viewOptions" class="w-[98px] shrink-0" trigger-label="视图筛选" @update:model-value="applyViewFilter" />
+          <Button v-if="isMobile" variant="outline" size="icon" aria-label="分类" title="分类" @click="categoryDrawer = true">
+            <component :is="iconMap.folder" class="size-4" aria-hidden="true" />
+          </Button>
+          <Button size="sm" @click="openCreate">
+            <component :is="iconMap.add" class="size-4" aria-hidden="true" />
+            新增书签
+          </Button>
+          <DropdownMenu :items="globalToolItems" align="end" @select="onGlobalToolSelect">
+            <template #trigger>
+              <Button variant="outline" size="sm" aria-label="更多全局操作">
+                <span class="hidden sm:inline">更多</span>
+                <component :is="iconMap.arrowDown" class="size-3.5" aria-hidden="true" />
+              </Button>
+            </template>
+          </DropdownMenu>
+          <input ref="fileInput" class="hidden" type="file" accept=".html,.htm" @change="onImportBookmarks" />
+        </div>
       </div>
-    </section>
+    </header>
 
-    <div v-if="checkedKeys.length" class="flex flex-wrap items-center gap-2 rounded-md border border-solid border-primary/30 bg-primary/5 px-3 py-2">
-      <label class="flex items-center gap-1.5 text-sm"><input type="checkbox" :checked="isAllChecked" class="size-4 accent-primary" @change="toggleAll" />全选</label>
+    <section v-if="checkedKeys.length" class="flex shrink-0 flex-wrap items-center gap-2 border-b border-solid border-primary/30 bg-primary/5 px-3 py-2 md:px-4">
+      <label class="flex items-center gap-1.5 text-xs">
+        <input type="checkbox" :checked="isAllChecked" class="size-4 accent-primary" @change="toggleAll" />
+        全选
+      </label>
       <span class="text-xs text-muted-foreground">已选 {{ checkedKeys.length }} 项</span>
-      <div v-if="!isMobile" class="ml-auto flex flex-wrap gap-1.5">
+      <div v-if="!isMobile" class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
         <Button size="sm" variant="outline" @click="openClassify">AI 分类</Button>
         <Button size="sm" variant="outline" @click="openBatchCategory">改分类</Button>
         <Button size="sm" variant="outline" @click="handleBatchVisibility(1)">公开</Button>
         <Button size="sm" variant="outline" @click="handleBatchVisibility(0)">私有</Button>
-        <template v-if="settingStore.secretEnabled"><Button size="sm" variant="outline" @click="handleBatchSecret(1)">密藏</Button><Button size="sm" variant="outline" @click="handleBatchSecret(0)">移出密藏</Button></template>
+        <template v-if="settingStore.secretEnabled">
+          <Button size="sm" variant="outline" @click="handleBatchSecret(1)">密藏</Button>
+          <Button size="sm" variant="outline" @click="handleBatchSecret(0)">移出密藏</Button>
+        </template>
         <Button size="sm" variant="outline" @click="handleBatchSummary">刷新简介</Button>
         <Button size="sm" variant="outline" @click="handleBatchCheck">检测链接</Button>
         <Button size="sm" variant="destructive" @click="askConfirm('批量删除', `确认删除选中的 ${checkedKeys.length} 项？`, '确认删除', handleBatchDelete)">删除</Button>
       </div>
-      <DropdownMenu v-else :items="moreItems" @select="onMoreSelect"><Button size="sm" variant="outline">更多 <component :is="iconMap.arrowDown" class="size-3.5" aria-hidden="true" /></Button></DropdownMenu>
-    </div>
-
-    <div class="flex min-w-0 items-start gap-4">
-      <aside v-if="!isMobile" class="w-44 shrink-0 pt-1">
-        <div class="px-2 pb-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">分类</div>
-        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex w-full items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)">
-          <component :is="iconMap[g.icon]" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ g.label }}</span>
-        </button>
-        <div class="mt-3 flex items-center justify-between px-2 pb-1 pt-2 text-[11px] font-medium tracking-[0.12em] text-muted-foreground">自定义分类<Button variant="ghost" size="icon" class="size-6" aria-label="新增分类" @click="openCatCreate"><component :is="iconMap.add" class="size-3.5" aria-hidden="true" /></Button></div>
-        <div v-for="c in categories" :key="c.id" class="group flex items-center rounded-md px-1" :class="activeCategory === c.id ? 'bg-accent text-foreground' : ''">
-          <button class="ui-focus flex min-w-0 flex-1 items-center gap-2 py-1 text-left text-sm" @click="selectCategory(c.id)"><component :is="iconMap.folder" class="size-4 shrink-0" aria-hidden="true" /><span class="truncate">{{ c.name }}</span><span class="ml-auto text-xs text-muted-foreground">{{ c.count }}</span></button>
-          <DropdownMenu :items="[{ label: '编辑', value: 'edit' }, { label: '删除', value: 'delete', danger: true }]" align="end" @select="(item) => item.value === 'edit' ? openCatEdit(c) : handleDeleteCategory(c)"><button class="ui-focus ml-1 rounded-sm p-1 text-muted-foreground group-hover:opacity-100" aria-label="分类操作"><component :is="iconMap.ellipsis" class="size-3.5" aria-hidden="true" /></button></DropdownMenu>
-        </div>
-      </aside>
-
-      <section class="min-w-0 flex-1">
-        <ErrorState v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
-        <Empty v-else-if="!loading && !list.length" :title="query.keyword ? '没有匹配的书签' : '还没有书签'" :description="query.keyword ? '换个关键词试试' : '点击上方新增书签开始收藏'">
-          <div class="flex flex-col items-center gap-3"><p class="m-0 font-medium">{{ query.keyword ? '没有匹配的书签' : '还没有书签' }}</p><Button v-if="query.keyword" size="sm" variant="outline" @click="clearSearch">清空搜索</Button><Button v-else size="sm" @click="openCreate">新增书签</Button></div>
-        </Empty>
-        <div v-else-if="loading" class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3" aria-label="正在加载书签"><div v-for="i in 6" :key="i" class="h-52 animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none" /></div>
-        <template v-else>
-          <div class="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
-            <article v-for="b in list" :key="b.id" class="flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-border bg-card p-4 shadow-none transition-colors duration-ui hover:border-primary/35" :class="{ 'opacity-55': b.isValid === 0 }">
-              <div class="flex min-w-0 items-center gap-2">
-                <input type="checkbox" :checked="checkedKeys.includes(b.id)" class="size-4 shrink-0 accent-primary" :aria-label="`选择 ${b.title || b.url}`" @change="toggleCheck(b.id)" />
-                <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="size-6 shrink-0 rounded-sm" alt="" @error="onFaviconError(b.url)" />
-                <span v-else class="flex size-6 shrink-0 items-center justify-center rounded-sm bg-secondary text-xs font-semibold text-muted-foreground">{{ (b.title || b.url).slice(0, 1) }}</span>
-                <a :href="b.url" target="_blank" rel="noopener noreferrer" class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground hover:text-primary">{{ b.title || b.url }}</a>
-                <Badge :variant="statusTag(b).variant">{{ statusTag(b).text }}</Badge>
-              </div>
-              <div class="line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">
-                <template v-if="b.summaryStatus === 1"><span class="inline-flex items-center gap-2">简介生成中…</span></template>
-                <template v-else-if="b.summary">{{ b.summary }}</template>
-                <template v-else-if="b.summaryStatus === 3"><span class="text-destructive">生成失败</span> <button class="ui-focus text-primary underline-offset-2 hover:underline" @click="handleRefreshSummary(b)">重试</button></template>
-                <template v-else>暂无简介 <button class="ui-focus text-primary underline-offset-2 hover:underline" @click="handleRefreshSummary(b)">生成</button></template>
-              </div>
-              <div class="flex min-w-0 items-center gap-2"><span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ b.url }}</span><button class="ui-focus max-w-[45%] truncate rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted" @click="selectCategory(b.categoryId ?? -1)">{{ categoryName(b.categoryId) }}</button></div>
-              <div class="mt-auto flex items-center justify-between gap-2 border-t border-solid border-border pt-2">
-                <span class="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground" :title="linkHealth(b).tip"><span class="size-1.5 shrink-0 rounded-full" :class="linkHealth(b).level === 'ok' ? 'bg-success' : linkHealth(b).level === 'bad' ? 'bg-destructive' : 'bg-warning'" />{{ linkHealth(b).label }}<span class="truncate">· {{ formatTime(b.createTime) }}</span></span>
-                <div v-if="!isMobile" class="flex shrink-0 items-center gap-1">
-                  <Button variant="ghost" size="icon" class="size-7" aria-label="编辑书签" @click="openEdit(b)"><component :is="iconMap.settings" class="size-3.5" aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" class="size-7" aria-label="刷新 AI 简介" @click="handleRefreshSummary(b)"><component :is="iconMap.refresh" class="size-3.5" aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" class="size-7" aria-label="检测链接" @click="handleCheckLink(b)"><component :is="iconMap.pulse" class="size-3.5" aria-hidden="true" /></Button>
-                  <Button variant="ghost" size="icon" class="size-7 text-destructive" aria-label="删除书签" @click="askConfirm('删除书签', '确认删除该书签？', '确认删除', async () => { await handleDelete(b) })"><component :is="iconMap.trash" class="size-3.5" aria-hidden="true" /></Button>
-                </div>
-                <DropdownMenu v-else :items="cardMoreItems(b)" align="end" @select="(item) => onCardMoreSelect(item, b)"><Button variant="ghost" size="icon" class="size-7" aria-label="更多操作"><component :is="iconMap.ellipsis" class="size-4" aria-hidden="true" /></Button></DropdownMenu>
-              </div>
-            </article>
-          </div>
-          <div class="mt-4 overflow-hidden rounded-lg border border-solid border-border bg-card">
-            <TablePagination :page="query.pageNum" :page-size="query.pageSize" :total="total" :page-sizes="[12, 24, 48]" @page-change="onPageChange" @size-change="onPageSizeChange" />
-          </div>
+      <DropdownMenu v-else :items="moreItems" class="ml-auto" @select="onMoreSelect">
+        <template #trigger>
+          <Button size="sm" variant="outline">更多 <component :is="iconMap.arrowDown" class="size-3.5" aria-hidden="true" /></Button>
         </template>
-      </section>
+      </DropdownMenu>
+    </section>
+
+    <section class="min-h-0 flex-1 overflow-y-auto p-3 ui-scrollbar md:p-4" aria-live="polite">
+      <div v-if="loadError" class="grid h-full place-items-center">
+        <ErrorState description="书签加载失败，请稍后重试" @retry="load" />
+      </div>
+      <div v-else-if="!loading && !list.length" class="grid h-full place-items-center">
+        <Empty :title="query.keyword ? '没有匹配的书签' : '还没有书签'" :description="query.keyword ? '换个关键词试试' : '点击上方新增书签开始收藏'">
+          <div class="flex flex-col items-center gap-3">
+            <p class="m-0 font-medium text-foreground">{{ query.keyword ? '没有匹配的书签' : '还没有书签' }}</p>
+            <Button v-if="query.keyword" size="sm" variant="outline" @click="clearSearch">清空搜索</Button>
+            <Button v-else size="sm" @click="openCreate">新增书签</Button>
+          </div>
+        </Empty>
+      </div>
+      <div v-else-if="loading" class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3" aria-label="正在加载书签">
+        <div v-for="i in 8" :key="i" class="h-[164px] animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none" />
+      </div>
+      <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+        <BookmarkCard
+          v-for="b in list"
+          :key="b.id"
+          :bookmark="b"
+          :class="b.isValid === 0 ? 'opacity-55' : ''"
+        >
+          <template #leading>
+            <input
+              type="checkbox"
+              :checked="checkedKeys.includes(b.id)"
+              class="size-4 shrink-0 accent-primary"
+              :aria-label="`选择 ${b.title || b.url}`"
+              @change="toggleCheck(b.id)"
+            />
+          </template>
+          <template #badge>
+            <Badge :variant="statusTag(b).variant">{{ statusTag(b).text }}</Badge>
+          </template>
+          <template #summary>
+            <div class="line-clamp-2 min-h-9 text-xs leading-[1.65] text-muted-foreground">
+              <template v-if="b.summaryStatus === 1">简介生成中…</template>
+              <template v-else-if="b.summary">{{ b.summary }}</template>
+              <template v-else-if="b.summaryStatus === 3">
+                <span class="text-destructive">生成失败</span>
+                <button class="ui-focus text-primary underline-offset-2 hover:underline" @click="handleRefreshSummary(b)">重试</button>
+              </template>
+              <template v-else>
+                暂无简介
+                <button class="ui-focus text-primary underline-offset-2 hover:underline" @click="handleRefreshSummary(b)">生成</button>
+              </template>
+            </div>
+          </template>
+          <template #meta>
+            <button
+              class="ui-focus max-w-[40%] truncate rounded-sm px-1 py-0.5 text-[11px] text-muted-foreground hover:bg-muted"
+              @click="selectCategory(b.categoryId ?? -1)"
+            >
+              {{ categoryName(b.categoryId) }}
+            </button>
+            <span
+              class="inline-flex min-w-0 items-center gap-1 text-[10px] text-muted-foreground"
+              :title="linkHealth(b).tip"
+            >
+              <span
+                class="size-1.5 shrink-0 rounded-full"
+                :class="linkHealth(b).level === 'ok' ? 'bg-success' : linkHealth(b).level === 'bad' ? 'bg-destructive' : 'bg-warning'"
+              />
+              <span class="truncate">{{ linkHealth(b).label }}</span>
+            </span>
+          </template>
+          <template #actions>
+            <template v-if="!isMobile">
+              <Button variant="ghost" size="icon" class="size-7" aria-label="编辑书签" title="编辑" @click="openEdit(b)">
+                <component :is="iconMap.settings" class="size-3.5" aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon" class="size-7" aria-label="刷新 AI 简介" title="刷新 AI 简介" @click="handleRefreshSummary(b)">
+                <component :is="iconMap.refresh" class="size-3.5" aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon" class="size-7" aria-label="检测链接" title="检测链接" @click="handleCheckLink(b)">
+                <component :is="iconMap.pulse" class="size-3.5" aria-hidden="true" />
+              </Button>
+              <Button variant="ghost" size="icon" class="size-7 text-destructive" aria-label="删除书签" title="删除" @click="askConfirm('删除书签', '确认删除该书签？', '确认删除', async () => { await handleDelete(b) })">
+                <component :is="iconMap.trash" class="size-3.5" aria-hidden="true" />
+              </Button>
+            </template>
+            <DropdownMenu v-else :items="cardMoreItems(b)" align="end" @select="(item) => onCardMoreSelect(item, b)">
+              <template #trigger>
+                <Button variant="ghost" size="icon" class="size-7" aria-label="更多操作">
+                  <component :is="iconMap.ellipsis" class="size-4" aria-hidden="true" />
+                </Button>
+              </template>
+            </DropdownMenu>
+          </template>
+        </BookmarkCard>
+      </div>
+    </section>
+
+    <div class="shrink-0 bg-card/60">
+      <TablePagination
+        :page="query.pageNum"
+        :page-size="query.pageSize"
+        :total="total"
+        :page-sizes="[12, 24, 48]"
+        @page-change="onPageChange"
+        @size-change="onPageSizeChange"
+      />
     </div>
 
     <Drawer v-model:open="categoryDrawer" title="分类" class="w-full max-w-sm sm:w-80">
       <div class="flex flex-col gap-1">
-        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)"><component :is="iconMap[g.icon]" class="size-4" aria-hidden="true" />{{ g.label }}</button>
+        <button v-for="g in virtualGroups" :key="g.key" class="ui-focus flex items-center gap-2 border-0 rounded-md px-2 py-2 text-left text-sm transition-colors duration-ui" :class="isVirtualActive(g.key) ? 'bg-accent font-medium text-foreground' : 'bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground'" @click="selectVirtual(g)">
+          <component :is="iconMap[g.icon]" class="size-4" aria-hidden="true" />{{ g.label }}
+        </button>
         <div class="my-2 h-px bg-border" />
-        <div class="flex items-center justify-between text-xs font-semibold text-muted-foreground">自定义分类<Button variant="ghost" size="icon" class="size-7" aria-label="新增分类" @click="openCatCreate"><component :is="iconMap.add" class="size-4" aria-hidden="true" /></Button></div>
-        <div v-for="c in categories" :key="c.id" class="flex items-center gap-1"><button class="ui-focus flex min-w-0 flex-1 items-center gap-2 border-0 rounded-md bg-transparent px-2 py-2 text-left text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground" @click="selectCategory(c.id)"><component :is="iconMap.folder" class="size-4" aria-hidden="true" /><span class="truncate">{{ c.name }}</span><span class="ml-auto text-xs text-muted-foreground">{{ c.count }}</span></button><Button variant="ghost" size="icon" class="size-7" aria-label="分类操作" @click="openCatEdit(c)"><component :is="iconMap.settings" class="size-3.5" aria-hidden="true" /></Button></div>
+        <div class="flex items-center justify-between text-xs font-semibold text-muted-foreground">
+          自定义分类
+          <Button variant="ghost" size="icon" class="size-7" aria-label="新增分类" @click="openCatCreate">
+            <component :is="iconMap.add" class="size-4" aria-hidden="true" />
+          </Button>
+        </div>
+        <div v-for="c in categories" :key="c.id" class="flex items-center gap-1">
+          <button class="ui-focus flex min-w-0 flex-1 items-center gap-2 border-0 rounded-md bg-transparent px-2 py-2 text-left text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground" @click="selectCategory(c.id)">
+            <component :is="iconMap.folder" class="size-4" aria-hidden="true" />
+            <span class="truncate">{{ c.name }}</span>
+            <span class="ml-auto text-xs text-muted-foreground">{{ c.count }}</span>
+          </button>
+          <DropdownMenu :items="[{ label: '编辑', value: 'edit' }, { label: '删除', value: 'delete', danger: true }]" align="end" @select="(item) => item.value === 'edit' ? openCatEdit(c) : handleDeleteCategory(c)">
+            <template #trigger>
+              <Button variant="ghost" size="icon" class="size-7" :aria-label="`管理分类 ${c.name}`">
+                <component :is="iconMap.ellipsis" class="size-3.5" aria-hidden="true" />
+              </Button>
+            </template>
+          </DropdownMenu>
+        </div>
       </div>
     </Drawer>
 

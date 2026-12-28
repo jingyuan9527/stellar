@@ -876,6 +876,7 @@ export interface BookmarkQuery {
   isValid?: number
   isSecret?: number
   categoryId?: number
+  sort?: 'default' | 'oldest' | 'title'
 }
 
 export interface BookmarkSave {

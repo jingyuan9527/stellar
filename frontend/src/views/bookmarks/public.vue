@@ -1,23 +1,54 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
-import Badge from '@/components/ui/badge/Badge.vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
-import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
+import Select from '@/components/ui/select/Select.vue'
 import TablePagination from '@/components/ui/table/TablePagination.vue'
-import { getPublicBookmarks } from '@/api/bookmarks'
-import type { Bookmark } from '@/types/api'
-import { useBookmarkFavicon } from '@/utils/bookmarkFavicon'
+import BookmarkCard from './components/BookmarkCard.vue'
+import { getPublicBookmarkCategories, getPublicBookmarks } from '@/api/bookmarks'
+import type { Bookmark, BookmarkCategory } from '@/types/api'
 import { iconMap } from '@/utils/icons'
+import { formatTime } from '@/utils/format'
 
-const query = reactive({ pageNum: 1, pageSize: 12, keyword: '' })
+type PublicSort = 'default' | 'oldest' | 'title'
+
+const query = reactive<{
+  pageNum: number
+  pageSize: number
+  keyword: string
+  categoryId?: number
+  sort: PublicSort
+}>({ pageNum: 1, pageSize: 12, keyword: '', sort: 'default' })
 const list = ref<Bookmark[]>([])
+const categories = ref<BookmarkCategory[]>([])
 const total = ref(0)
+const grandTotal = ref(0)
 const loading = ref(false)
 const loadError = ref(false)
-const { faviconUrl, onFaviconError } = useBookmarkFavicon()
+
+const sortOptions = [
+  { label: '最近收藏', value: 'default' },
+  { label: '最早收藏', value: 'oldest' },
+  { label: '按标题', value: 'title' },
+]
+const sortModel = computed({
+  get: () => query.sort as string,
+  set: (value: string | undefined) => {
+    if (value === 'default' || value === 'oldest' || value === 'title') {
+      query.sort = value
+    }
+  },
+})
+const categoryChips = computed(() => [
+  { id: undefined as number | undefined, label: '全部', count: grandTotal.value },
+  ...categories.value.filter((item) => item.publicCount > 0).map((item) => ({
+    id: item.id as number | undefined,
+    label: item.name,
+    count: item.publicCount,
+  })),
+])
 
 async function load() {
   loading.value = true
@@ -27,13 +58,26 @@ async function load() {
       pageNum: query.pageNum,
       pageSize: query.pageSize,
       keyword: query.keyword || undefined,
+      categoryId: query.categoryId,
+      sort: query.sort,
     })
     list.value = res.records
     total.value = res.total
+    if (!query.keyword && query.categoryId == null && query.sort === 'default') {
+      grandTotal.value = res.total
+    }
   } catch {
     loadError.value = true
   } finally {
     loading.value = false
+  }
+}
+
+async function loadCategories() {
+  try {
+    categories.value = await getPublicBookmarkCategories()
+  } catch {
+    categories.value = []
   }
 }
 
@@ -52,6 +96,12 @@ function clearSearch() {
   load()
 }
 
+function selectCategory(id: number | undefined) {
+  query.categoryId = id
+  query.pageNum = 1
+  load()
+}
+
 function onPageChange(page: number) {
   query.pageNum = page
   load()
@@ -63,68 +113,139 @@ function onPageSizeChange(pageSize: number) {
   load()
 }
 
-onMounted(load)
+function resetFilters() {
+  query.keyword = ''
+  query.categoryId = undefined
+  query.sort = 'default'
+  query.pageNum = 1
+  load()
+}
+
+onMounted(() => {
+  load()
+  loadCategories()
+})
+onBeforeUnmount(() => clearTimeout(searchTimer))
 </script>
 
 <template>
-  <main class="mx-auto flex w-full max-w-6xl flex-col gap-7 pb-10">
-    <div class="flex flex-col gap-4 border-b border-solid border-border pb-5 sm:flex-row sm:items-end sm:justify-between">
-      <PageHeading class="min-w-0 flex-1 border-b-0 pb-0" eyebrow="公开收藏" title="公开书签" description="站主收藏的公开书签，点击卡片直达原站" />
-      <label class="relative w-full sm:w-80">
-        <span class="sr-only">搜索公开书签</span>
-        <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
-        <Input v-model="query.keyword" type="search" placeholder="搜索标题 / 网址 / 简介" class="pl-9" @input="onSearch" @keydown.esc="clearSearch" />
-      </label>
-    </div>
+  <main class="flex h-full min-h-0 flex-col overflow-hidden bg-background">
+    <header class="shrink-0 border-b border-solid border-border bg-card/45">
+      <div class="flex min-w-0 flex-wrap items-center gap-2 px-3 py-2.5 md:flex-nowrap md:px-4">
+        <div class="flex shrink-0 items-baseline gap-2">
+          <h1 class="m-0 text-base font-semibold tracking-[-0.02em] text-foreground">公开书签</h1>
+          <span class="hidden text-xs tabular-nums text-muted-foreground sm:inline">{{ grandTotal }} 个收藏</span>
+        </div>
 
-    <ErrorState v-if="loadError" description="书签加载失败，请稍后重试" @retry="load" />
-    <Empty v-else-if="!loading && list.length === 0 && !query.keyword" title="暂无公开书签" description="站主还没有公开任何书签" />
-    <Empty v-else-if="!loading && list.length === 0 && query.keyword" title="没有匹配的书签" description="换个关键词试试">
-      <div class="flex flex-col items-center gap-3">
-        <p class="m-0 font-medium text-foreground">没有匹配的书签</p>
-        <p class="m-0 text-sm text-muted-foreground">换个关键词试试</p>
-        <Button size="sm" variant="outline" @click="clearSearch">清空搜索</Button>
+        <div class="order-3 flex w-full min-w-0 items-center gap-1 overflow-x-auto [scrollbar-width:none] md:order-none md:w-auto md:flex-1 [&::-webkit-scrollbar]:hidden">
+          <button
+            v-for="item in categoryChips"
+            :key="item.id ?? 'all'"
+            type="button"
+            class="ui-focus inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-solid border-transparent px-2.5 text-xs font-medium transition-colors duration-ui"
+            :class="query.categoryId === item.id
+              ? 'bg-accent text-accent-foreground'
+              : 'text-muted-foreground hover:bg-muted hover:text-foreground'"
+            :aria-pressed="query.categoryId === item.id"
+            @click="selectCategory(item.id)"
+          >
+            {{ item.label }}
+            <span class="font-mono text-[10px] opacity-60">{{ item.count }}</span>
+          </button>
+        </div>
+
+        <div class="ml-auto flex w-full min-w-0 items-center gap-2 lg:w-auto">
+          <div class="relative min-w-0 flex-1 lg:w-[270px] lg:flex-none">
+            <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-2.5 size-4 text-muted-foreground" aria-hidden="true" />
+            <Input
+              v-model="query.keyword"
+              type="search"
+              aria-label="搜索公开书签"
+              placeholder="搜索标题、网址或简介"
+              class="pl-9 pr-9"
+              @input="onSearch"
+              @keydown.esc="clearSearch"
+            />
+            <button
+              v-if="query.keyword"
+              type="button"
+              class="ui-focus absolute right-1.5 top-1.5 flex size-6 items-center justify-center rounded-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+              aria-label="清空搜索"
+              @click="clearSearch"
+            >
+              <component :is="iconMap.close" class="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+          <Select
+            v-model="sortModel"
+            :options="sortOptions"
+            class="w-[108px] shrink-0"
+            trigger-label="排序方式"
+            @update:model-value="() => { query.pageNum = 1; load() }"
+          />
+        </div>
       </div>
-    </Empty>
+    </header>
 
-    <div v-else-if="loading" class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3" aria-label="正在加载书签">
-      <div v-for="i in 6" :key="i" class="h-44 animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none" />
-    </div>
-
-    <template v-else>
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
-        <a
-          v-for="b in list"
-          :key="b.id"
-          class="group flex min-w-0 flex-col gap-3 rounded-xl border border-solid border-border bg-card p-5 text-inherit no-underline shadow-none transition-colors duration-ui hover:border-primary/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-          :href="b.url"
-          target="_blank"
-          rel="noopener noreferrer"
+    <section class="min-h-0 flex-1 overflow-y-auto p-3 ui-scrollbar md:p-4" aria-live="polite">
+      <div v-if="loadError" class="grid h-full place-items-center">
+        <ErrorState description="书签加载失败，请稍后重试" @retry="load" />
+      </div>
+      <div v-else-if="!loading && list.length === 0" class="grid h-full place-items-center">
+        <Empty
+          :title="query.keyword || query.categoryId != null ? '没有匹配的书签' : '暂无公开书签'"
+          :description="query.keyword || query.categoryId != null ? '换个关键词或分类试试' : '站主还没有公开任何书签'"
         >
-          <div class="flex min-w-0 items-center gap-3">
-            <img v-if="faviconUrl(b.url)" :src="faviconUrl(b.url)" class="size-7 shrink-0 rounded-sm" alt="" @error="onFaviconError(b.url)" />
-            <span v-else class="flex size-7 shrink-0 items-center justify-center rounded-sm bg-secondary text-xs font-semibold text-muted-foreground" aria-hidden="true">
-              {{ (b.title || b.url).slice(0, 1) }}
-            </span>
-            <span class="min-w-0 flex-1 truncate text-sm font-semibold text-foreground group-hover:text-primary">{{ b.title || b.url }}</span>
+          <div class="flex flex-col items-center gap-3">
+            <p class="m-0 font-medium text-foreground">{{ query.keyword || query.categoryId != null ? '没有匹配的书签' : '暂无公开书签' }}</p>
+            <p class="m-0 text-sm text-muted-foreground">{{ query.keyword || query.categoryId != null ? '换个关键词或分类试试' : '站主还没有公开任何书签' }}</p>
+            <Button v-if="query.keyword || query.categoryId != null" size="sm" variant="outline" @click="resetFilters">清空筛选</Button>
           </div>
-          <p class="m-0 line-clamp-2 min-h-10 text-sm leading-5 text-muted-foreground">{{ b.summary || '暂无简介' }}</p>
-          <div class="mt-auto flex min-w-0 items-center gap-2">
-            <span class="min-w-0 flex-1 truncate text-xs text-muted-foreground">{{ b.url }}</span>
-            <Badge v-if="b.categoryId" variant="secondary">{{ b.categoryName || '未分类' }}</Badge>
-          </div>
-        </a>
+        </Empty>
       </div>
-      <div class="overflow-hidden rounded-lg border border-solid border-border bg-card">
-        <TablePagination
-          :page="query.pageNum"
-          :page-size="query.pageSize"
-          :total="total"
-          :page-sizes="[12, 24, 48]"
-          @page-change="onPageChange"
-          @size-change="onPageSizeChange"
+      <div
+        v-else-if="loading"
+        class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3"
+        aria-label="正在加载书签"
+      >
+        <div
+          v-for="i in 8"
+          :key="i"
+          class="h-[164px] animate-pulse rounded-lg border border-solid border-border bg-muted motion-reduce:animate-none"
         />
       </div>
-    </template>
+      <div v-else class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
+        <BookmarkCard v-for="b in list" :key="b.id" :bookmark="b" as-link>
+          <template v-if="b.isPinned === 1" #badge>
+            <span class="flex size-6 shrink-0 items-center justify-center text-primary" title="置顶">
+              <component :is="iconMap.pin" class="size-3.5" aria-hidden="true" />
+            </span>
+          </template>
+          <template #meta>
+            <span class="inline-flex h-5 shrink-0 items-center rounded-sm bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
+              {{ b.categoryName || '未分类' }}
+            </span>
+            <span class="truncate text-[10px] tabular-nums text-muted-foreground">{{ formatTime(b.createTime).slice(0, 10) }}</span>
+          </template>
+          <template #actions>
+            <span class="inline-flex items-center gap-0.5 text-[11px] font-semibold text-primary">
+              打开
+              <component :is="iconMap.open" class="size-3.5" aria-hidden="true" />
+            </span>
+          </template>
+        </BookmarkCard>
+      </div>
+    </section>
+
+    <div class="shrink-0 bg-card/60">
+      <TablePagination
+        :page="query.pageNum"
+        :page-size="query.pageSize"
+        :total="total"
+        :page-sizes="[12, 24, 48]"
+        @page-change="onPageChange"
+        @size-change="onPageSizeChange"
+      />
+    </div>
   </main>
 </template>

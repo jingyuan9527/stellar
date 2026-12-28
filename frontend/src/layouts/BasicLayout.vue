@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { computed, ref, watch, onMounted, onBeforeUnmount } from 'vue'
+import { useRoute } from 'vue-router'
 import Drawer from '@/components/ui/drawer/Drawer.vue'
 import { useIsMobile } from '@/composables/useBreakpoint'
 import { useThemeStore } from '@/store/theme'
@@ -15,6 +16,8 @@ import ThemeDrawer from './components/ThemeDrawer.vue'
 import AppFooter from '@/components/AppFooter.vue'
 
 const isMobile = useIsMobile()
+const route = useRoute()
+const fullScreen = computed(() => route.meta.fullScreen === true)
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
 const aiNotifyStore = useAiNotifyStore()
@@ -57,16 +60,21 @@ onBeforeUnmount(() => {
     <template v-if="!authStore.isLogin">
       <div class="layout-main flex min-w-0 flex-1 flex-col">
         <PublicHeader />
-        <main class="layout-content public-content min-h-0 flex-1 overflow-y-auto bg-background">
-          <div class="guest-content flex min-h-[calc(100vh-80px)] flex-col px-3 py-3 md:min-h-[calc(100vh-88px)] md:px-4 md:py-4">
-            <div class="min-w-0 flex-1">
+        <main class="layout-content public-content min-h-0 flex-1" :class="fullScreen ? 'overflow-hidden' : 'overflow-y-auto'" >
+          <div
+            class="guest-content flex flex-col"
+            :class="fullScreen
+              ? 'h-full min-h-0'
+              : 'min-h-[calc(100vh-80px)] px-3 py-3 md:min-h-[calc(100vh-88px)] md:px-4 md:py-4'"
+          >
+            <div class="min-w-0 flex-1" :class="fullScreen && 'flex min-h-0'">
               <RouterView v-slot="{ Component }">
                 <Transition name="page" mode="out-in">
                   <component :is="Component" :key="refreshKey" />
                 </Transition>
               </RouterView>
             </div>
-            <AppFooter />
+            <AppFooter v-if="!fullScreen" />
           </div>
         </main>
       </div>
@@ -89,7 +97,10 @@ onBeforeUnmount(() => {
       <div class="layout-main flex min-w-0 flex-1 flex-col">
         <LayoutHeader @open-theme="themeDrawerShow = true" @toggle-sider="handleToggleSider" />
         <LayoutTabs v-if="authStore.isLogin" @refresh="handleRefresh" />
-        <main class="layout-content min-h-0 flex-1 overflow-y-auto bg-background px-3 py-3 md:px-4 md:py-4">
+        <main
+          class="layout-content min-h-0 flex-1 bg-background"
+          :class="fullScreen ? 'overflow-hidden' : 'overflow-y-auto px-3 py-3 md:px-4 md:py-4'"
+        >
           <RouterView v-slot="{ Component }">
             <Transition name="page" mode="out-in">
               <component :is="Component" :key="refreshKey" />

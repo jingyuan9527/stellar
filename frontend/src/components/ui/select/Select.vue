@@ -30,6 +30,10 @@ const selection = computed<string | undefined>({
     model.value = value === CLEAR_VALUE ? undefined : value
   },
 })
+const selectedLabel = computed(() => {
+  if (model.value === undefined) return ''
+  return props.options.find((option) => option.value === model.value)?.label || ''
+})
 </script>
 
 <template>
@@ -38,7 +42,7 @@ const selection = computed<string | undefined>({
       :class="cn('ui-focus flex h-9 w-full items-center justify-between gap-2 rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground shadow-sm hover:border-primary/35 disabled:cursor-not-allowed disabled:opacity-50', props.class)"
       :aria-label="props.triggerLabel || props.placeholder"
     >
-      <SelectValue :placeholder="props.placeholder" />
+      <SelectValue :placeholder="props.placeholder">{{ selectedLabel }}</SelectValue>
       <ChevronDown class="size-4 shrink-0 text-muted-foreground" />
     </SelectTrigger>
     <SelectPortal>

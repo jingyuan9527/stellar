@@ -16,6 +16,7 @@ declare module 'vue-router' {
     navParent?: string
     navOrder?: number
     description?: string
+    fullScreen?: boolean
   }
 }
 

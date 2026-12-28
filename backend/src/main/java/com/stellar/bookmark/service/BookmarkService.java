@@ -128,14 +128,23 @@ public class BookmarkService {
         if (query.getCategoryId() != null && query.getCategoryId() != -1L) {
             wrapper.eq(Bookmark::getCategoryId, query.getCategoryId());
         }
-        wrapper.orderByDesc(Bookmark::getIsPinned)
-                .orderByDesc(Bookmark::getCreateTime);
+        applyPublicSort(wrapper, query.getSort());
         Page<Bookmark> page = bookmarkMapper.selectPage(
                 new Page<>(query.getPageNum(), query.getPageSize()), wrapper);
         Page<BookmarkVO> voPage = new Page<>(page.getCurrent(), page.getSize(), page.getTotal());
         Map<Long, String> catNames = categoryNameMap();
         voPage.setRecords(page.getRecords().stream().map(b -> toPublicVO(b, catNames)).collect(Collectors.toList()));
         return voPage;
+    }
+
+    private void applyPublicSort(LambdaQueryWrapper<Bookmark> wrapper, String sort) {
+        if ("oldest".equals(sort)) {
+            wrapper.orderByAsc(Bookmark::getCreateTime);
+        } else if ("title".equals(sort)) {
+            wrapper.orderByAsc(Bookmark::getTitle);
+        } else {
+            wrapper.orderByDesc(Bookmark::getIsPinned).orderByDesc(Bookmark::getCreateTime);
+        }
     }
 
     /**
@@ -614,6 +623,38 @@ public class BookmarkService {
             vo.setPublicCount(publicCountMap.getOrDefault(c.getId(), 0L));
             return vo;
         }).collect(Collectors.toList());
+    }
+
+    /** 公开页分类角标：口径与 pagePublic 一致，失效与密藏书签不参与计数。 */
+    public List<BookmarkCategoryVO> listPublicCategories() {
+        List<BookmarkCategory> categories = categoryMapper.selectList(
+                new LambdaQueryWrapper<BookmarkCategory>().orderByAsc(BookmarkCategory::getSortOrder));
+        Map<Long, Long> publicCountMap = countPublicValidByCategory();
+        return categories.stream().map(c -> {
+            BookmarkCategoryVO vo = new BookmarkCategoryVO();
+            vo.setId(c.getId());
+            vo.setName(c.getName());
+            vo.setSortOrder(c.getSortOrder());
+            vo.setPublicCount(publicCountMap.getOrDefault(c.getId(), 0L));
+            return vo;
+        }).collect(Collectors.toList());
+    }
+
+    private Map<Long, Long> countPublicValidByCategory() {
+        QueryWrapper<Bookmark> wrapper = new QueryWrapper<Bookmark>()
+                .select("category_id", "COUNT(*) AS cnt")
+                .eq("is_public", 1)
+                .ne("is_valid", 0)
+                .eq("is_secret", 0)
+                .groupBy("category_id");
+        Map<Long, Long> result = new HashMap<>();
+        for (Map<String, Object> row : bookmarkMapper.selectMaps(wrapper)) {
+            Object cid = row.containsKey("categoryId") ? row.get("categoryId") : row.get("category_id");
+            Object cnt = row.get("cnt");
+            long categoryId = cid == null ? -1L : ((Number) cid).longValue();
+            result.merge(categoryId, cnt == null ? 0L : ((Number) cnt).longValue(), Long::sum);
+        }
+        return result;
     }
 
     /**

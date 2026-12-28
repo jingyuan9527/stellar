@@ -21,6 +21,11 @@ export function getPublicBookmarks(params: BookmarkQuery) {
   return request<PageResult<Bookmark>>({ url: '/bookmarks/public', method: 'get', params })
 }
 
+/** 游客公开页分类角标（仅公开、未失效、非密藏） */
+export function getPublicBookmarkCategories() {
+  return request<BookmarkCategory[]>({ url: '/bookmarks/public/categories', method: 'get' })
+}
+
 /** 管理页分页 */
 export function getBookmarks(params: BookmarkQuery) {
   return request<PageResult<Bookmark>>({ url: '/bookmarks', method: 'get', params })

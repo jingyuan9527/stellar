@@ -4,8 +4,10 @@ import com.baomidou.mybatisplus.core.MybatisConfiguration;
 import com.baomidou.mybatisplus.core.conditions.Wrapper;
 import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.apache.ibatis.builder.MapperBuilderAssistant;
 import com.stellar.bookmark.dto.BookmarkBatchDTO;
+import com.stellar.bookmark.dto.BookmarkQueryDTO;
 import com.stellar.bookmark.entity.Bookmark;
 import com.stellar.bookmark.entity.BookmarkCategory;
 import com.stellar.bookmark.mapper.BookmarkCategoryMapper;
@@ -134,6 +136,57 @@ class BookmarkServiceTest {
         assertEquals(1L, result.get(0).getPublicCount());
         // 全表实体扫描不应再出现（两次聚合均为 selectMaps）
         verify(bookmarkMapper, never()).selectList(isNull());
+    }
+
+    @Test
+    void listPublicCategories_只统计公开有效且非密藏的分类() {
+        BookmarkCategory cat = new BookmarkCategory();
+        cat.setId(1L);
+        cat.setName("开发");
+        cat.setSortOrder(1);
+        when(categoryMapper.selectList(any())).thenReturn(List.of(cat));
+
+        Map<String, Object> row = new HashMap<>();
+        row.put("category_id", 1L);
+        row.put("cnt", 4L);
+        when(bookmarkMapper.selectMaps(any())).thenReturn(List.of(row));
+
+        List<BookmarkCategoryVO> result = service.listPublicCategories();
+
+        assertEquals(1, result.size());
+        assertEquals(4L, result.get(0).getPublicCount());
+        assertEquals(0L, result.get(0).getCount());
+        ArgumentCaptor<Wrapper<Bookmark>> captor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(bookmarkMapper).selectMaps(captor.capture());
+        String sql = ((com.baomidou.mybatisplus.core.conditions.query.QueryWrapper<Bookmark>) captor.getValue()).getSqlSegment();
+        assertTrue(sql.contains("is_public"));
+        assertTrue(sql.contains("is_valid"));
+        assertTrue(sql.contains("is_secret"));
+    }
+
+    @Test
+    void pagePublic_支持标题与最早排序参数() {
+        Page<Bookmark> page = new Page<>(1, 12);
+        page.setRecords(List.of());
+        when(bookmarkMapper.selectPage(any(), any())).thenReturn(page);
+
+        BookmarkQueryDTO titleQuery = new BookmarkQueryDTO();
+        titleQuery.setSort("title");
+        service.pagePublic(titleQuery);
+        ArgumentCaptor<Wrapper<Bookmark>> titleCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(bookmarkMapper).selectPage(any(), titleCaptor.capture());
+        String titleSql = ((com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Bookmark>) titleCaptor.getValue()).getSqlSegment();
+        assertTrue(titleSql.contains("ORDER BY title ASC"), titleSql);
+
+        reset(bookmarkMapper);
+        when(bookmarkMapper.selectPage(any(), any())).thenReturn(page);
+        BookmarkQueryDTO oldestQuery = new BookmarkQueryDTO();
+        oldestQuery.setSort("oldest");
+        service.pagePublic(oldestQuery);
+        ArgumentCaptor<Wrapper<Bookmark>> oldestCaptor = ArgumentCaptor.forClass(Wrapper.class);
+        verify(bookmarkMapper).selectPage(any(), oldestCaptor.capture());
+        String oldestSql = ((com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<Bookmark>) oldestCaptor.getValue()).getSqlSegment();
+        assertTrue(oldestSql.contains("ORDER BY create_time ASC"), oldestSql);
     }
 
     // ===== 批量任务：状态机与计数 =====

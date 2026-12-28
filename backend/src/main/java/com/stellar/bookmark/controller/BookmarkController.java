@@ -69,6 +69,15 @@ public class BookmarkController {
         return Result.success(bookmarkService.pagePublic(query));
     }
 
+    /** 公开页分类角标：仅公开、未失效、非密藏书签参与计数。 */
+    @GetMapping("/public/categories")
+    @PublicAccess
+    @RateLimit(daily = 120)
+    @Log(title = "书签", type = OperationType.QUERY)
+    public Result<List<BookmarkCategoryVO>> listPublicCategories() {
+        return Result.success(bookmarkService.listPublicCategories());
+    }
+
     // ===== 管理 =====
 
     @GetMapping
