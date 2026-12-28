@@ -17,6 +17,7 @@ declare module 'vue-router' {
     navOrder?: number
     description?: string
     fullScreen?: boolean
+    fixedWorkbench?: boolean
   }
 }
 

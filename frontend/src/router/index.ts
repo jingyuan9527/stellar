@@ -157,7 +157,7 @@ export const routes: RouteRecordRaw[] = [
             path: 'json',
             name: 'ToolsJson',
             component: () => import('@/views/tools/json/index.vue'),
-            meta: { title: 'JSON 格式化', icon: 'json', order: 2, description: 'JSON 解析、格式化与压缩', navGroup: '工具', navParent: '效率工具', navOrder: 1 },
+            meta: { title: 'JSON 格式化', icon: 'json', order: 2, description: 'JSON 解析、格式化与压缩', navGroup: '工具', navParent: '效率工具', navOrder: 1, fixedWorkbench: true },
           },
         ],
       },

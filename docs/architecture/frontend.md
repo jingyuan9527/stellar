@@ -15,7 +15,7 @@
 
 ## 页面模式
 
-- JSON 格式化 `/tools/json`：纯前端，双栏 + `JsonNode.vue` 树，移动端上下布局
+- JSON 格式化 `/tools/json`：纯前端，`fixedWorkbench` 固定单屏工作台（游客与登录布局均隐藏公共页脚、外层不滚动），输入与结果双栏 + `JsonNode.vue` 树，右侧为实时文档摘要和本次页面会话处理记录；移动端上下布局
 - 封面工具 `/tools/cover`：`views/tools/cover/`（`CoverCanvas.vue` 预览画布 + `tabs/` 五个参数页 + `lib/` 模板/字号/阴影工具 + `store/cover.ts` 本地草稿持久化，导出走 `html-to-image` 的 `toPng`）。标题/副标题为多行输入（`type="textarea"`）：文本样式声明 `white-space: pre-line` 保留用户回车、其余空白按普通文本折叠；`lib/multiline.ts` 的 `normalizeCoverText()` 统一 CRLF→LF 并去掉尾随空行，预览渲染与 `fitTextToBox` 字号测量共用同一份结果，保证换行在自适应字号与导出的 PNG 中位置一致（改动此处需同时验证预览与导出图）
 - 周报 `/weekly`：`api/weekly.ts`，`views/weekly/index.vue`（登录用户单页四区：状态卡 weekKey/已记条数/下次自动生成/「立即生成本周周报」二次确认、速记输入（Ctrl+Enter 提交，≤2000 字）、本周记录时间线（日期分组、悬停显示删除）、历史周报列表（生成状态+定时/手动标签）→ Drawer 内 Markdown 详情（MarkdownIt html:false + `sanitizeHtml` 双保险）；aiNotify SSE `type=weekly` 事件驱动自动刷新，三态占位 + 768 断点单列）
 - 收集箱 `/inbox`（admin）：`api/inbox.ts`，`views/inbox/index.vue`（灵感速记单页：页头展示待处理/全部计数，右上角「丢入内容」Dialog 内自动聚焦并支持 Ctrl+Enter，全局仍可用 `Alt+I` 快速丢入；状态过滤 tabs + stats 徽标（全部/整理中/待审核/失败/已推送）；分页卡片网格 4/3/2/1 列，默认每页 8 条且可选 8/16/32；卡片固定 200px 高，标题/目的/原文各最多 2 行，超长内容只截断不撑高网格，分页栏固定在列表底部；审核 Drawer 原始内容只读 + 本地表单编辑标题/目的/标签/整理正文（Markdown 预览走 `renderMarkdown`），重新整理/保存/推送 Memos（有变更先保存再推送）；整理中条目 3s 轮询自动刷新完成即停）+ 全局快速丢入 `components/QuickCaptureModal.vue`（挂 App.vue，任意页面 `Alt+I` 唤起，仅 admin 监听，丢入成功派发 `inbox:captured` 事件供收集箱页即时刷新）

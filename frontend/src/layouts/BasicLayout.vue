@@ -18,6 +18,8 @@ import AppFooter from '@/components/AppFooter.vue'
 const isMobile = useIsMobile()
 const route = useRoute()
 const fullScreen = computed(() => route.meta.fullScreen === true)
+const fixedWorkbench = computed(() => route.meta.fixedWorkbench === true)
+const desktopFixedWorkbench = computed(() => fixedWorkbench.value && !isMobile.value)
 const themeStore = useThemeStore()
 const authStore = useAuthStore()
 const aiNotifyStore = useAiNotifyStore()
@@ -60,21 +62,23 @@ onBeforeUnmount(() => {
     <template v-if="!authStore.isLogin">
       <div class="layout-main flex min-w-0 flex-1 flex-col">
         <PublicHeader />
-        <main class="layout-content public-content min-h-0 flex-1" :class="fullScreen ? 'overflow-hidden' : 'overflow-y-auto'" >
+        <main class="layout-content public-content min-h-0 flex-1" :class="fullScreen || desktopFixedWorkbench ? 'overflow-hidden' : 'overflow-y-auto'" >
           <div
             class="guest-content flex flex-col"
-            :class="fullScreen
+            :class="desktopFixedWorkbench
+              ? 'h-full min-h-0 px-3 py-3 md:px-4 md:py-4'
+              : fullScreen
               ? 'h-full min-h-0'
               : 'min-h-[calc(100vh-80px)] px-3 py-3 md:min-h-[calc(100vh-88px)] md:px-4 md:py-4'"
           >
-            <div class="min-w-0 flex-1" :class="fullScreen && 'flex min-h-0'">
+            <div class="min-w-0 flex-1" :class="(fullScreen || desktopFixedWorkbench) && 'flex min-h-0 w-full'">
               <RouterView v-slot="{ Component }">
                 <Transition name="page" mode="out-in">
-                  <component :is="Component" :key="refreshKey" />
+                  <component :is="Component" :key="refreshKey" :class="desktopFixedWorkbench && 'h-full w-full'" />
                 </Transition>
               </RouterView>
             </div>
-            <AppFooter v-if="!fullScreen" />
+            <AppFooter v-if="!fullScreen && !desktopFixedWorkbench" />
           </div>
         </main>
       </div>
@@ -99,11 +103,15 @@ onBeforeUnmount(() => {
         <LayoutTabs v-if="authStore.isLogin" @refresh="handleRefresh" />
         <main
           class="layout-content min-h-0 flex-1 bg-background"
-          :class="fullScreen ? 'overflow-hidden' : 'overflow-y-auto px-3 py-3 md:px-4 md:py-4'"
+          :class="fullScreen
+            ? 'overflow-hidden'
+            : desktopFixedWorkbench
+            ? 'overflow-hidden px-3 py-3 md:px-4 md:py-4'
+            : 'overflow-y-auto px-3 py-3 md:px-4 md:py-4'"
         >
           <RouterView v-slot="{ Component }">
             <Transition name="page" mode="out-in">
-              <component :is="Component" :key="refreshKey" />
+              <component :is="Component" :key="refreshKey" :class="desktopFixedWorkbench && 'h-full w-full'" />
             </Transition>
           </RouterView>
         </main>
