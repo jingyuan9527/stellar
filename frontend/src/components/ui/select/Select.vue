@@ -17,6 +17,7 @@ const props = withDefaults(
   defineProps<{
     options: SelectOption[]
     placeholder?: string
+    triggerLabel?: string
     class?: string
     clearable?: boolean
   }>(),
@@ -35,7 +36,7 @@ const selection = computed<string | undefined>({
   <SelectRoot v-model="selection">
     <SelectTrigger
       :class="cn('ui-focus flex h-9 w-full items-center justify-between gap-2 rounded-md border border-solid border-input bg-card px-3 text-sm text-foreground shadow-sm hover:border-primary/35 disabled:cursor-not-allowed disabled:opacity-50', props.class)"
-      :aria-label="props.placeholder"
+      :aria-label="props.triggerLabel || props.placeholder"
     >
       <SelectValue :placeholder="props.placeholder" />
       <ChevronDown class="size-4 shrink-0 text-muted-foreground" />

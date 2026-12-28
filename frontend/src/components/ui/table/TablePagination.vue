@@ -70,7 +70,13 @@ function goTo(page: number) {
   <div class="flex flex-col gap-3 border-t border-solid border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
     <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
       <span>共 {{ total }} 条</span>
-      <Select v-model="sizeValue" :options="sizeOptions" class="w-[112px]" placeholder="每页条数" />
+      <Select
+        v-model="sizeValue"
+        :options="sizeOptions"
+        class="w-[112px]"
+        :placeholder="`${pageSize} 条/页`"
+        trigger-label="每页条数"
+      />
     </div>
 
     <nav class="flex items-center gap-1" aria-label="分页">

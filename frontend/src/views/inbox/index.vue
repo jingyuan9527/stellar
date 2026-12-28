@@ -8,8 +8,8 @@ import Drawer from '@/components/ui/drawer/Drawer.vue'
 import Empty from '@/components/ui/empty/Empty.vue'
 import ErrorState from '@/components/ui/error-state/ErrorState.vue'
 import Input from '@/components/ui/input/Input.vue'
-import PageHeading from '@/components/ui/page-heading/PageHeading.vue'
 import Skeleton from '@/components/ui/skeleton/Skeleton.vue'
+import TablePagination from '@/components/ui/table/TablePagination.vue'
 import Textarea from '@/components/ui/textarea/Textarea.vue'
 import Tooltip from '@/components/ui/tooltip/Tooltip.vue'
 import {
@@ -21,9 +21,15 @@ import { iconMap } from '@/utils/icons'
 import { formatTime } from '@/utils/format'
 import { renderMarkdown } from '@/utils/markdown'
 
-// ===== 丢入卡（进入页面自动聚焦，灵感速记零点击成本）=====
+// ===== 丢入弹窗 =====
+const captureDialogShow = ref(false)
 const captureInput = ref('')
 const capturing = ref(false)
+
+function openCaptureDialog() {
+  captureDialogShow.value = true
+  nextTick(() => document.getElementById('inbox-capture-input')?.focus())
+}
 
 async function handleCapture() {
   const content = captureInput.value.trim()
@@ -36,6 +42,7 @@ async function handleCapture() {
     await captureInbox({ content })
     window.$message?.success('已丢入，AI 整理中')
     captureInput.value = ''
+    captureDialogShow.value = false
     query.pageNum = 1
     await load()
     loadStats()
@@ -66,6 +73,8 @@ const tabs = computed(() => [
   { key: 'failed' as TabKey, label: '失败', count: stats.value?.failed ?? 0 },
   { key: 'pushed' as TabKey, label: '已推送', count: stats.value?.pushed ?? 0 },
 ])
+const pendingCount = computed(() =>
+  stats.value ? stats.value.organizing + stats.value.review + stats.value.failed : 0)
 
 function selectTab(key: TabKey) {
   activeTab.value = key
@@ -77,7 +86,7 @@ function selectTab(key: TabKey) {
 // ===== 列表 =====
 const query = reactive({
   pageNum: 1,
-  pageSize: 12,
+  pageSize: 8,
   keyword: '',
   status: undefined as number | undefined,
 })
@@ -129,6 +138,24 @@ function onPageChange(page: number) {
   query.pageNum = page
   load()
 }
+function onPageSizeChange(pageSize: number) {
+  query.pageSize = pageSize
+  query.pageNum = 1
+  load()
+}
+
+const cardTime = computed(() => {
+  const now = new Date()
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const today = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+  return (input: string | null) => {
+    if (!input) return ''
+    const time = formatTime(input)
+    const [date, clock = ''] = time.split(' ')
+    if (date === today) return `今天 ${clock.slice(0, 5)}`
+    return `${date} ${clock.slice(0, 5)}`
+  }
+})
 
 // ===== 状态展示 =====
 function statusInfo(note: InboxNote) {
@@ -301,13 +328,10 @@ function onCaptured() {
   loadStats()
 }
 
-onMounted(async () => {
+onMounted(() => {
   load()
   loadStats()
   window.addEventListener('inbox:captured', onCaptured)
-  // 进入页面即聚焦输入框：直接打字丢入，零点击成本
-  await nextTick()
-  document.getElementById('inbox-capture-input')?.focus()
 })
 
 onBeforeUnmount(() => {
@@ -318,154 +342,176 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <main class="flex min-w-0 flex-col gap-5 pb-6">
-    <PageHeading title="先记下来，再慢慢整理。" description="零散的链接、段落和想法，都可以先放进这里。" />
-
-    <Card class="border-border bg-card p-5 shadow-none sm:p-6">
-      <div class="flex items-start gap-3 text-sm font-medium text-foreground">
-        <span class="flex size-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-          <component :is="iconMap.inbox" class="size-4 shrink-0" />
-        </span>
-        <span class="pt-1.5">丢入 GitHub 地址 / 网址 / 一段话，AI 自动解析意图并整理成笔记</span>
+  <main class="inbox-page min-h-0 min-w-0">
+    <header class="mb-3 flex shrink-0 flex-wrap items-end justify-between gap-3 px-0.5">
+      <div class="min-w-0">
+        <h1 class="m-0 text-2xl font-semibold text-foreground">收集箱</h1>
+        <p class="m-0 mt-1 text-sm text-muted-foreground">一眼看清每条内容，再选择要处理的那一条。</p>
       </div>
-      <Textarea
-        id="inbox-capture-input"
-        v-model="captureInput"
-        class="mt-3 min-h-24 resize-y"
-        placeholder="随手丢点什么…（Ctrl + Enter 快速丢入）"
-        aria-label="丢入内容"
-        @keydown="onCaptureKeydown"
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="flex h-10 items-center rounded-lg border border-solid border-border bg-card px-1" aria-label="收集箱摘要">
+          <span class="flex h-7 items-baseline gap-1 border-r border-solid border-border px-2.5 text-xs text-muted-foreground">
+            <strong class="text-sm tabular-nums text-foreground">{{ pendingCount }}</strong>待处理
+          </span>
+          <span class="flex h-7 items-baseline gap-1 px-2.5 text-xs text-muted-foreground">
+            <strong class="text-sm tabular-nums text-foreground">{{ stats?.total ?? 0 }}</strong>全部
+          </span>
+        </div>
+        <Button @click="openCaptureDialog">
+          <component :is="iconMap.add" class="size-4" />
+          丢入内容
+        </Button>
+      </div>
+    </header>
+
+    <section class="inbox-content flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border border-solid border-border bg-card" aria-label="收集箱内容">
+      <div class="flex shrink-0 flex-col gap-2.5 border-b border-solid border-border/70 px-3 py-2.5 md:flex-row md:items-center md:gap-3">
+        <label class="relative min-w-0 flex-1 md:max-w-80">
+          <span class="sr-only">搜索收集箱</span>
+          <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            v-model="query.keyword"
+            class="pl-9 pr-8"
+            placeholder="搜索标题、正文或标签"
+            @update:model-value="onSearch"
+            @keydown.esc="query.keyword = ''; query.pageNum = 1; load()"
+          />
+          <button
+            v-if="query.keyword"
+            type="button"
+            class="ui-focus absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground"
+            aria-label="清除搜索"
+            @click="query.keyword = ''; query.pageNum = 1; load()"
+          >
+            <component :is="iconMap.close" class="size-3.5" />
+          </button>
+        </label>
+        <div class="flex min-w-0 gap-1 overflow-x-auto ui-scrollbar" role="tablist" aria-label="按状态筛选">
+          <button
+            v-for="tab in tabs"
+            :key="tab.key"
+            type="button"
+            role="tab"
+            :aria-selected="activeTab === tab.key"
+            class="ui-focus shrink-0 rounded-md px-2.5 py-1.5 text-xs text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground"
+            :class="activeTab === tab.key ? 'bg-secondary font-medium text-foreground' : ''"
+            @click="selectTab(tab.key)"
+          >
+            {{ tab.label }}
+            <span v-if="tab.count > 0" class="ml-1 tabular-nums opacity-70">{{ tab.count }}</span>
+          </button>
+        </div>
+        <span class="ml-auto hidden shrink-0 text-[11px] text-muted-foreground 2xl:block">每页显示 {{ query.pageSize }} 条</span>
+      </div>
+
+      <div class="min-h-0 flex-1 overflow-y-auto p-3 ui-scrollbar">
+        <ErrorState v-if="loadError" description="收集箱加载失败，请稍后重试" @retry="load" />
+        <Empty
+          v-else-if="!loading && !list.length && !query.keyword && activeTab === 'all'"
+          class="flex h-full min-h-72 flex-col justify-center"
+          title="收集箱还是空的"
+          description="点右上角「丢入内容」添加第一条，也可以在任意页面按 Alt + I 快速丢入"
+        />
+        <Empty
+          v-else-if="!loading && !list.length"
+          class="flex h-full min-h-72 flex-col justify-center"
+          title="没有匹配的内容"
+          description="换个关键词或状态试试"
+        />
+        <div v-else-if="loading" class="grid auto-rows-[12.5rem] gap-3 sm:grid-cols-2 xl:grid-cols-3 min-[1360px]:grid-cols-4" aria-label="正在加载">
+          <Skeleton v-for="index in 8" :key="index" class="h-full rounded-lg" />
+        </div>
+        <ul v-else class="m-0 grid list-none auto-rows-fr gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3 min-[1360px]:grid-cols-4">
+          <li v-for="note in list" :key="note.id" class="min-h-0 min-w-0">
+            <Card class="group h-[12.5rem] min-w-0 overflow-hidden rounded-lg shadow-none transition-colors duration-ui hover:border-primary/35">
+              <div
+                role="button"
+                tabindex="0"
+                class="ui-focus flex h-full min-w-0 cursor-pointer flex-col p-3 text-left"
+                @click="openReview(note)"
+                @keydown.enter.prevent="openReview(note)"
+                @keydown.space.prevent="openReview(note)"
+              >
+                <span class="flex min-w-0 shrink-0 items-center justify-between gap-2">
+                  <span class="flex min-w-0 items-center gap-1.5 text-[11px] font-medium text-muted-foreground">
+                    <component :is="note.contentType === 'TEXT' ? iconMap.edit : iconMap.link" class="size-3.5 shrink-0" />
+                    <span class="truncate">{{ contentTypeLabel[note.contentType] || '文本' }}</span>
+                  </span>
+                  <Badge :variant="statusInfo(note).variant" class="shrink-0">
+                    <span
+                      v-if="note.status === 0 || note.status === 1"
+                      class="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none"
+                    />
+                    {{ statusInfo(note).text }}
+                  </Badge>
+                </span>
+
+                <span class="mt-2 min-h-10 shrink-0 break-words text-sm font-semibold leading-5 text-foreground line-clamp-2">
+                  {{ note.title || note.rawContent || '未命名内容' }}
+                </span>
+                <span class="mt-1 h-10 shrink-0 break-words text-xs leading-5 text-muted-foreground line-clamp-2">
+                  {{ note.intent || '尚未生成整理目的' }}
+                </span>
+                <span class="mt-1.5 min-h-0 flex-1 whitespace-pre-wrap break-words text-[11px] leading-[1.45rem] text-muted-foreground/85 line-clamp-2">
+                  {{ note.rawContent || '暂无原始内容' }}
+                </span>
+
+                <span class="mt-2 flex min-w-0 shrink-0 items-center gap-2 border-t border-solid border-border/70 pt-2 text-[11px] text-muted-foreground">
+                  <span class="shrink-0">{{ cardTime(note.createTime) }}</span>
+                  <Badge v-if="note.tags[0]" variant="outline" class="min-w-0 max-w-24 truncate px-1.5 py-0 text-[10px]">{{ note.tags[0] }}</Badge>
+                  <Tooltip v-if="note.errorMsg" :content="note.errorMsg">
+                    <span
+                      tabindex="0"
+                      class="ui-focus inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-destructive text-xs text-destructive-foreground"
+                      :aria-label="note.errorMsg"
+                    >!</span>
+                  </Tooltip>
+                  <component :is="iconMap.arrow" class="ml-auto size-3.5 shrink-0 text-primary opacity-0 transition-opacity duration-ui group-hover:opacity-100" aria-hidden="true" />
+                </span>
+              </div>
+            </Card>
+          </li>
+        </ul>
+      </div>
+
+      <TablePagination
+        v-if="!loadError && total > 0"
+        :page="query.pageNum"
+        :page-size="query.pageSize"
+        :total="total"
+        :page-sizes="[8, 16, 32]"
+        @page-change="onPageChange"
+        @size-change="onPageSizeChange"
       />
-      <div class="mt-4 flex flex-wrap items-center justify-between gap-3">
-        <span class="text-xs text-muted-foreground">整理完成后在「待审核」中确认推送 Memos</span>
+    </section>
+
+    <Dialog
+      v-model:open="captureDialogShow"
+      title="丢入内容"
+      description="GitHub 地址、网页链接或一段文字都可以，AI 会自动整理。"
+    >
+      <form class="flex flex-col gap-4" @submit.prevent="handleCapture">
+        <Textarea
+          id="inbox-capture-input"
+          v-model="captureInput"
+          class="min-h-44 resize-y"
+          placeholder="随手丢点什么…（Ctrl + Enter 快速丢入）"
+          aria-label="丢入内容"
+          @keydown="onCaptureKeydown"
+        />
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+          <span>整理完成后进入「待审核」，确认后推送 Memos</span>
+          <span>Ctrl + Enter</span>
+        </div>
+      </form>
+      <template #footer>
+        <Button variant="ghost" @click="captureDialogShow = false">取消</Button>
         <Button :disabled="capturing" @click="handleCapture">
           <component :is="iconMap.add" class="size-4" />
           {{ capturing ? '丢入中…' : '丢入' }}
         </Button>
-      </div>
-    </Card>
-
-    <div class="flex flex-col gap-3 rounded-xl border border-solid border-border bg-card px-3 py-3 sm:flex-row sm:items-center">
-      <label class="relative min-w-0 flex-1 sm:max-w-md">
-        <span class="sr-only">搜索收集箱</span>
-        <component :is="iconMap.search" class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          v-model="query.keyword"
-          class="pl-9 pr-8"
-          placeholder="搜索原始内容 / 标题 / 正文 / 标签"
-          @update:model-value="onSearch"
-          @keydown.esc="query.keyword = ''; query.pageNum = 1; load()"
-        />
-        <button
-          v-if="query.keyword"
-          type="button"
-          class="ui-focus absolute right-2 top-1/2 -translate-y-1/2 rounded-sm p-1 text-muted-foreground hover:text-foreground"
-          aria-label="清除搜索"
-          @click="query.keyword = ''; query.pageNum = 1; load()"
-        >
-          <component :is="iconMap.close" class="size-3.5" />
-        </button>
-      </label>
-      <div class="flex flex-wrap gap-1" role="tablist" aria-label="按状态筛选">
-        <button
-          v-for="tab in tabs"
-          :key="tab.key"
-          type="button"
-          role="tab"
-          :aria-selected="activeTab === tab.key"
-          class="ui-focus rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors duration-ui hover:bg-muted hover:text-foreground"
-          :class="activeTab === tab.key ? 'bg-secondary font-medium text-foreground' : ''"
-          @click="selectTab(tab.key)"
-        >
-          {{ tab.label }}
-          <span v-if="tab.count > 0" class="ml-1 text-xs tabular-nums opacity-70">{{ tab.count }}</span>
-        </button>
-      </div>
-    </div>
-
-    <ErrorState v-if="loadError" description="收集箱加载失败，请稍后重试" @retry="load" />
-    <Empty
-      v-else-if="!loading && !list.length && !query.keyword && activeTab === 'all'"
-      title="收集箱还是空的"
-      description="在上方输入框丢入第一条内容，也可以在任意页面按 Alt + I 快速丢入"
-    />
-    <Empty
-      v-else-if="!loading && !list.length"
-      title="没有匹配的内容"
-      description="换个关键词或状态试试"
-    />
-    <div v-else-if="loading" class="grid gap-3 sm:grid-cols-2" aria-label="正在加载">
-      <Skeleton v-for="index in 6" :key="index" class="h-44" />
-    </div>
-    <template v-else>
-      <ul class="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 xl:grid-cols-3">
-        <li v-for="note in list" :key="note.id" class="min-w-0">
-          <Card class="flex h-full min-w-0 flex-col gap-3 p-5 shadow-none transition-colors duration-ui hover:border-primary/30">
-            <div
-              role="button"
-              tabindex="0"
-              class="ui-focus -m-2 flex min-w-0 flex-1 cursor-pointer flex-col gap-3 rounded-md p-2 text-left transition-colors duration-ui hover:bg-muted/45"
-              @click="openReview(note)"
-              @keydown.enter.prevent="openReview(note)"
-              @keydown.space.prevent="openReview(note)"
-            >
-              <span class="flex min-w-0 items-start gap-2">
-                <span class="min-w-0 flex-1 line-clamp-2 break-words text-sm font-semibold text-foreground">
-                  {{ note.title || note.rawContent }}
-                </span>
-                <Badge variant="secondary" class="shrink-0">{{ contentTypeLabel[note.contentType] || '文本' }}</Badge>
-              </span>
-              <span class="flex flex-wrap gap-1.5">
-                <Badge :variant="statusInfo(note).variant">
-                  <span
-                    v-if="note.status === 0 || note.status === 1"
-                    class="mr-1 inline-block size-1.5 animate-pulse rounded-full bg-current motion-reduce:animate-none"
-                  />
-                  {{ statusInfo(note).text }}
-                </Badge>
-                <Badge v-for="tag in note.tags" :key="tag" variant="outline">{{ tag }}</Badge>
-              </span>
-              <span v-if="note.intent" class="flex items-start gap-1.5 text-sm leading-5 text-muted-foreground">
-                <component :is="iconMap.bulb" class="mt-0.5 size-3.5 shrink-0 text-primary" />
-                <span class="line-clamp-2 break-words">{{ note.intent }}</span>
-              </span>
-              <span class="line-clamp-3 whitespace-pre-wrap break-words text-xs leading-5 text-muted-foreground">
-                {{ note.rawContent }}
-              </span>
-              <span class="mt-auto flex min-w-0 items-center gap-2 border-t border-solid border-border pt-3 text-xs text-muted-foreground">
-                <span>{{ formatTime(note.createTime) }}</span>
-                <Tooltip v-if="note.errorMsg" :content="note.errorMsg">
-                  <span
-                    tabindex="0"
-                    class="ui-focus inline-flex size-4 items-center justify-center rounded-full bg-destructive text-xs text-destructive-foreground"
-                    :aria-label="note.errorMsg"
-                  >!</span>
-                </Tooltip>
-                <span v-if="note.remoteUid" class="truncate">uid: {{ note.remoteUid }}</span>
-                <span class="ml-auto shrink-0 text-primary">审核</span>
-              </span>
-            </div>
-          </Card>
-        </li>
-      </ul>
-
-      <nav v-if="total > query.pageSize" class="flex items-center justify-center gap-3 py-2" aria-label="收集箱分页">
-        <Button variant="outline" size="sm" :disabled="query.pageNum <= 1" @click="onPageChange(query.pageNum - 1)">
-          上一页
-        </Button>
-        <span class="text-sm tabular-nums text-muted-foreground">
-          {{ query.pageNum }} / {{ Math.ceil(total / query.pageSize) }}
-        </span>
-        <Button
-          variant="outline"
-          size="sm"
-          :disabled="query.pageNum * query.pageSize >= total"
-          @click="onPageChange(query.pageNum + 1)"
-        >
-          下一页
-        </Button>
-      </nav>
-    </template>
+      </template>
+    </Dialog>
 
     <Drawer
       v-model:open="drawerShow"
@@ -602,6 +648,40 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.inbox-page {
+  position: relative;
+  box-sizing: border-box;
+  height: calc(var(--content-height) - 2rem);
+  min-height: 0;
+  max-width: 100%;
+  flex: none;
+  padding-bottom: 4px;
+}
+
+.inbox-content {
+  position: absolute;
+  top: 4.25rem;
+  right: 0;
+  bottom: 4px;
+  left: 0;
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+}
+
+@media (max-width: 1023px) {
+  .inbox-page {
+    display: block;
+    height: auto;
+    padding-bottom: 1.5rem;
+  }
+
+  .inbox-content {
+    position: static;
+    height: auto;
+  }
+}
+
 .inbox-markdown :deep(p),
 .inbox-markdown :deep(ul),
 .inbox-markdown :deep(ol),
