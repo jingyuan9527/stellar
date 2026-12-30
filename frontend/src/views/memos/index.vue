@@ -790,6 +790,18 @@ onBeforeUnmount(() => {
             </article>
           </div>
 
+          <div v-if="total > 0 && !loadError" class="triage-pagination">
+            <TablePagination
+              compact
+              :page="pagination.page"
+              :page-size="pagination.pageSize"
+              :total="total"
+              :page-sizes="[10, 20, 50]"
+              @page-change="pagination.onChange"
+              @size-change="pagination.onUpdatePageSize"
+            />
+          </div>
+
           <div class="triage-selection">
             <span class="whitespace-nowrap text-[11px] text-muted-foreground" aria-live="polite">
               <template v-if="checkedKeys.length">已选 <strong class="text-primary">{{ checkedKeys.length }}</strong> 条</template>
@@ -1364,6 +1376,12 @@ onBeforeUnmount(() => {
   padding: 6px 9px;
   border-top: 1px solid rgb(var(--ui-border));
   background: rgb(var(--ui-muted) / 0.48);
+  flex: none;
+}
+
+.triage-pagination {
+  border-top: 1px solid rgb(var(--ui-border));
+  background: rgb(var(--ui-card));
   flex: none;
 }
 

@@ -10,8 +10,9 @@ const props = withDefaults(
     pageSize: number
     total: number
     pageSizes?: number[]
+    compact?: boolean
   }>(),
-  { pageSizes: () => [10, 20, 50] },
+  { pageSizes: () => [10, 20, 50], compact: false },
 )
 
 const emit = defineEmits<{
@@ -67,23 +68,27 @@ function goTo(page: number) {
 </script>
 
 <template>
-  <div class="flex flex-col gap-3 border-t border-solid border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-    <div class="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
-      <span>共 {{ total }} 条</span>
+  <div
+    :class="compact
+      ? 'flex items-center justify-between gap-2 px-2 py-2'
+      : 'flex flex-col gap-3 border-t border-solid border-border px-4 py-3 sm:flex-row sm:items-center sm:justify-between'"
+  >
+    <div :class="compact ? 'flex shrink-0 items-center gap-1.5 text-[10px] text-muted-foreground' : 'flex flex-wrap items-center gap-3 text-xs text-muted-foreground'">
+      <span class="whitespace-nowrap">共 {{ total }} 条</span>
       <Select
         v-model="sizeValue"
         :options="sizeOptions"
-        class="w-[112px]"
+        :class="compact ? 'w-[88px] text-[10px]' : 'w-[112px]'"
         :placeholder="`${pageSize} 条/页`"
         trigger-label="每页条数"
       />
     </div>
 
-    <nav class="flex items-center gap-1" aria-label="分页">
+    <nav class="flex shrink-0 items-center gap-1" aria-label="分页">
       <Button
         variant="outline"
         size="icon"
-        class="size-8 border-0"
+        :class="compact ? 'size-7 border-0' : 'size-8 border-0'"
         :disabled="currentPage <= 1"
         aria-label="上一页"
         @click="goTo(currentPage - 1)"
@@ -91,10 +96,14 @@ function goTo(page: number) {
         <ChevronLeft class="size-4" />
       </Button>
 
-      <span class="px-2 text-xs tabular-nums text-muted-foreground sm:hidden">
+      <span
+        :class="compact
+          ? 'min-w-[44px] px-1 text-center text-[10px] tabular-nums text-muted-foreground'
+          : 'px-2 text-xs tabular-nums text-muted-foreground sm:hidden'"
+      >
         {{ currentPage }} / {{ totalPages }}
       </span>
-      <div class="hidden items-center gap-1 sm:flex">
+      <div v-if="!compact" class="hidden items-center gap-1 sm:flex">
         <template v-for="item in pageItems" :key="item">
           <span v-if="typeof item === 'string'" class="px-1.5 text-muted-foreground" aria-hidden="true">&hellip;</span>
           <Button
@@ -114,7 +123,7 @@ function goTo(page: number) {
       <Button
         variant="outline"
         size="icon"
-        class="size-8 border-0"
+        :class="compact ? 'size-7 border-0' : 'size-8 border-0'"
         :disabled="currentPage >= totalPages"
         aria-label="下一页"
         @click="goTo(currentPage + 1)"
