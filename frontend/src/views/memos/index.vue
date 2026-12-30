@@ -113,7 +113,7 @@ function openTagModal() {
 }
 
 async function confirmTag() {
-  tagShow.value = false
+  if (tagging.value) return
   await handleTag()
 }
 
@@ -193,7 +193,7 @@ async function confirmResolve() {
 }
 
 async function handleTag() {
-  if (!checkedKeys.value.length) return
+  if (!checkedKeys.value.length || tagging.value) return
   tagging.value = true
   try {
     const r = await tagMemos(checkedKeys.value, selectedModelId.value || undefined)
@@ -204,6 +204,7 @@ async function handleTag() {
     if (r.skipped) parts.push(`跳过 ${r.skipped}`)
     window.$message?.success(`打标签完成：${parts.join('，')}`)
     checkedKeys.value = []
+    tagShow.value = false
     await Promise.all([loadData(), loadStats()])
   } finally {
     tagging.value = false
@@ -604,7 +605,7 @@ async function saveEdit() {
 const tagDialogOpen = computed({
   get: () => tagShow.value,
   set: (value: boolean) => {
-    tagShow.value = value
+    if (!tagging.value) tagShow.value = value
   },
 })
 
@@ -929,11 +930,25 @@ onBeforeUnmount(() => {
 
     <Dialog
       v-model:open="tagDialogOpen"
-      title="AI 打标签"
-      description="为选中的笔记生成标签，并尝试写回 Memos。"
+      :title="tagging ? '正在生成标签' : 'AI 打标签'"
+      :description="tagging ? `正在处理 ${checkedKeys.length} 条笔记，请稍候。` : '为选中的笔记生成标签，并尝试写回 Memos。'"
+      :closable="!tagging"
+      :persistent="tagging"
       class="max-w-lg"
     >
-      <div class="space-y-4">
+      <div v-if="tagging" class="flex flex-col items-center gap-4 py-8 text-center" role="status" aria-live="polite" aria-busy="true">
+        <span
+          class="size-8 animate-spin rounded-full border-2 border-solid border-border border-t-primary motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        <div>
+          <p class="m-0 text-sm font-medium text-foreground">AI 正在生成标签并写回 Memos</p>
+          <p class="mb-0 mt-1.5 text-xs leading-5 text-muted-foreground">
+            共 {{ checkedKeys.length }} 条笔记。处理较久时请保持页面打开，完成前请勿重复提交。
+          </p>
+        </div>
+      </div>
+      <div v-else class="space-y-4">
         <p class="m-0 rounded-md bg-muted px-3 py-2 text-sm leading-6 text-muted-foreground">
           已勾选 <strong class="text-foreground">{{ checkedKeys.length }}</strong> 条笔记。AI 生成标签并与现有标签合并，
           成功后自动写回远端；供应商/模型留空则用默认 TEXT 模型。
@@ -960,9 +975,12 @@ onBeforeUnmount(() => {
         </label>
       </div>
       <template #footer>
-        <Button variant="outline" @click="tagShow = false">取消</Button>
-        <Button :disabled="tagging || checkedKeys.length === 0" @click="confirmTag">
-          {{ tagging ? '打标签中…' : '开始打标签' }}
+        <Button v-if="tagging" :disabled="true" :aria-busy="true">
+          正在处理…
+        </Button>
+        <Button v-else variant="outline" @click="tagShow = false">取消</Button>
+        <Button v-if="!tagging" :disabled="checkedKeys.length === 0" @click="confirmTag">
+          开始打标签
         </Button>
       </template>
     </Dialog>
