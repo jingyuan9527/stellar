@@ -37,8 +37,13 @@ async function download() {
       cacheBust: true,
     })
     const link = document.createElement('a')
-    // 标题支持多行后需压缩换行/连续空白，否则文件名会带上控制字符
-    const safeTitle = (s.value.title.replace(/\s+/g, ' ').trim() || 'video-cover')
+    // 标题已拆成行与片段，拼回一行再压掉换行/连续空白，避免文件名带上控制字符
+    const titleText = s.value.titleLines
+      .flatMap((line) => line.segments.map((seg) => seg.text))
+      .join(' ')
+      .replace(/\s+/g, ' ')
+      .trim()
+    const safeTitle = (titleText || 'video-cover')
       .replace(/[\\/:*?"<>|]/g, '-')
       .slice(0, 40)
     link.download = `${safeTitle}-${preset.id}.png`

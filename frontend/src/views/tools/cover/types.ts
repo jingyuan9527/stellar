@@ -29,13 +29,6 @@ export interface ExportPreset {
   height: number
 }
 
-export interface ColorPreset {
-  id: string
-  name: string
-  title: string
-  subtitle: string
-}
-
 export interface FontPreset {
   id: string
   name: string
@@ -50,24 +43,34 @@ export interface FontPreset {
   subtitleScale: number
 }
 
+/** 封面文字片段：同一行里从左往右排，字号相对基准字号的倍率，颜色为预设色值或 CSS 渐变 */
+export interface CoverSegment {
+  id: string
+  text: string
+  size: number
+  color: string
+}
+
+/** 封面文字行：外层数组顺序即从上到下的行序 */
+export interface CoverLine {
+  id: string
+  segments: CoverSegment[]
+}
+
 export interface CoverState {
   ratio: Ratio
   gradientId: string
   templateId: TemplateId
   presetId: string
   fontPresetId: string
-  title: string
-  subtitle: string
+  titleLines: CoverLine[]
+  subtitleLines: CoverLine[]
   badgeText: string
   badgeVisible: boolean
-  titleColor: string
-  subtitleColor: string
   strokeColor: string
   strokeWidth: number
   shadowStrength: number
   glowStrength: number
-  titleFontsize: number
-  subtitleFontsize: number
   badgeColor: string
   backgroundImage: string
   backgroundOverride: string

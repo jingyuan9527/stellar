@@ -202,7 +202,19 @@ function stop() {
 
 function sendToCover(title: string) {
   drawerOpen.value = false
-  coverStore.update({ title })
+  // 外部只给一段标题文案：按换行拆成行，每行一个片段，保持原有断行
+  const lines = (title.replace(/\r\n?/g, '\n').split('\n')).map((row) => ({
+    id: `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+    segments: [
+      {
+        id: `s-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+        text: row,
+        size: 1,
+        color: coverStore.state.titleLines[0]?.segments[0]?.color ?? '#ffffff',
+      },
+    ],
+  }))
+  coverStore.update({ titleLines: lines.length ? lines : coverStore.state.titleLines })
   router.push('/tools/cover')
 }
 

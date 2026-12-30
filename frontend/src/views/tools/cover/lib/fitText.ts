@@ -1,43 +1,45 @@
-export interface FitOptions {
+export interface SegmentLineFit {
+  /** 该行内各片段的最大字号倍率，决定这一行需要占多高 */
+  maxSize: number
+}
+
+export interface SegmentFitOptions {
   min: number
   max: number
   lineHeight: number
   maxWidth: number
   maxHeight: number
-  weight: number
-  letterSpacing: string
+  lines: SegmentLineFit[]
 }
 
 /**
- * 二分搜索能塞进文本框的最大字号，用于自适应字号模式。
+ * 为「行 → 片段」结构求基准字号：每行宽度不超过 maxWidth、所有行总高度不超过 maxHeight。
  *
- * 文本无显式换行时沿用 min 作为下限，保持既有排版观感不变。
- * 存在显式换行（用户回车）时下限必须放开：多行会成倍抬高内容高度，
- * 死守 min 会导致文字溢出 maxHeight 被画布裁掉，因此允许缩到 8px 以保住整段内容。
- * 下限仍可能溢出（用户塞入十几行），此时取可读性下限并由画布裁切，不做无限缩小。
+ * 基准字号越大，每行宽度与总高度都单调不减，因此仍可二分。
+ * 片段字号通过 CSS 变量 --base 乘以自身倍率得到，所以这里只改 wrap 上的 --base。
  */
-export function fitTextToBox(el: HTMLElement, text: string, opts: FitOptions): void {
-  const { min, max, lineHeight, maxWidth, maxHeight, weight, letterSpacing } = opts
+export function fitSegmentsToBox(wrap: HTMLElement, opts: SegmentFitOptions): { base: number; cramped: boolean } {
+  const { min, max, lineHeight, maxWidth, maxHeight, lines } = opts
+  const rows = Array.from(wrap.children) as HTMLElement[]
 
-  el.textContent = text
-  // 与最终渲染保持同一换行策略，否则测量结果（单行高度）和画面（多行高度）不一致
-  el.style.whiteSpace = 'pre-line'
-  el.style.fontWeight = String(weight)
-  el.style.letterSpacing = letterSpacing
-  el.style.lineHeight = String(lineHeight)
+  wrap.style.maxWidth = `${maxWidth}px`
+  wrap.style.setProperty('--cover-line-height', String(lineHeight))
 
-  const multiline = text.includes('\n')
-  const floor = multiline ? Math.min(min, 8) : min
-  let low = floor
-  let high = Math.max(max, floor)
-  let best = floor
+  const fits = (base: number): boolean => {
+    wrap.style.setProperty('--base', `${base}px`)
+    for (let i = 0; i < rows.length; i += 1) {
+      if (rows[i].scrollWidth > maxWidth + 1) return false
+    }
+    const height = lines.reduce((sum, line) => sum + line.maxSize * base * lineHeight, 0)
+    return height <= maxHeight + 1
+  }
 
+  let low = min
+  let high = Math.max(max, min)
+  let best = 0
   while (low <= high) {
     const mid = Math.floor((low + high) / 2)
-    el.style.fontSize = `${mid}px`
-    el.style.maxWidth = `${maxWidth}px`
-
-    if (el.scrollWidth <= maxWidth + 1 && el.scrollHeight <= maxHeight + 1) {
+    if (fits(mid)) {
       best = mid
       low = mid + 1
     } else {
@@ -45,6 +47,7 @@ export function fitTextToBox(el: HTMLElement, text: string, opts: FitOptions): v
     }
   }
 
-  el.style.fontSize = `${best}px`
-  el.style.maxWidth = `${maxWidth}px`
+  const base = best || min
+  wrap.style.setProperty('--base', `${base}px`)
+  return { base, cramped: best === 0 }
 }

@@ -4,6 +4,7 @@ import Button from '@/components/ui/button/Button.vue'
 import { useCoverStore } from '../store/cover'
 import { gradients, getGradient } from '../lib/gradients'
 import type { Gradient } from '../types'
+import { TITLE_FALLBACK_COLOR } from '../lib/segments'
 
 const coverStore = useCoverStore()
 const s = computed(() => coverStore.state)
@@ -19,7 +20,7 @@ function selectGradient(id: string) {
     gradientId: id,
     backgroundOverride: '',
     ...(g.titleColor
-      ? { titleColor: g.titleColor, subtitleColor: g.subtitleColor ?? g.titleColor, badgeColor: g.titleColor }
+      ? { badgeColor: g.titleColor }
       : {}),
   })
 }
@@ -39,12 +40,20 @@ function swap() {
     return
   }
   const currentBg = s.value.backgroundOverride || g.value
-  const currentText = s.value.titleColor
+  const currentText = s.value.titleLines[0]?.segments[0]?.color || TITLE_FALLBACK_COLOR
+  const nextBg = currentText === g.value ? '' : currentText
+  const nextText = currentBg
   coverStore.update({
-    backgroundOverride: currentText === g.value ? '' : currentText,
-    titleColor: currentBg,
-    subtitleColor: currentBg,
-    badgeColor: currentBg,
+    backgroundOverride: nextBg,
+    badgeColor: nextText,
+    titleLines: s.value.titleLines.map((line) => ({
+      ...line,
+      segments: line.segments.map((seg) => ({ ...seg, color: nextText })),
+    })),
+    subtitleLines: s.value.subtitleLines.map((line) => ({
+      ...line,
+      segments: line.segments.map((seg) => ({ ...seg, color: nextText })),
+    })),
   })
 }
 

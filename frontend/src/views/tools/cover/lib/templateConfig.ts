@@ -13,6 +13,9 @@ export interface TemplateConfig {
   subtitleLineHeight: number
   subtitleMarginTop: number
   titleLetterSpacing: string
+  /** 主标题/副标题块允许占用的最大高度（占画布高度比例），多行时按总和约束 */
+  titleMaxHeight: number
+  subtitleMaxHeight: number
 }
 
 export function getTemplateConfig(templateId: TemplateId, ratio: Ratio): TemplateConfig {
@@ -64,6 +67,8 @@ export function getTemplateConfig(templateId: TemplateId, ratio: Ratio): Templat
       subtitleLineHeight: 1.52,
       subtitleMarginTop: portrait ? 20 : 18,
       titleLetterSpacing: '-0.03em',
+      titleMaxHeight: 0.42,
+      subtitleMaxHeight: 0.16,
     }
   }
 
@@ -111,6 +116,8 @@ export function getTemplateConfig(templateId: TemplateId, ratio: Ratio): Templat
       subtitleLineHeight: 1.48,
       subtitleMarginTop: portrait ? 18 : 16,
       titleLetterSpacing: '-0.035em',
+      titleMaxHeight: 0.42,
+      subtitleMaxHeight: 0.16,
     }
   }
 
@@ -158,5 +165,7 @@ export function getTemplateConfig(templateId: TemplateId, ratio: Ratio): Templat
     subtitleLineHeight: 1.42,
     subtitleMarginTop: portrait ? 20 : 18,
     titleLetterSpacing: '-0.05em',
+    titleMaxHeight: 0.4,
+    subtitleMaxHeight: 0.14,
   }
 }

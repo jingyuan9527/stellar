@@ -6,9 +6,10 @@ import { getGradient } from './lib/gradients'
 import { ratios } from './lib/ratios'
 import { getTemplateConfig } from './lib/templateConfig'
 import { getFontPreset } from './lib/fontPresets'
-import { fitTextToBox } from './lib/fitText'
-import { normalizeCoverText } from './lib/multiline'
-import { buildTextShadow, combineLetterSpacing, normalizeHexColor } from './lib/textShadow'
+import { fitSegmentsToBox } from './lib/fitText'
+import { combineLetterSpacing, normalizeHexColor, buildTextShadow } from './lib/textShadow'
+import { isGradientText } from './lib/textColors'
+import type { CoverLine } from './types'
 
 const coverStore = useCoverStore()
 const s = computed(() => coverStore.state)
@@ -22,14 +23,7 @@ const ratio = computed(() => ratios[s.value.ratio])
 const tc = computed(() => getTemplateConfig(s.value.templateId, s.value.ratio))
 const font = computed(() => getFontPreset(s.value.fontPresetId))
 
-const titleColor = computed(() => normalizeHexColor(s.value.titleColor, '#ffffff'))
-const subtitleColor = computed(() => normalizeHexColor(s.value.subtitleColor, '#f1f5f9'))
 const strokeColor = computed(() => normalizeHexColor(s.value.strokeColor, '#000000'))
-
-const titleText = computed(() => normalizeCoverText(s.value.title, '请输入主标题'))
-const subtitleText = computed(() => normalizeCoverText(s.value.subtitle, '请输入副标题'))
-const badgeText = computed(() => s.value.badgeText.trim())
-
 const bgValue = computed(() => s.value.backgroundOverride || gradient.value.value)
 
 const canvasStyle = computed<CSSProperties>(() => ({
@@ -45,23 +39,18 @@ const canvasStyle = computed<CSSProperties>(() => ({
   border: '1px solid rgba(255,255,255,0.15)',
 }))
 
+const hasText = (lines: CoverLine[]) => lines.some((line) => line.segments.some((seg) => seg.text.trim()))
+
 const titleStyle = computed<CSSProperties>(() => ({
-  // pre-line：保留用户输入的硬换行（回车），其余空白仍按普通文本折叠，避免多余空白影响排版
-  whiteSpace: 'pre-line',
-  wordBreak: 'break-word',
-  filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))',
-  margin: 0,
-  color: titleColor.value,
   fontFamily: font.value.titleFont,
   textShadow: buildTextShadow(strokeColor.value, s.value.strokeWidth, s.value.shadowStrength, s.value.glowStrength),
+  filter: 'drop-shadow(0 8px 24px rgba(0,0,0,0.35))',
+  letterSpacing: combineLetterSpacing(tc.value.titleLetterSpacing, font.value.titleSpacingOffset),
+  fontWeight: font.value.titleWeight,
+  color: '#ffffff',
 }))
 
 const subtitleStyle = computed<CSSProperties>(() => ({
-  whiteSpace: 'pre-line',
-  wordBreak: 'break-word',
-  margin: 0,
-  marginTop: `${tc.value.subtitleMarginTop}px`,
-  color: subtitleColor.value,
   fontFamily: font.value.subtitleFont,
   textShadow: buildTextShadow(
     strokeColor.value,
@@ -69,9 +58,11 @@ const subtitleStyle = computed<CSSProperties>(() => ({
     Math.max(0, s.value.shadowStrength - 8),
     s.value.glowStrength * 0.75,
   ),
+  letterSpacing: combineLetterSpacing('-0.01', font.value.subtitleSpacingOffset),
+  fontWeight: font.value.subtitleWeight,
+  marginTop: `${tc.value.subtitleMarginTop}px`,
+  color: '#f1f5f9',
 }))
-
-const badgeStyle = computed<CSSProperties>(() => ({ ...tc.value.badgeStyle, color: s.value.badgeColor }))
 
 const highlightStyle: CSSProperties = {
   position: 'absolute',
@@ -90,76 +81,58 @@ const topGradientStyle: CSSProperties = {
   background: 'linear-gradient(to bottom, rgba(255,255,255,0.1), transparent)',
 }
 
-function fitTitle() {
-  const el = titleRef.value
-  if (!el) return
+function segmentColorStyle(color: string): CSSProperties {
+  if (isGradientText(color)) {
+    return {
+      backgroundImage: color,
+      WebkitBackgroundClip: 'text',
+      backgroundClip: 'text',
+      color: 'transparent',
+      WebkitTextFillColor: 'transparent',
+      display: 'inline-block',
+    }
+  }
+  return { color }
+}
+
+function fitBlock(wrap: HTMLElement | null, lines: CoverLine[], isTitle: boolean) {
+  if (!wrap) return
+  if (!hasText(lines)) return
   const cfg = tc.value
   const f = font.value
   const r = ratio.value
-  const maxW = r.width * cfg.titleMaxWidth
-  const maxH = s.value.ratio === 'portrait' ? r.height * 0.34 : r.height * 0.3
-  const text = titleText.value
-  if (s.value.titleFontsize > 0) {
-    el.textContent = text
-    el.style.fontSize = `${s.value.titleFontsize}px`
-    el.style.maxWidth = `${maxW}px`
-    el.style.fontWeight = String(f.titleWeight)
-    el.style.letterSpacing = combineLetterSpacing(cfg.titleLetterSpacing, f.titleSpacingOffset)
-    el.style.lineHeight = String(cfg.titleLineHeight)
-    el.style.whiteSpace = 'pre-line'
-  } else {
-    fitTextToBox(el, text, {
-      min: Math.round(cfg.titleRange[0] * f.titleScale),
-      max: Math.round(cfg.titleRange[1] * f.titleScale),
-      lineHeight: cfg.titleLineHeight,
-      maxWidth: maxW,
-      maxHeight: maxH,
-      weight: f.titleWeight,
-      letterSpacing: combineLetterSpacing(cfg.titleLetterSpacing, f.titleSpacingOffset),
-    })
-  }
+  const maxW = r.width * (isTitle ? cfg.titleMaxWidth : cfg.subtitleMaxWidth)
+  const maxH = r.height * (isTitle ? cfg.titleMaxHeight : cfg.subtitleMaxHeight)
+  const range = isTitle ? cfg.titleRange : cfg.subtitleRange
+  const scale = isTitle ? f.titleScale : f.subtitleScale
+
+  fitSegmentsToBox(wrap, {
+    min: Math.round(range[0] * scale),
+    max: Math.round(range[1] * scale),
+    lineHeight: isTitle ? cfg.titleLineHeight : cfg.subtitleLineHeight,
+    maxWidth: maxW,
+    maxHeight: maxH,
+    lines: lines.map((line) => ({
+      maxSize: Math.max(1, ...line.segments.map((seg) => seg.size)),
+    })),
+  })
 }
 
-function fitSubtitle() {
-  const el = subtitleRef.value
-  if (!el) return
-  const cfg = tc.value
-  const f = font.value
-  const r = ratio.value
-  const maxW = r.width * cfg.subtitleMaxWidth
-  const maxH = s.value.ratio === 'portrait' ? r.height * 0.14 : r.height * 0.12
-  const text = subtitleText.value
-  if (s.value.subtitleFontsize > 0) {
-    el.textContent = text
-    el.style.fontSize = `${s.value.subtitleFontsize}px`
-    el.style.maxWidth = `${maxW}px`
-    el.style.fontWeight = String(f.subtitleWeight)
-    el.style.letterSpacing = combineLetterSpacing('-0.01', f.subtitleSpacingOffset)
-    el.style.lineHeight = String(cfg.subtitleLineHeight)
-    el.style.whiteSpace = 'pre-line'
-  } else {
-    fitTextToBox(el, text, {
-      min: Math.round(cfg.subtitleRange[0] * f.subtitleScale),
-      max: Math.round(cfg.subtitleRange[1] * f.subtitleScale),
-      lineHeight: cfg.subtitleLineHeight,
-      maxWidth: maxW,
-      maxHeight: maxH,
-      weight: f.subtitleWeight,
-      letterSpacing: combineLetterSpacing('-0.01', f.subtitleSpacingOffset),
-    })
-  }
+function fitAll() {
+  fitBlock(titleRef.value, s.value.titleLines, true)
+  fitBlock(subtitleRef.value, s.value.subtitleLines, false)
 }
 
 watch(
-  () => [s.value.title, s.value.titleFontsize, s.value.templateId, s.value.ratio, s.value.fontPresetId],
-  fitTitle,
-  { flush: 'post', immediate: true },
-)
-
-watch(
-  () => [s.value.subtitle, s.value.subtitleFontsize, s.value.templateId, s.value.ratio, s.value.fontPresetId],
-  fitSubtitle,
-  { flush: 'post', immediate: true },
+  () => [
+    s.value.titleLines,
+    s.value.subtitleLines,
+    s.value.templateId,
+    s.value.ratio,
+    s.value.fontPresetId,
+  ],
+  fitAll,
+  { flush: 'post', deep: true },
 )
 
 defineExpose({
@@ -168,7 +141,6 @@ defineExpose({
 
 // 懒加载：画布进入视口附近才渲染内容，离开视口则只留占位，降低内存占用
 const isVisible = ref(false)
-
 let observer: IntersectionObserver | null = null
 
 onMounted(() => {
@@ -187,13 +159,9 @@ onBeforeUnmount(() => {
   observer = null
 })
 
-// 内容随 isVisible 首次挂载后才真正落 DOM，此时需重新执行文字适配（immediate watcher 已提前跑过一次但 refs 为空）
 watch(isVisible, (v) => {
   if (v) {
-    nextTick(() => {
-      fitTitle()
-      fitSubtitle()
-    })
+    nextTick(fitAll)
   }
 })
 </script>
@@ -202,23 +170,69 @@ watch(isVisible, (v) => {
   <article ref="rootRef" :style="canvasStyle">
     <template v-if="isVisible">
       <div :style="highlightStyle" />
-      <div v-if="s.backgroundImage" :style="{
-        position: 'absolute',
-        inset: 0,
-        backgroundImage: `url(${s.backgroundImage})`,
-        backgroundPosition: 'center',
-        backgroundRepeat: 'no-repeat',
-        backgroundSize: 'cover',
-      }" />
+      <div
+        v-if="s.backgroundImage"
+        :style="{
+          position: 'absolute',
+          inset: 0,
+          backgroundImage: `url(${s.backgroundImage})`,
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat',
+          backgroundSize: 'cover',
+        }"
+      />
       <div :style="overlayStyle" />
       <div :style="topGradientStyle" />
       <div :style="tc.frameStyle">
         <div :style="tc.stackStyle">
-          <span v-if="s.badgeVisible && badgeText" :style="badgeStyle">{{ badgeText }}</span>
-          <h3 ref="titleRef" :style="titleStyle">{{ titleText }}</h3>
-          <p ref="subtitleRef" :style="subtitleStyle">{{ subtitleText }}</p>
+          <span v-if="s.badgeVisible && s.badgeText.trim()" :style="tc.badgeStyle">{{ s.badgeText.trim() }}</span>
+          <div ref="titleRef" class="cover-lines" :style="titleStyle">
+            <div v-for="line in s.titleLines" :key="line.id" class="cover-line">
+              <span
+                v-for="seg in line.segments"
+                :key="seg.id"
+                class="cover-seg"
+                :style="[segmentColorStyle(seg.color), { '--seg-size': seg.size }]"
+                >{{ seg.text || '\u00a0' }}</span
+              >
+            </div>
+          </div>
+          <div ref="subtitleRef" class="cover-lines" :style="subtitleStyle">
+            <div v-for="line in s.subtitleLines" :key="line.id" class="cover-line">
+              <span
+                v-for="seg in line.segments"
+                :key="seg.id"
+                class="cover-seg"
+                :style="[segmentColorStyle(seg.color), { '--seg-size': seg.size }]"
+                >{{ seg.text || '\u00a0' }}</span
+              >
+            </div>
+          </div>
         </div>
       </div>
     </template>
   </article>
 </template>
+
+<style scoped>
+.cover-lines {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  max-width: 100%;
+  font-size: var(--base, 32px);
+  line-height: var(--cover-line-height, 1.14);
+}
+
+.cover-line {
+  display: flex;
+  align-items: baseline;
+  gap: 0.26em;
+  white-space: nowrap;
+  width: max-content;
+}
+
+.cover-seg {
+  font-size: calc(var(--base, 32px) * var(--seg-size, 1));
+}
+</style>

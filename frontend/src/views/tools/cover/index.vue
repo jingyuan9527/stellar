@@ -3,7 +3,7 @@ import { ref, computed, onBeforeUnmount, onMounted, watch } from 'vue'
 import Button from '@/components/ui/button/Button.vue'
 import Tabs from '@/components/ui/tabs/Tabs.vue'
 import CoverCanvas from './CoverCanvas.vue'
-import ContentTab from './tabs/ContentTab.vue'
+import TemplateTab from './tabs/TemplateTab.vue'
 import BackgroundTab from './tabs/BackgroundTab.vue'
 import TextStyleTab from './tabs/TextStyleTab.vue'
 import EffectsTab from './tabs/EffectsTab.vue'
@@ -28,13 +28,13 @@ import '@fontsource/noto-serif-sc/latin-900.css'
 const coverStore = useCoverStore()
 const uiStore = useUIStore()
 const tabs = [
-  { value: 'content', label: '内容' },
+  { value: 'template', label: '模板' },
   { value: 'background', label: '背景' },
   { value: 'text', label: '文字' },
   { value: 'effects', label: '特效' },
   { value: 'export', label: '导出' },
 ]
-const activeTab = ref('content')
+const activeTab = ref('template')
 
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasCompRef = ref<{ getEl: () => HTMLElement | null } | null>(null)
@@ -115,8 +115,8 @@ onBeforeUnmount(() => {
           </label>
         </div>
         <div class="preview-container">
-          <div :style="{ width: `${cfg.width * zoom}px`, height: `${cfg.height * zoom}px` }">
-            <div :style="{ transform: `scale(${zoom})`, transformOrigin: 'center' }">
+          <div class="preview-scale" :style="{ width: `${cfg.width * zoom}px`, height: `${cfg.height * zoom}px` }">
+            <div class="preview-inner" :style="{ transform: `scale(${zoom})` }">
               <CoverCanvas ref="canvasCompRef" />
             </div>
           </div>
@@ -125,7 +125,7 @@ onBeforeUnmount(() => {
 
       <aside class="tabs-pane">
         <Tabs v-model="activeTab" :items="tabs">
-          <template #content-content><ContentTab /></template>
+          <template #content-template><TemplateTab /></template>
           <template #content-background><BackgroundTab /></template>
           <template #content-text><TextStyleTab /></template>
           <template #content-effects><EffectsTab /></template>
@@ -186,6 +186,19 @@ onBeforeUnmount(() => {
   justify-content: center;
   overflow: auto;
   min-height: 0;
+}
+
+.preview-scale {
+  position: relative;
+  flex-shrink: 0;
+}
+
+/* 缩放锚点固定在左上角：用 center 会让画布随缩放向容器中心偏移，移动端尤其明显 */
+.preview-inner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  transform-origin: top left;
 }
 
 .tabs-pane {

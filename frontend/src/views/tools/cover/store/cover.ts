@@ -2,6 +2,8 @@ import { defineStore } from 'pinia'
 import { ref, watch } from 'vue'
 import type { CoverState } from '../types'
 import { createDebouncedPersist } from './debouncedPersist'
+import { migrateCoverState, newLine } from '../lib/segments'
+import { SUBTITLE_FALLBACK_COLOR, TITLE_FALLBACK_COLOR } from '../lib/segments'
 
 const STORAGE_KEY = 'stellar-video:cover-state'
 
@@ -11,18 +13,14 @@ const defaultCover: CoverState = {
   templateId: 'center',
   presetId: 'youtube',
   fontPresetId: 'emphasis',
-  title: '',
-  subtitle: '',
+  titleLines: [newLine(TITLE_FALLBACK_COLOR)],
+  subtitleLines: [newLine(SUBTITLE_FALLBACK_COLOR)],
   badgeText: '',
   badgeVisible: true,
-  titleColor: '#ffffff',
-  subtitleColor: '#f1f5f9',
   strokeColor: '#000000',
   strokeWidth: 0,
   shadowStrength: 35,
   glowStrength: 0,
-  titleFontsize: 0,
-  subtitleFontsize: 0,
   badgeColor: '#ffffff',
   backgroundImage: '',
   backgroundOverride: '',
@@ -32,7 +30,7 @@ function loadState(): CoverState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (!raw) return { ...defaultCover }
-    return { ...defaultCover, ...JSON.parse(raw), backgroundImage: '' }
+    return { ...defaultCover, ...migrateCoverState(JSON.parse(raw)), backgroundImage: '' }
   } catch {
     return { ...defaultCover }
   }
