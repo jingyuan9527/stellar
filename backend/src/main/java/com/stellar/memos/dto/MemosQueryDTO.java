@@ -19,4 +19,10 @@ public class MemosQueryDTO {
 
     /** 远端删除状态过滤：null 全部，0 存活，1 已删 */
     private Integer remoteDeleted;
+
+    /**
+     * 统一同步状态过滤：all/pending/conflict/edited/deleted/synced。
+     * 与 remoteDeleted 同时传入时以 syncState 为准。
+     */
+    private String syncState;
 }

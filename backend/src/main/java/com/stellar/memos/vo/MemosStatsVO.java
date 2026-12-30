@@ -25,4 +25,10 @@ public class MemosStatsVO {
 
     /** 与远端冲突待裁决（双向变更，自动同步跳过） */
     private long conflicts;
+
+    /** 正文本地已编辑但尚未同步 */
+    private long localEdited;
+
+    /** 存活且标签、正文、冲突状态均已同步 */
+    private long synced;
 }

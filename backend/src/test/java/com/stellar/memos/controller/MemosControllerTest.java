@@ -141,6 +141,7 @@ class MemosControllerTest {
         q.setPageSize(10);
         q.setKeyword("k");
         q.setRemoteDeleted(0);
+        q.setSyncState("pending");
 
         var resp = newController().page(q);
 
@@ -148,6 +149,7 @@ class MemosControllerTest {
         verify(memosService).page(argThat(dto ->
                 dto.getPageNum() == 1 && dto.getPageSize() == 10
                         && "k".equals(dto.getKeyword()) && dto.getRemoteDeleted() == 0));
+        verify(memosService).page(argThat(dto -> "pending".equals(dto.getSyncState())));
     }
 
 @Test

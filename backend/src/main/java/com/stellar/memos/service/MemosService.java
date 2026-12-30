@@ -622,6 +622,7 @@ public class MemosService {
         if (query.getRemoteDeleted() != null) {
             wrapper.eq(MemosNote::getRemoteDeleted, query.getRemoteDeleted());
         }
+        applySyncStateFilter(wrapper, query.getSyncState());
         wrapper.orderByAsc(MemosNote::getRemoteDeleted)
                 .orderByDesc(MemosNote::getRemoteUpdateTime);
         Page<MemosNote> page = memosNoteMapper.selectPage(
@@ -642,7 +643,35 @@ public class MemosService {
         vo.setPendingPush(countActivePendingPush());
         vo.setConflicts(memosNoteMapper.selectCount(new LambdaQueryWrapper<MemosNote>()
                 .eq(MemosNote::getConflict, 1)));
+        vo.setLocalEdited(memosNoteMapper.selectCount(new LambdaQueryWrapper<MemosNote>()
+                .eq(MemosNote::getLocalEdited, 1)));
+        vo.setSynced(memosNoteMapper.selectCount(new LambdaQueryWrapper<MemosNote>()
+                .eq(MemosNote::getRemoteDeleted, 0)
+                .eq(MemosNote::getTagsSynced, 1)
+                .eq(MemosNote::getLocalEdited, 0)
+                .eq(MemosNote::getConflict, 0)));
         return vo;
+    }
+
+    /**
+     * 列表筛选口径与详情徽标保持一致；deleted 是远端记录状态，独立于其他同步阶段。
+     */
+    private void applySyncStateFilter(LambdaQueryWrapper<MemosNote> wrapper, String syncState) {
+        if (!StringUtils.hasText(syncState) || "all".equalsIgnoreCase(syncState)) {
+            return;
+        }
+        switch (syncState.toLowerCase()) {
+            case "pending" -> wrapper.eq(MemosNote::getRemoteDeleted, 0)
+                    .eq(MemosNote::getTagsSynced, 0);
+            case "conflict" -> wrapper.eq(MemosNote::getConflict, 1);
+            case "edited" -> wrapper.eq(MemosNote::getLocalEdited, 1);
+            case "deleted" -> wrapper.eq(MemosNote::getRemoteDeleted, 1);
+            case "synced" -> wrapper.eq(MemosNote::getRemoteDeleted, 0)
+                    .eq(MemosNote::getTagsSynced, 1)
+                    .eq(MemosNote::getLocalEdited, 0)
+                    .eq(MemosNote::getConflict, 0);
+            default -> throw new BusinessException("无效的同步状态: " + syncState);
+        }
     }
 
     /** 同步状态记录分页（委托 {@link MemosSyncLogStore}）。 */

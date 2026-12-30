@@ -511,10 +511,28 @@ class MemosServiceTest {
     }
 
     @Test
+    void page_按同步状态过滤_待写回() {
+        TableInfoHelper.initTableInfo(new MapperBuilderAssistant(new MybatisConfiguration(), ""), MemosNote.class);
+        when(memosNoteMapper.selectPage(any(Page.class), any(LambdaQueryWrapper.class)))
+                .thenReturn(new Page<>(1, 10, 0));
+
+        MemosQueryDTO q = new MemosQueryDTO();
+        q.setSyncState("pending");
+
+        service.page(q);
+
+        ArgumentCaptor<LambdaQueryWrapper<MemosNote>> captor = ArgumentCaptor.forClass(LambdaQueryWrapper.class);
+        verify(memosNoteMapper).selectPage(any(Page.class), captor.capture());
+        String sql = captor.getValue().getSqlSegment();
+        assertTrue(sql.contains("tags_synced"), "sql missing tags_synced: " + sql);
+        assertTrue(sql.contains("remote_deleted"), "sql missing remote_deleted: " + sql);
+    }
+
+    @Test
     void stats_汇总计数() {
         when(memosNoteMapper.selectCount(null)).thenReturn(10L);
         when(memosNoteMapper.selectCount(any(LambdaQueryWrapper.class)))
-                .thenReturn(6L, 3L, 2L, 1L);
+                .thenReturn(6L, 3L, 2L, 1L, 4L, 8L, 5L);
 
         MemosStatsVO vo = service.stats();
 
@@ -523,6 +541,9 @@ class MemosServiceTest {
         assertEquals(3L, vo.getDeleted());
         assertEquals(2L, vo.getUntagged());
         assertEquals(1L, vo.getPendingPush());
+        assertEquals(8L, vo.getLocalEdited());
+        assertEquals(4L, vo.getConflicts());
+        assertEquals(5L, vo.getSynced());
     }
 
     @Test

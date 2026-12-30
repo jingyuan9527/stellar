@@ -634,7 +634,10 @@ export interface MemosQuery {
   pageSize: number
   keyword?: string
   remoteDeleted?: number
+  syncState?: MemosSyncState
 }
+
+export type MemosSyncState = 'all' | 'pending' | 'conflict' | 'edited' | 'deleted' | 'synced'
 
 export interface MemosStats {
   total: number
@@ -643,6 +646,8 @@ export interface MemosStats {
   untagged: number
   pendingPush: number
   conflicts: number
+  localEdited: number
+  synced: number
 }
 
 /** 冲突裁决方向：local 以本地为准（写回覆盖远端）/ remote 以远端为准（远端覆盖本地） */

@@ -229,7 +229,7 @@ export const routes: RouteRecordRaw[] = [
         path: 'memos',
         name: 'Memos',
         component: () => import('@/views/memos/index.vue'),
-        meta: { title: 'Memos', icon: 'sync', order: 7, requiresAdmin: true, navGroup: '知识', navParent: '笔记与收集', navOrder: 2, navTitle: 'Memos 同步' },
+        meta: { title: 'Memos', icon: 'sync', order: 7, requiresAdmin: true, fixedWorkbench: true, navGroup: '知识', navParent: '笔记与收集', navOrder: 2, navTitle: 'Memos 同步' },
       },
       {
         path: 'inbox',
